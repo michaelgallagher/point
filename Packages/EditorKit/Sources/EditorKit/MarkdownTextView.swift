@@ -877,12 +877,19 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
 
         // Markers that start a line (`- `, `# `, `> `): the cursor belongs after them. Left
         // from there goes straight to the previous line rather than to an invisible stop.
+        // Inline markers after them (`==`, `**`, or only those, starting the line) have a stop
+        // before them too, as they do mid-line, so there's a way to type before them.
         if run.location == lineStart(of: run.location) {
+            let blockEnd = inlineMarkersStart(in: run) ?? NSMaxRange(run)
             let previous = selectedRange().location
-            if !forward, previous == NSMaxRange(run), location < previous, run.location > 0 {
+            if blockEnd < NSMaxRange(run) {
+                if location > blockEnd, location < NSMaxRange(run) { return forward ? NSMaxRange(run) : blockEnd }
+                if location == NSMaxRange(run) { return location }
+            }
+            if !forward, previous == blockEnd, location < previous, run.location > 0 {
                 return run.location - 1
             }
-            return NSMaxRange(run)
+            return blockEnd
         }
 
         // The end of a wikilink's text, just before its hidden `]]`, is a stop of its own:
@@ -894,6 +901,18 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         if forward, isHidden(location) { return NSMaxRange(run) }
         if !forward, isHidden(location - 1) { return run.location }
         return location
+    }
+
+    /// Where the inline markers (`==`, `**`, `[[`) start, in a hidden run starting a line,
+    /// after any block markers (`- `, `# `) there; nil if it has none.
+    private func inlineMarkersStart(in run: NSRange) -> Int? {
+        var start: Int?
+        for token in tokens where !token.isBlock {
+            for marker in token.syntax where marker.length > 0 && NSLocationInRange(marker.location, run) {
+                start = min(start ?? marker.location, marker.location)
+            }
+        }
+        return start
     }
 
     // MARK: Deleting around hidden markers
@@ -914,9 +933,18 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
 
         if let run = hiddenRun(at: location - 1) {
             if run.location == lineStart(of: run.location), collapsedLine(containing: run.location) == nil {
-                // Backspace at the start of a heading, list item or quote removes its formatting.
-                replace(run, with: "")
-                return
+                // Backspace at the start of a heading, list item or quote removes its formatting:
+                // only the line's own markers, not inline ones after them (`==`), which would
+                // leave the span they open without its start.
+                let blockEnd = inlineMarkersStart(in: run) ?? NSMaxRange(run)
+                if blockEnd > run.location {
+                    replace(NSRange(location: run.location, length: blockEnd - run.location), with: "")
+                    return
+                }
+                // Inline markers alone: joins the line to the one before, as at any line's start.
+                if run.location == 0 { return }
+                setSelectionDirectly(NSRange(location: run.location, length: 0))
+                return super.deleteBackward(sender)
             }
             // Otherwise delete the visible character before the markers, not a marker.
             setSelectionDirectly(NSRange(location: run.location, length: 0))

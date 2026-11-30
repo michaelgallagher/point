@@ -81,6 +81,24 @@ struct HiddenMarkersTests {
         }
     }
 
+    @Test func typesBeforeInlineMarkersStartingALine() {
+        let view = EditorTestSupport.makeEditor("==high== words", height: 300)
+        #expect(view.selectedRange().location == 0)
+        view.insertText("Very ", replacementRange: view.selectedRange())
+        #expect(view.string == "Very ==high== words")
+
+        let item = EditorTestSupport.makeEditor("- **bold** words", height: 300)
+        item.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(item.selectedRange().location == 2) // After `- `, before `**`.
+        item.moveRight(nil)
+        #expect(item.selectedRange().location == 4) // Inside the bold.
+        item.moveLeft(nil)
+        item.moveLeft(nil)
+        #expect(item.selectedRange().location == 2)
+        item.deleteBackward(nil)
+        #expect(item.string == "**bold** words") // The bold stays whole.
+    }
+
     @Test func findsSelectionsOfOnlyHiddenText() {
         let markers = Self.markers(EditorTestSupport.makeEditor("- item **bold**", height: 300))
         #expect(markers.isHidden(NSRange(location: 0, length: 2)))

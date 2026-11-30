@@ -38,11 +38,18 @@ struct HiddenMarkers {
 
         // Markers that start a line (`- `, `# `, `> `): the cursor belongs after them. Left
         // from there goes straight to the previous line rather than to an invisible stop.
+        // Inline markers after them (`==`, `**`, or only those, starting the line) have a stop
+        // before them too, as they do mid-line, so there's a way to type before them.
         if run.location == lineStart(of: run.location) {
-            if !forward, previous == NSMaxRange(run), location < previous, run.location > 0 {
+            let blockEnd = inlineMarkersStart(in: run) ?? NSMaxRange(run)
+            if blockEnd < NSMaxRange(run) {
+                if location > blockEnd, location < NSMaxRange(run) { return forward ? NSMaxRange(run) : blockEnd }
+                if location == NSMaxRange(run) { return location }
+            }
+            if !forward, previous == blockEnd, location < previous, run.location > 0 {
                 return run.location - 1
             }
-            return NSMaxRange(run)
+            return blockEnd
         }
 
         // The end of a wikilink's text, just before its hidden `]]`, is a stop of its own:
@@ -54,6 +61,18 @@ struct HiddenMarkers {
         if forward, isHidden(location) { return NSMaxRange(run) }
         if !forward, isHidden(location - 1) { return run.location }
         return location
+    }
+
+    /// Where the inline markers (`==`, `**`, `[[`) start, in a hidden run starting a line,
+    /// after any block markers (`- `, `# `) there; nil if it has none.
+    private func inlineMarkersStart(in run: NSRange) -> Int? {
+        var start: Int?
+        for token in tokens where !token.isBlock {
+            for marker in token.syntax where marker.length > 0 && NSLocationInRange(marker.location, run) {
+                start = min(start ?? marker.location, marker.location)
+            }
+        }
+        return start
     }
 
     /// The wikilink whose hidden `]]` starts at `location`, so that the cursor there is at the
@@ -84,7 +103,11 @@ struct HiddenMarkers {
 
         if let run = hiddenRun(at: location - 1) {
             if run.location == lineStart(of: run.location), collapsedLine(containing: run.location) == nil {
-                return .removeMarkers(run)
+                // Only the line's own markers: inline ones after them stay, or the span they
+                // open would be left without its start.
+                let blockEnd = inlineMarkersStart(in: run) ?? NSMaxRange(run)
+                if blockEnd > run.location { return .removeMarkers(NSRange(location: run.location, length: blockEnd - run.location)) }
+                return run.location == 0 ? .nothing : .delete(from: run.location)
             }
             // Otherwise the visible character before the markers goes, not a marker.
             return run.location == 0 ? .nothing : .delete(from: run.location)
