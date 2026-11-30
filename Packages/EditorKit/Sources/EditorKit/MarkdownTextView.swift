@@ -1010,6 +1010,15 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         showLinkBeingTyped()
     }
 
+    /// Cut works with nothing selected, cutting the line (see `cutWholeLine`): the text view
+    /// turned it off then, so ⌘X did nothing.
+    public override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(cut(_:)), selectedRange().length == 0 {
+            return isEditable && (string as NSString).length > 0
+        }
+        return super.validateUserInterfaceItem(item)
+    }
+
     public override func cut(_ sender: Any?) {
         let selection = selectedRange()
         if renderedTable(at: selection.location) != nil, selection.length > 0 {

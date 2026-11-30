@@ -523,6 +523,12 @@ struct LinkTests {
         #expect(NSPasteboard.general.string(forType: .string) == "- two\n")
     }
 
+    @Test func cutIsAvailableWithNothingSelected() {
+        let view = editor("- one\n- t|wo")
+        let item = NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        #expect(view.validateUserInterfaceItem(item))
+    }
+
     @Test func cuttingTheLastLineLeavesNoEmptyLine() {
         let view = editor("- one\n- tw|o")
         view.cut(nil)
