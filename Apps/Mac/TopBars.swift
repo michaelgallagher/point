@@ -773,7 +773,7 @@ enum TabLabels {
     }()
 }
 
-private struct PaneTab: View {
+struct PaneTab: View {
     let id: VaultModel.NoteTab.ID
     let title: String
     let help: String
@@ -1645,15 +1645,34 @@ private struct TabMouseArea: NSViewRepresentable {
             if taken, let window, area?.window !== window { draggedOut() }
         }
 
-        /// The tab as drawn, to drag.
+        /// The tab, to drag: drawn afresh, a rounded tab with its title, as the current tab
+        /// looks. (A picture of the window there had square corners, and took in whatever of the
+        /// note had scrolled beneath the see-through bar.)
         private func snapshot() -> NSImage {
-            guard let root = window?.contentView else { return NSImage(size: bounds.size) }
-            let rect = convert(bounds, to: root)
-            guard let rep = root.bitmapImageRepForCachingDisplay(in: rect) else { return NSImage(size: bounds.size) }
-            root.cacheDisplay(in: rect, to: rep)
-            let image = NSImage(size: bounds.size)
-            image.addRepresentation(rep)
-            return image
+            let size = bounds.size, title = title, appearance = effectiveAppearance
+            return NSImage(size: size, flipped: false) { rect in
+                appearance.performAsCurrentDrawingAppearance {
+                    let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: PaneTab.cornerRadius, yRadius: PaneTab.cornerRadius)
+                    NSColor.windowBackgroundColor.setFill()
+                    shape.fill()
+                    NSColor.labelColor.withAlphaComponent(0.1).setFill()
+                    shape.fill()
+                    NSColor.separatorColor.setStroke()
+                    shape.lineWidth = 1
+                    shape.stroke()
+                    let paragraph = NSMutableParagraphStyle()
+                    paragraph.lineBreakMode = .byTruncatingTail
+                    let attributes: [NSAttributedString.Key: Any] = [
+                        .font: NSFont.systemFont(ofSize: PaneTab.fontSize), .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
+                    ]
+                    let text = NSAttributedString(string: title, attributes: attributes)
+                    let height = text.size().height
+                    let x = PaneTab.leadingPadding
+                    text.draw(with: NSRect(x: x, y: (rect.height - height) / 2 + PaneTab.titleRaise, width: max(rect.width - x - PaneTab.closeWidth, 0), height: height),
+                              options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+                }
+                return true
+            }
         }
     }
 }
