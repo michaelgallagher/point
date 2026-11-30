@@ -225,6 +225,8 @@ final class VaultStore: ObservableObject {
             if scanned.images != images { images = scanned.images }
             let listed = scanned.notes.sorted(by: sort)
             let moved = moves.match(before: notes, after: listed)
+            hasScanned = true
+            notesBeforeScan = [:]
             notes = listed
             for (gone, new) in moved { followMovedElsewhere(gone, to: new) }
             waitForMoves()
@@ -276,6 +278,8 @@ final class VaultStore: ObservableObject {
         root?.stopAccessingSecurityScopedResource()
         _ = url.startAccessingSecurityScopedResource()
         root = url
+        hasScanned = false
+        notesBeforeScan = [:]
         folders = []
         notes = []
         moves = NotesMovedElsewhere()
@@ -318,6 +322,30 @@ final class VaultStore: ObservableObject {
     /// Notes gone in the last scan and not yet found renamed, by ID: windows keep showing
     /// them meanwhile (see `VaultModel.note`), as a rename can arrive over two scans.
     private(set) var notesGoingElsewhere: [Note.ID: Note] = [:]
+
+    /// Whether the vault's been scanned since it was opened.
+    private var hasScanned = false
+    /// Notes asked for by ID before the first scan, made from their files (nil: no such file).
+    private var notesBeforeScan: [Note.ID: Note?] = [:]
+
+    /// Until the vault's first scan, a note by its ID, made from its file if there's one: the
+    /// tabs the window was left with open at once, rather than as start pages until the scan
+    /// is done. Once it is, the scan's notes (with the same IDs) take over. Nil after that.
+    func noteBeforeScan(_ id: Note.ID) -> Note? {
+        guard !hasScanned, let root, id.hasSuffix(".md") else { return nil }
+        if let known = notesBeforeScan[id] { return known }
+        let url = root.appendingPathComponent(id)
+        var note: Note?
+        if Self.isInside(url, root, allowingRoot: false),
+           let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .creationDateKey]),
+           values.isRegularFile == true {
+            note = Note(id: id, url: url, title: NoteNames.shownTitle(name: url.deletingPathExtension().lastPathComponent, url: url),
+                        modified: values.contentModificationDate ?? Date(), created: values.creationDate ?? Date(), isDownloaded: true)
+        }
+        notesBeforeScan[id] = note
+        Trace.mark("note before scan: \(id) \(note == nil ? "missing" : "made")")
+        return note
+    }
     private var moveCheck: Task<Void, Never>?
 
     /// A note renamed or moved on the iPhone, in Obsidian or in Finder: its editors, what
