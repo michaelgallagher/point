@@ -27,13 +27,18 @@ struct RevealTests {
         #expect(view.selectedRange().location <= 11)
     }
 
-    @Test func leavesRoomBelowTheText() {
+    /// The room below the text: the note's end can always scroll clear of what floats over the
+    /// view's foot (the word count, the related notes sliding up). Part of the room past the
+    /// end already, which reaches the view's height, so the view grows only for more than that.
+    @Test(arguments: [64, 900] as [CGFloat])
+    func leavesRoomBelowTheText(space: CGFloat) {
         // A note longer than the window: its view grows with its text.
         let text = (1...200).map { "Line \($0)" }.joined(separator: "\n")
         let view = EditorTestSupport.makeEditor(text, height: 400)
         view.sizeToFit()
-        let before = view.frame.height
-        view.extraBottomSpace = 64
-        #expect(view.frame.height >= before + 63)
+        view.extraBottomSpace = space
+        view.enclosingScrollView?.tile()
+        let textEnd = view.layoutManager!.usedRect(for: view.textContainer!).maxY + view.textContainerOrigin.y
+        #expect(view.frame.height - textEnd >= space)
     }
 }
