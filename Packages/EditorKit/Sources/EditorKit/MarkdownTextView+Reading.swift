@@ -32,9 +32,11 @@ extension MarkdownTextView {
 
     /// Sets the note for reading or for writing in one go, restyling it once: its type, face,
     /// column width, and whether it can be typed in.
-    public func setLook(reading: Bool, typography: Typography, isSerif: Bool, maxTextWidth: CGFloat) {
+    public func setLook(reading: Bool, typography: Typography, isSerif: Bool, maxTextWidth: CGFloat, hidesNotes: Bool = false) {
         let divider = reading ? readingDivider : nil
         let changed = typography != styler.theme.typography || isSerif != styler.theme.isSerif || divider != styler.theme.dividerLine
+            || hidesNotes != styler.theme.hidesNotes
+        styler.theme.hidesNotes = hidesNotes
         readingFlag = reading
         isEditable = !reading
         styler.theme.typography = typography

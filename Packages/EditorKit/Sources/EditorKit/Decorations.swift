@@ -165,6 +165,9 @@ struct EditorTheme {
     /// A line drawn as a rule rather than as its text: reader mode's marker between your notes
     /// and the saved text (`==---- Text ----==`). Nil when writing.
     var dividerLine: String?
+    /// Your notes (above `dividerLine`) and the marker hidden, while they show elsewhere: the
+    /// Mac's notes panel.
+    var hidesNotes = false
     var body: PlatformFont { isSerif ? PlatformFont.systemFont(ofSize: bodySize).serif : .systemFont(ofSize: bodySize) }
     var mono: PlatformFont { .monospacedSystemFont(ofSize: bodySize - 2, weight: .regular) }
 

@@ -660,8 +660,13 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         headerView?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(headerHeight, headerViewMinimumHeight, 1, 2000))
     }
 
+    /// The least room either side of the text (a narrow panel's text lines up with its title).
+    public var minimumSideInset: CGFloat = 28 {
+        didSet { if minimumSideInset != oldValue { updateInsets() } }
+    }
+
     private func updateInsets() {
-        let side = max(28, ((frame.width - styler.theme.maxTextWidth) / 2).rounded())
+        let side = max(minimumSideInset, ((frame.width - styler.theme.maxTextWidth) / 2).rounded())
         if textContainerInset.width != side {
             textContainerInset = NSSize(width: side, height: 28)
             scheduleTableSync()

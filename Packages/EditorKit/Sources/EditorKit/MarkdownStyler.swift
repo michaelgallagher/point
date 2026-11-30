@@ -183,6 +183,32 @@ struct MarkdownStyler {
         }
     }
 
+    /// Your notes, the marker and the blank lines after it hidden, taking next to no room:
+    /// the article starts the page.
+    private func hideNotes(_ notes: NSRange, divider: String, in range: NSRange, storage: NSTextStorage, text: NSString) {
+        // From the line after your notes' last (their range stops before its line break).
+        var end = NSMaxRange(text.lineRange(for: NSRange(location: max(NSMaxRange(notes) - 1, notes.location), length: 0)))
+        var passedMarker = false
+        while end < text.length {
+            let line = text.lineRange(for: NSRange(location: end, length: 0))
+            let content = text.substring(with: line).trimmingCharacters(in: .whitespacesAndNewlines)
+            if content == divider { passedMarker = true } else if !content.isEmpty { break }
+            end = NSMaxRange(line)
+        }
+        guard passedMarker else { return }
+        var location = notes.location
+        while location < end {
+            let line = text.lineRange(for: NSRange(location: location, length: 0))
+            if NSIntersectionRange(line, range).length > 0 {
+                var contentsEnd = 0, start = 0, lineEnd = 0
+                text.getLineStart(&start, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+                storage.removeAttribute(.pointNotesBox, range: line)
+                hideLine(NSRange(location: start, length: contentsEnd - start), storage: storage, text: text)
+            }
+            location = NSMaxRange(line)
+        }
+    }
+
     /// Room above your notes for their label, and below them before the saved text.
     static let notesLabelRoom: CGFloat = 34
     static let notesRoomBelow: CGFloat = 40
@@ -194,6 +220,7 @@ struct MarkdownStyler {
     /// its label and below it. The box takes the marker's place, so the rule goes.
     private func styleNotes(above divider: String, in range: NSRange, storage: NSTextStorage, text: NSString, tokens: [MarkdownToken]) {
         guard let notes = Self.notesRange(above: divider, in: text, tokens: tokens) else { return }
+        if theme.hidesNotes { return hideNotes(notes, divider: divider, in: range, storage: storage, text: text) }
         var after = NSMaxRange(notes)
         while after < text.length {
             let line = text.lineRange(for: NSRange(location: after, length: 0))
