@@ -30,6 +30,14 @@ enum DebugSnapshots {
         movedElsewhereIfAsked(for: model)
         moveManyIfAsked(for: model)
         readerAddIfAsked()
+        // `-PointReaderMarkRead <id>`: Mark read on that note, as at the end of a clip.
+        if let id = UserDefaults.standard.string(forKey: "PointReaderMarkRead") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                Trace.mark("mark read test: label \(model.markReadLabel(id) ?? "none")")
+                model.markReadAndFile(id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Trace.mark("mark read test: label after \(model.markReadLabel(id) ?? "none")") }
+            }
+        }
         trashOpenIfAsked(for: model)
         // `-PointToggleFolder <path>`: unfolds the folder in the sidebar, then folds it again.
         if let path = UserDefaults.standard.string(forKey: "PointToggleFolder") {
@@ -46,6 +54,14 @@ enum DebugSnapshots {
         // `-PointWindowSnapshot`, to picture it).
         if let id = UserDefaults.standard.string(forKey: "PointOpenNote") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.selection = id }
+        }
+        // `-PointOpenNoteLater <note ID>`: then that one, in the same tab (moving from note to
+        // note: with `-PointTrace`, whether the reader's notes panel stays open on the way).
+        if let id = UserDefaults.standard.string(forKey: "PointOpenNoteLater") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                Trace.mark("open note later: \(id)")
+                model.selection = id
+            }
         }
         safetyIfAsked(for: model)
         shortcutTestIfAsked(for: model)

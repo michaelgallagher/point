@@ -15,6 +15,13 @@ struct PaneView: View {
     @State private var paneWidth: CGFloat = 0
 
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
+    /// For your notes beside a clip being read.
+    @ObservedObject private var reader = Reader.shared
+    /// The note being read here, once loaded: its notes panel edits it.
+    @State private var readerNotes: ReaderNotesSession?
+    /// Whether your notes show beside the note: kept as it was while a note opening hasn't
+    /// loaded, so moving from clip to clip the panel stays where it is.
+    @State private var showsReaderNotes = false
 
     var body: some View {
         if let index = model.paneIndex(paneID) {
@@ -32,11 +39,19 @@ struct PaneView: View {
                         page(pane, index: index, underBar: 0)
                     }
                 }
+                // Your notes, while reading: as the related notes, beside the side.
+                if showsReaderNotes {
+                    ReaderNotesSidePanel(session: readerNotes?.session, roomBeside: paneWidth)
+                        .transition(.move(edge: .trailing))
+                }
                 if let linksNote {
                     LinksSidePanel(connections: model.connections(for: linksNote), paneID: paneID, roomBeside: paneWidth)
                         .transition(.move(edge: .trailing))
                 }
             }
+            .onPreferenceChange(ReaderNotesSessionKey.self) { readerNotes = $0 }
+            .onAppear { if let shows = readerNotesDecision(pane) { showsReaderNotes = shows } }
+            .onChange(of: readerNotesDecision(pane)) { if let shows = $0 { showsReaderNotes = shows } }
             .clipped()
             .background(GeometryReader { geometry in
                 Color.clear
@@ -48,6 +63,10 @@ struct PaneView: View {
                     .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
             })
             .animation(LinksSidePanel.animation, value: linksNote != nil)
+            .animation(LinksSidePanel.animation, value: showsReaderNotes)
+            #if DEBUG
+            .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
+            #endif
         }
     }
 
@@ -55,6 +74,15 @@ struct PaneView: View {
     private func linksPanelNote(_ pane: VaultModel.NotePane) -> Note? {
         guard linksPlacement == .side, model.isLinksPanelOpen(paneID) else { return nil }
         return model.note(pane.tab.noteID)
+    }
+
+    /// Whether your notes show beside the note: while it's read, unless they're hidden. Nil for
+    /// a note not yet loaded, which may or may not be read.
+    private func readerNotesDecision(_ pane: VaultModel.NotePane) -> Bool? {
+        guard reader.showsNotes, let id = pane.tab.noteID, model.note(id) != nil,
+              !model.showsMarkdown(inPane: paneID) else { return false }
+        guard reader.loaded.contains(id) else { return nil }
+        return reader.isReading(id, showsMarkdown: false)
     }
 
     /// The note or start page. `underBar` is how much of it the top bar covers: the note's

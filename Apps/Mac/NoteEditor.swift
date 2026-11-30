@@ -12,6 +12,8 @@ struct NoteEditor: View {
     @StateObject private var session: EditorSession
     @ObservedObject private var connections: Connections
     @ObservedObject private var reader = Reader.shared
+    /// For whether a clip's been read (Mark read, at its end).
+    @ObservedObject private var store: VaultStore
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
     @AppStorage(LinksPlacement.stripHeightKey) private var slideUpHeight = LinksPlacement.defaultStripHeight
     /// View › Show Word Count, kept by the store.
@@ -28,6 +30,7 @@ struct NoteEditor: View {
         self.offersTemplates = offersTemplates
         _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts))
         connections = model.connections(for: note)
+        store = model.store
     }
 
     var body: some View {
@@ -41,6 +44,16 @@ struct NoteEditor: View {
             .overlay {
                 if linksPlacement == .bottom { RelatedSlideUp(connections: connections, paneID: paneID) }
             }
+            // At the end of a clip not yet read (or waiting in the clippings folder): marking it
+            // read, where reading ends.
+            .overlay(alignment: .bottom) {
+                if isReading, reader.atEnd.contains(session.note.id), let label = model.markReadLabel(session.note.id) {
+                    MarkReadButton(label: label) { model.markReadAndFile(session.note.id) }
+                        .padding(.bottom, 24)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .animation(.smooth(duration: 0.3), value: isReading && reader.atEnd.contains(session.note.id) && model.markReadLabel(session.note.id) != nil)
             .onAppear { session.countsWords = showsWordCount }
             .onChange(of: showsWordCount) { session.countsWords = $0 }
             .onReceive(session.$frontmatter) { connections.take($0, name: session.note.name) }
@@ -66,16 +79,11 @@ struct NoteEditor: View {
         reader.isReading(session.note.id, showsMarkdown: model.showsMarkdown(inPane: paneID))
     }
 
+    /// The note, and while it's read, itself handed up to the side for the notes panel
+    /// beside it (`PaneView`).
     private var page: some View {
-        HStack(spacing: 0) {
-            text
-            // Your notes beside it, while reading.
-            if isReading, reader.showsNotes, session.isLoaded {
-                ReaderNotesPanel(session: session, topBarCover: topBarCover)
-                    .transition(.move(edge: .trailing))
-            }
-        }
-        .clipped()
+        text
+            .preference(key: ReaderNotesSessionKey.self, value: isReading && session.isLoaded ? ReaderNotesSession(session: session) : nil)
     }
 
     private var text: some View {
@@ -99,8 +107,10 @@ struct NoteEditor: View {
                 EditorView(session: session, model: model, paneID: paneID, tabID: tabID, offersTemplates: offersTemplates,
                            showsMarkdown: model.showsMarkdown(inPane: paneID), textScale: model.textScale, typography: model.store.typography,
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
+                           hidesNotes: isReading && reader.showsNotes,
                            barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
-                           bottomSpace: slidesUp ? CGFloat(slideUpHeight) + LinksPlacement.inset : LinksPlacement.roomBelowText)
+                           bottomSpace: slidesUp ? CGFloat(slideUpHeight) + LinksPlacement.inset
+                               : LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
             } else {
                 Color.clear
             }
@@ -479,6 +489,8 @@ private struct EditorView: NSViewRepresentable {
     /// Set for reading (see `Reader`), in the reader's settings.
     let isReading: Bool
     let readerSettings: Reader.Settings
+    /// Your notes left out of the text, as the panel beside it shows them.
+    let hidesNotes: Bool
     /// How far the top bars reach below the title bar, which the window insets the text from
     /// by itself.
     let barBelowTitleBar: CGFloat
@@ -720,7 +732,7 @@ private struct EditorView: NSViewRepresentable {
         let before = (textView.typography, textView.isSerif, textView.isReading)
         textView.setLook(reading: isReading, typography: isReading ? readerSettings.typography(from: typography) : typography,
                          isSerif: isReading && readerSettings.isSerif,
-                         maxTextWidth: isReading ? readerSettings.width : textColumnWidth)
+                         maxTextWidth: isReading ? readerSettings.width : textColumnWidth, hidesNotes: hidesNotes)
         if let anchor, before != (textView.typography, textView.isSerif, textView.isReading) {
             DispatchQueue.main.async { textView.scroll(to: anchor) }
         }
@@ -760,10 +772,19 @@ private struct EditorView: NSViewRepresentable {
             readingNote = note
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+            // A clip short enough to end on the first screen.
+            textView.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.frameDidChangeNotification, object: textView)
         }
 
         @objc private func scrolled() {
-            guard readingView?.isReading == true else { return }
+            guard let textView = readingView, textView.isReading else { return }
+            // The end in sight, for Mark read: the text's last line, not the room past it.
+            if let note = readingNote, let clip = textView.enclosingScrollView?.contentView,
+               let layoutManager = textView.layoutManager, let container = textView.textContainer {
+                let textEnd = textView.textContainerOrigin.y + layoutManager.usedRect(for: container).maxY
+                Reader.shared.setAtEnd(note, clip.bounds.maxY >= textEnd)
+            }
             pendingPlace?.invalidate()
             pendingPlace = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keepReadingPlace() }

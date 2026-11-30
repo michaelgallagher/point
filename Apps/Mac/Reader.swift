@@ -73,6 +73,7 @@ final class Reader: ObservableObject {
 
     /// A note's text read: whether it opens for reading (a clip, not new).
     func noteLoaded(_ id: Note.ID, text: String, kinds: NoteKinds) {
+        if !loaded.contains(id) { loaded.insert(id) }
         let opens = !text.isEmpty && Reading.opensForReading(text, kinds: kinds)
         if opens { minutes[id] = Reading.minutes(toRead: text) }
         if opens != readable.contains(id) {
@@ -80,12 +81,24 @@ final class Reader: ObservableObject {
         }
     }
 
+    /// Notes whose text has been read, so whether they open for reading is known. Until then
+    /// a side keeps its notes panel as it was (open, moving from clip to clip).
+    @Published private(set) var loaded: Set<Note.ID> = []
+
     func canRead(_ id: Note.ID?) -> Bool { id.map(readable.contains) ?? false }
 
     /// Whether the note shows for reading, in a side that shows the Markdown or doesn't.
     func isReading(_ id: Note.ID?, showsMarkdown: Bool) -> Bool {
         guard let id, readable.contains(id), !showsMarkdown else { return false }
         return !editing.contains(id)
+    }
+
+    /// Notes being read whose end is in sight: Mark read shows there.
+    @Published private(set) var atEnd: Set<Note.ID> = []
+
+    func setAtEnd(_ id: Note.ID, _ isAtEnd: Bool) {
+        guard isAtEnd != atEnd.contains(id) else { return }
+        if isAtEnd { atEnd.insert(id) } else { atEnd.remove(id) }
     }
 
     /// Edit, or Done: back to reading.
@@ -123,6 +136,30 @@ extension VaultModel {
         guard activeNoteCanBeRead, let id = activeNoteID else { return }
         Reader.shared.toggleEditing(id)
     }
+
+    /// The folder new clips wait in until they're read.
+    var clippingsFolder: String { Clipping.kind(in: store.kinds)?.folder ?? Clipping.defaultFolder }
+
+    /// Whether a clip is waiting in the clippings folder, to be filed once read.
+    func isWaiting(_ id: Note.ID) -> Bool { FolderTree.folder(of: id) == clippingsFolder }
+
+    /// What marking a clip read is called: "Mark read", or from the clippings folder, "Mark
+    /// read and move to Sources". Nil if it can't be marked, or it's read and filed.
+    func markReadLabel(_ id: Note.ID) -> String? {
+        guard canMarkRead(id) else { return nil }
+        let unread = isUnread(id)
+        if isWaiting(id) { return unread ? "Mark read and move to \(Clipping.readFolder)" : "Move to \(Clipping.readFolder)" }
+        return unread ? "Mark read" : nil
+    }
+
+    /// Marks a clip read (its kind's `read` set to today), and files it in Sources if it's
+    /// waiting in the clippings folder, as the iPhone does at the end of a clip.
+    func markReadAndFile(_ id: Note.ID) {
+        if isUnread(id) { store.setRead(id, true) }
+        guard isWaiting(id), let root = store.root else { return }
+        try? FileManager.default.createDirectory(at: root.appendingPathComponent(Clipping.readFolder), withIntermediateDirectories: true)
+        move(noteID: id, toFolder: Clipping.readFolder)
+    }
 }
 
 /// The reader's buttons at the end of a side's top bar, for a clip: Read, or while reading,
@@ -130,6 +167,8 @@ extension VaultModel {
 struct ReaderBarButtons: View {
     @EnvironmentObject private var model: VaultModel
     @ObservedObject private var reader = Reader.shared
+    /// For whether the clip's been read.
+    @ObservedObject var store: VaultStore
     let noteID: Note.ID
     let paneID: VaultModel.NotePane.ID
 
@@ -138,6 +177,13 @@ struct ReaderBarButtons: View {
             if reader.isReading(noteID, showsMarkdown: false) {
                 BarButton("Notes", systemImage: reader.showsNotes ? "note.text" : "note.text", help: reader.showsNotes ? "Hide your notes" : "Show your notes") {
                     withAnimation(.easeInOut(duration: 0.2)) { reader.showsNotes.toggle() }
+                }
+                if model.canMarkRead(noteID) {
+                    let unread = model.isUnread(noteID)
+                    BarButton(unread ? "Mark read" : "Mark unread", systemImage: unread ? "checkmark.circle" : "checkmark.circle.fill",
+                              help: unread ? (model.markReadLabel(noteID) ?? "Mark read") : "Mark unread") {
+                        if unread { model.markReadAndFile(noteID) } else { model.toggleRead(noteID) }
+                    }
                 }
                 BarMenu("Text", systemImage: "textformat.size", help: "Text size, face, spacing and width", menu: textMenu)
                 BarButton("Edit", systemImage: "pencil", help: "Edit (⇧⌘R)") { reader.toggleEditing(noteID) }
@@ -185,44 +231,114 @@ struct ReaderBarButtons: View {
 /// Your notes on a clip, beside it while reading: only what's between the properties and the
 /// marker, in an editor of its own. Each change is spliced into the note (`ReaderNotes`), so
 /// it saves, and undoes, with the note.
-struct ReaderNotesPanel: View {
-    let session: EditorSession
-    let topBarCover: CGFloat
-    @AppStorage("readerNotesWidth") private var width = 320.0
+///
+/// As the related notes at the side (`LinksSidePanel`): at the right of a side of the window,
+/// which it makes narrower, top bar and all (see `PaneView`), running up to the window's top.
+/// Its name level with the top bar, its close button where the bar's menu would be; the notes scroll up beneath it
+/// and blur, as the note does under its bar. Its left edge drags to make it wider or narrower.
+struct ReaderNotesSidePanel: View {
+    /// The note's session, once it's loaded.
+    let session: EditorSession?
+    /// The width of the side it's on: it never takes the note below `LinksSidePanel.noteRoom`.
+    let roomBeside: CGFloat
+    @EnvironmentObject private var model: VaultModel
+    @AppStorage("readerNotesWidth") private var storedWidth = 320.0
+    @State private var dragWidth: CGFloat?
+    @State private var dragStart: CGFloat?
+
+    private var widest: CGFloat {
+        roomBeside > 0 ? max(200, min(LinksSidePanel.widths.upperBound, roomBeside - LinksSidePanel.noteRoom)) : LinksSidePanel.widths.upperBound
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Your notes")
-                .font(.headline)
-                .padding(.horizontal, 18)
-                .padding(.top, topBarCover + 14)
-                .padding(.bottom, 6)
-            ReaderNotesEditor(session: session)
+        let width = min(dragWidth ?? CGFloat(storedWidth), widest)
+        // The header over the notes, not above them, as in `LinksSidePanel`.
+        ZStack(alignment: .top) {
+            if let session {
+                ReaderNotesEditor(session: session, topInset: model.topBarHeight)
+                    .id(ObjectIdentifier(session))
+            }
+            HStack(spacing: TopBar.buttonSpacing) {
+                Text("Notes")
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                BarButton("Close", systemImage: "xmark", help: "Hide your notes") {
+                    withAnimation(LinksSidePanel.animation) { Reader.shared.showsNotes = false }
+                }
+            }
+            .padding(.leading, 16)
+            .padding(.trailing, TopBar.edgeInset)
+            .frame(height: model.topBarHeight)
+            .background(WindowDragArea())
+            .background { if #unavailable(macOS 26) { Rectangle().fill(.bar) } }
         }
         .frame(width: width)
-        .background(.background.secondary)
-        .overlay(alignment: .leading) {
-            Rectangle().fill(.separator).frame(width: 1)
-        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(Color(nsColor: .textBackgroundColor))
+        .overlay(alignment: .leading) { edge(width: width) }
     }
+
+    /// The hairline at its left, which drags.
+    private func edge(width: CGFloat) -> some View {
+        Divider()
+            .frame(maxHeight: .infinity)
+            .overlay {
+                Color.clear
+                    .frame(width: 8)
+                    .contentShape(Rectangle())
+                    .onHover { inside in if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { drag in
+                            let start = dragStart ?? width
+                            dragStart = start
+                            dragWidth = min(max(start - drag.translation.width, LinksSidePanel.widths.lowerBound), min(LinksSidePanel.widths.upperBound, widest))
+                        }
+                        .onEnded { _ in
+                            if let dragWidth { storedWidth = Double(dragWidth) }
+                            dragWidth = nil
+                            dragStart = nil
+                        })
+            }
+    }
+}
+
+/// The note being read in a side, handed up to it (`PaneView`) for the notes panel beside it.
+struct ReaderNotesSession: Equatable {
+    let session: EditorSession
+    static func == (a: Self, b: Self) -> Bool { a.session === b.session }
+}
+
+struct ReaderNotesSessionKey: PreferenceKey {
+    static var defaultValue: ReaderNotesSession? { nil }
+    static func reduce(value: inout ReaderNotesSession?, nextValue: () -> ReaderNotesSession?) { value = value ?? nextValue() }
 }
 
 /// The notes panel's editor.
 private struct ReaderNotesEditor: NSViewRepresentable {
     let session: EditorSession
+    /// The header's height: the notes scroll up beneath it, and blur there.
+    let topInset: CGFloat
 
     func makeNSView(context: Context) -> NSScrollView {
         let (scrollView, textView) = MarkdownTextView.makeScrollable()
-        // Below the panel's own heading, not inset again for the title bar.
+        // Up to the window's top, under the header: inset for it, not the window's own.
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets()
+        scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        textView.drawsBackground = false
         textView.typography = Reader.shared.settings.typography(from: Typography()).withBodySize(14)
         textView.maxTextWidth = 2000
+        // Lined up with the panel's title, 16 points in (with the line's own padding).
+        textView.minimumSideInset = 16 - (textView.textContainer?.lineFragmentPadding ?? 0)
         context.coordinator.attach(textView, to: session)
         return scrollView
     }
 
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {}
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        if scrollView.contentInsets.top != topInset {
+            scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+        }
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -284,5 +400,22 @@ private extension Typography {
         typography.bodySize = size
         typography.lineHeight = 1.4
         return typography
+    }
+}
+
+/// Mark read, at the end of a clip being read.
+struct MarkReadButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        let button = Button(action: action) { Label(label, systemImage: "checkmark.circle") }
+            .controlSize(.large)
+            .tint(.green)
+        if #available(macOS 26, *) {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.borderedProminent)
+        }
     }
 }
