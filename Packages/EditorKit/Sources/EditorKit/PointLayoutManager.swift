@@ -113,11 +113,35 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let multiple = storage.attribute(.pointLineHeight, at: characters.location, effectiveRange: nil) as? CGFloat
             ?? theme.lineHeightMultiple
         var tallest: CGFloat = 0
-        storage.enumerateAttribute(.font, in: characters) { value, _, _ in
-            if let font = value as? PlatformFont { tallest = max(tallest, font.ascender - font.descender) }
+        // Text raised off the baseline (a footnote's number) makes the line taller by as much
+        // as it reaches above the rest. The line keeps the height it has without it instead,
+        // and the raised text sits in the room between lines.
+        var isRaised = false, natural: CGFloat = 0, naturalBaseline: CGFloat = 0
+        storage.enumerateAttributes(in: characters) { attributes, _, _ in
+            guard let font = attributes[.font] as? PlatformFont else { return }
+            tallest = max(tallest, font.ascender - font.descender)
+            if (attributes[.baselineOffset] as? CGFloat ?? 0) > 0 {
+                isRaised = true
+            } else {
+                #if canImport(AppKit)
+                natural = max(natural, layoutManager.defaultLineHeight(for: font))
+                naturalBaseline = max(naturalBaseline, layoutManager.defaultBaselineOffset(for: font))
+                #else
+                natural = max(natural, font.lineHeight)
+                naturalBaseline = max(naturalBaseline, font.ascender)
+                #endif
+            }
+        }
+        if isRaised, natural > 0, lineFragmentRect.pointee.height > natural {
+            let excess = lineFragmentRect.pointee.height - natural
+            lineFragmentRect.pointee.size.height = natural
+            lineFragmentUsedRect.pointee.size.height = max(lineFragmentUsedRect.pointee.height - excess, 0)
+            baselineOffset.pointee = naturalBaseline
+        } else {
+            isRaised = false
         }
         let extra = (tallest * (multiple - 1)).rounded()
-        guard extra > 0 else { return false }
+        guard extra > 0 else { return isRaised }
         lineFragmentRect.pointee.size.height += extra
         lineFragmentUsedRect.pointee.size.height += extra
         baselineOffset.pointee += extra / 2
