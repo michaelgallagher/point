@@ -838,7 +838,7 @@ private struct PageBar<Actions: View>: ViewModifier {
                     // right, where a list has it, so it stays put going from one to the other.
                     if let new {
                         ToolbarItem(placement: .bottomBar) {
-                            Button("New note", systemImage: "plus", action: new)
+                            Button("New note", systemImage: "square.and.pencil", action: new)
                         }
                     }
                 }
@@ -866,12 +866,12 @@ private struct PageBar<Actions: View>: ViewModifier {
                         if let more {
                             // A tap makes a note; a long press offers the kinds.
                             ToolbarItem(placement: .bottomBar) {
-                                Menu("New note", systemImage: "plus") { more } primaryAction: { add() }
+                                Menu("New note", systemImage: "square.and.pencil") { more } primaryAction: { add() }
                                     .menuOrder(.fixed)
                             }
                         } else {
                             ToolbarItem(placement: .bottomBar) {
-                                Button("New note", systemImage: "plus", action: add)
+                                Button("New note", systemImage: "square.and.pencil", action: add)
                             }
                         }
                     }
