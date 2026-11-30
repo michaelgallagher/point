@@ -221,7 +221,7 @@ private struct FilterRowView: View {
         if case .property = row.subject, !properties.contains(row.subject) {
             items.append(PopUp.Item(row.subject.name, row.subject, symbol: "questionmark"))
         }
-        return PopUp(items: items, selection: Binding(get: { row.subject }, set: { subject in
+        return PickList(items: items, selection: Binding(get: { row.subject }, set: { subject in
             guard subject != row.subject else { return }
             row = ListFilterRow(subject: subject, kind: store.listValueKind(of: subject))
         }))
@@ -255,13 +255,13 @@ private struct FilterRowView: View {
         case (.date, _):
             datePicker($row.date)
         case (.folder, _):
-            PopUp(items: (row.text.isEmpty ? [.init("Choose a folder", "")] : []) + folders.map { .init($0, $0, symbol: "folder") },
-                  selection: $row.text)
+            PickList(items: (row.text.isEmpty ? [.init("Choose a folder", "")] : []) + folders.map { .init($0, $0, symbol: "folder") },
+                     selection: $row.text)
                 .frame(width: Self.valueWidth)
         case (.choice(let choices), _):
-            PopUp(items: (row.text.isEmpty ? [.init("Choose", "")] : [])
-                    + (choices.contains(row.text) || row.text.isEmpty ? choices : choices + [row.text]).map { .init($0, $0) },
-                  selection: $row.text)
+            PickList(items: (row.text.isEmpty ? [.init("Choose", "")] : [])
+                        + (choices.contains(row.text) || row.text.isEmpty ? choices : choices + [row.text]).map { .init($0, $0) },
+                     selection: $row.text)
                 .frame(width: Self.valueWidth)
         case (.rating(let stars), _):
             PopUp(items: (row.text.isEmpty ? [.init("Choose", "")] : []) + (1...stars).map { .init(String(repeating: "★", count: $0), String($0)) },
@@ -485,6 +485,121 @@ struct PopUp<Value: Hashable>: NSViewRepresentable {
             let index = button.indexOfSelectedItem
             guard parent.items.indices.contains(index), let value = parent.items[index].value else { return }
             parent.selection = value
+        }
+    }
+}
+
+/// A choice from a list: a pop-up menu, or where there are more than a dozen choices, a box to
+/// type in, listing those that fit what's typed (see `PickBox`).
+struct PickList<Value: Hashable>: View {
+    let items: [PopUp<Value>.Item]
+    @Binding var selection: Value
+
+    var body: some View {
+        if items.count(where: { $0.value != nil }) > 12 {
+            PickBox(items: items, selection: $selection)
+        } else {
+            PopUp(items: items, selection: $selection)
+        }
+    }
+}
+
+/// A combo box that only takes one of its choices: typing lists those whose name has what's
+/// typed in it, completing the first that starts with it, and Return, Tab or a click away takes
+/// the one named (or goes back to the one chosen before, if none is).
+struct PickBox<Value: Hashable>: NSViewRepresentable {
+    let items: [PopUp<Value>.Item]
+    @Binding var selection: Value
+
+    func makeNSView(context: Context) -> NSComboBox {
+        let box = NSComboBox()
+        box.usesDataSource = true
+        box.completes = true
+        box.numberOfVisibleItems = 14
+        box.dataSource = context.coordinator
+        box.delegate = context.coordinator
+        box.target = context.coordinator
+        box.action = #selector(Coordinator.committed(_:))
+        box.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        box.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return box
+    }
+
+    func updateNSView(_ box: NSComboBox, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.typed = nil
+        box.reloadData()
+        if box.currentEditor() == nil, box.stringValue != context.coordinator.selectedTitle { box.stringValue = context.coordinator.selectedTitle }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView box: NSComboBox, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 200, height: box.intrinsicContentSize.height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    @MainActor final class Coordinator: NSObject, NSComboBoxDataSource, NSComboBoxDelegate {
+        var parent: PickBox
+        /// What's typed, while it's being typed: the list shows the choices it fits.
+        var typed: String?
+
+        init(parent: PickBox) { self.parent = parent }
+
+        private var choices: [PopUp<Value>.Item] { parent.items.filter { $0.value != nil } }
+
+        var selectedTitle: String { choices.first { $0.value == parent.selection }?.title ?? "" }
+
+        private var shown: [PopUp<Value>.Item] {
+            guard let typed = typed?.trimmingCharacters(in: .whitespaces).lowercased(), !typed.isEmpty else { return choices }
+            return choices.filter { $0.title.lowercased().contains(typed) }
+        }
+
+        func numberOfItems(in comboBox: NSComboBox) -> Int { shown.count }
+
+        func comboBox(_ comboBox: NSComboBox, objectValueForItemAt index: Int) -> Any? {
+            let shown = shown
+            return shown.indices.contains(index) ? shown[index].title : nil
+        }
+
+        func comboBox(_ comboBox: NSComboBox, completedString string: String) -> String? {
+            let lowered = string.lowercased()
+            return choices.first { $0.title.lowercased().hasPrefix(lowered) }?.title
+        }
+
+        func comboBox(_ comboBox: NSComboBox, indexOfItemWithStringValue string: String) -> Int {
+            shown.firstIndex { $0.title.caseInsensitiveCompare(string) == .orderedSame } ?? NSNotFound
+        }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let box = notification.object as? NSComboBox else { return }
+            typed = box.stringValue
+            box.reloadData()
+        }
+
+        func comboBoxSelectionDidChange(_ notification: Notification) {
+            guard let box = notification.object as? NSComboBox else { return }
+            let shown = shown
+            guard shown.indices.contains(box.indexOfSelectedItem), let value = shown[box.indexOfSelectedItem].value else { return }
+            typed = nil
+            if value != parent.selection { parent.selection = value }
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            guard let box = notification.object as? NSComboBox else { return }
+            committed(box)
+        }
+
+        /// Takes the choice named, if one is; otherwise shows the one chosen before.
+        @objc func committed(_ box: NSComboBox) {
+            let text = box.stringValue.trimmingCharacters(in: .whitespaces)
+            typed = nil
+            if let value = choices.first(where: { $0.title.caseInsensitiveCompare(text) == .orderedSame })?.value {
+                if value != parent.selection { parent.selection = value }
+                box.stringValue = choices.first { $0.value == value }?.title ?? text
+            } else {
+                box.stringValue = selectedTitle
+            }
+            box.reloadData()
         }
     }
 }
