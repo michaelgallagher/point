@@ -226,9 +226,10 @@ public struct ClipRequest: Equatable, Sendable {
     /// from a site it isn't. Point reads the page from its address instead.
     public var addressOnly: ClipRequest { ClipRequest(url: url) }
 
-    /// The request a `point://clip` address makes, if it is one, for a web page.
+    /// The request a `point://clip` address makes, if it is one, for a web page. (Debug builds
+    /// of the Mac app take `point-debug://clip` instead, so the clipper opens the release.)
     public init?(_ address: URL) {
-        guard address.scheme?.lowercased() == "point", address.host?.lowercased() == "clip",
+        guard ["point", "point-debug"].contains(address.scheme?.lowercased() ?? ""), address.host?.lowercased() == "clip",
               let items = URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func value(_ name: String) -> String? {
             items.first { $0.name == name }?.value.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }

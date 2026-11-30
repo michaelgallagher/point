@@ -27,7 +27,7 @@ targets:
     platform: macOS
     sources:
       - path: Apps/Mac
-        excludes: [Info.plist]
+        excludes: [Info.plist, Info-Debug.plist]
       - Apps/Shared
       # The app icon (Icon Composer: light and dark; Xcode makes older systems' icon from it).
       - path: Resources/AppIcon.icon
@@ -76,6 +76,9 @@ targets:
         # (`-PointVault <path>`) without the folder picker.
         Debug:
           CODE_SIGN_ENTITLEMENTS: Apps/Mac/Point-Debug.entitlements
+          # Without the release's point:// links (point-debug:// instead), so clipping a page
+          # opens the release build, not whichever debug build was built last.
+          INFOPLIST_FILE: Apps/Mac/Info-Debug.plist
   # The iPhone app (M4). For now a spike: the shared editor in UIKit, timed (plan/m4-iphone.md).
   Point-iOS:
     type: application

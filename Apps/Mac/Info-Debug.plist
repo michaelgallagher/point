@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged into the generated Info.plist. The Dock tile plug-in shows the icon chosen in
+	     Settings while Point isn't running (see Apps/DockTile). -->
+	<key>NSDockTilePlugIn</key>
+	<string>PointDockTile.docktileplugin</string>
+	<!-- Debug builds: point-debug://clip?url=… only, so the browser extension's point:// links
+	     always open the release build, never a debug build Xcode registered more recently. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>org.mikegallagher.point.clip</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>point-debug</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>
