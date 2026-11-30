@@ -58,7 +58,7 @@ struct NoteScreen: View {
             .toolbar {
                 if session.isReading {
                     ToolbarItem(placement: .principal) {
-                        ReadingProgress(progress: session.progress, minutesLeft: session.minutesLeft)
+                        ReadingProgress(title: session.note.title, progress: session.progress, minutesLeft: session.minutesLeft)
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Text and page", systemImage: "textformat.size") { showsReaderControls = true }

@@ -238,17 +238,29 @@ struct ReaderControls: View {
 
 /// In the bar while reading: how far through, and how long is left.
 struct ReadingProgress: View {
+    /// What's being read: its title, once the bars come back partway through, is otherwise
+    /// scrolled away.
+    var title: String = ""
     let progress: Double
     let minutesLeft: Int
 
     var body: some View {
-        VStack(spacing: 4) {
-            Text(minutesLeft == 0 ? "Finished" : "\(minutesLeft) min left")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            ProgressView(value: min(max(progress, 0), 1))
-                .frame(width: 110)
-                .tint(.secondary)
+        VStack(spacing: 3) {
+            if !title.isEmpty {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 220)
+            }
+            HStack(spacing: 6) {
+                ProgressView(value: min(max(progress, 0), 1))
+                    .frame(width: title.isEmpty ? 110 : 70)
+                    .tint(.secondary)
+                Text(minutesLeft == 0 ? "Finished" : "\(minutesLeft) min left")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }
