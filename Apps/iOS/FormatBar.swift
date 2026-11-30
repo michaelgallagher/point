@@ -46,6 +46,8 @@ final class FormatBar: UIView {
             button("Numbered list", symbol: "list.number") { $0.format { $0.toggleNumberedList() } },
             button("Outdent", symbol: "decrease.indent") { $0.format { $0.outdent() } },
             button("Indent", symbol: "increase.indent") { $0.format { $0.indent() } },
+            button("Move line up", symbol: "arrow.up") { $0.moveLineUp() },
+            button("Move line down", symbol: "arrow.down") { $0.moveLineDown() },
         ])
         tools.spacing = 2
         tools.isLayoutMarginsRelativeArrangement = true

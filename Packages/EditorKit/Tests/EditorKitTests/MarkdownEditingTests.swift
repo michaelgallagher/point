@@ -177,3 +177,25 @@ struct MarkdownEditingTests {
         #expect(tagEdit == MarkdownEdit(range: NSRange(location: 3, length: 2), replacement: "work ", selection: NSRange(location: 8, length: 0)))
     }
 }
+
+@MainActor
+struct MoveLinesTests {
+    private func moved(_ marked: String, down: Bool) -> String {
+        let (text, selection) = MarkdownEditingTests.parse(marked)
+        guard let edit = MarkdownEditing(text: text, selection: selection).moveLines(down: down) else { return "none" }
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement) as NSString
+        return result.replacingCharacters(in: NSRange(location: edit.selection.location, length: 0), with: "|")
+    }
+
+    @Test func movesTheLineDownAndUp() {
+        #expect(moved("- one|\n- two\n- three", down: true) == "- two\n- one|\n- three")
+        #expect(moved("- one\n- two\n- th|ree", down: false) == "- one\n- th|ree\n- two")
+        #expect(moved("- one\n- t|wo", down: true) == "none")
+        #expect(moved("- o|ne\n- two", down: false) == "none")
+    }
+
+    @Test func neverIntoTheProperties() {
+        #expect(moved("---\na: 1\n---\nfi|rst\nsecond", down: false) == "none")
+        #expect(moved("---\na: 1\n---\nfirst\nsec|ond", down: false) == "---\na: 1\n---\nsec|ond\nfirst")
+    }
+}

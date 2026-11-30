@@ -429,6 +429,20 @@ public final class PhoneTextView: UITextView {
         return rect
     }
 
+    /// With a keyboard, as on the Mac: ⌥⌘↑ and ⌥⌘↓ move the line up or down.
+    public override var keyCommands: [UIKeyCommand]? {
+        let move = [(UIKeyCommand.inputUpArrow, "Move Line Up", #selector(moveLineUp)), (UIKeyCommand.inputDownArrow, "Move Line Down", #selector(moveLineDown))]
+            .map { input, title, action in
+                let command = UIKeyCommand(title: title, action: action, input: input, modifierFlags: [.alternate, .command])
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+        return (super.keyCommands ?? []) + move
+    }
+
+    @objc public func moveLineUp() { format { $0.moveLines(down: false) } }
+    @objc public func moveLineDown() { format { $0.moveLines(down: true) } }
+
     /// Runs a formatting command on the selection.
     public func format(_ command: (MarkdownEditing) -> MarkdownEdit?) {
         if let edit = command(MarkdownEditing(text: textStorage.string, selection: selectedRange, held: heldMarkers)) { apply(edit) }
