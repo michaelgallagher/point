@@ -74,6 +74,16 @@ struct MarkdownStyler {
             range = widened
         }
 
+        // Reading, your notes are one box: an edit in them (or at their edge) restyles them all,
+        // through the marker, so the box takes in a paragraph just added.
+        if !showsMarkdown, let divider = theme.dividerLine, let notes = Self.notesRange(above: divider, in: text, tokens: tokens) {
+            let marker = text.range(of: divider, range: NSRange(location: NSMaxRange(notes), length: text.length - NSMaxRange(notes)))
+            let end = marker.location == NSNotFound ? NSMaxRange(notes) : NSMaxRange(text.lineRange(for: marker))
+            let whole = NSRange(location: notes.location, length: end - notes.location)
+            if NSIntersectionRange(whole, range).length > 0 || NSLocationInRange(range.location, whole) || range.location == end {
+                range = text.paragraphRange(for: NSUnionRange(range, whole))
+            }
+        }
         // Fonts set here have no emoji: the system's fallback (Apple Color Emoji) has to be put
         // back. Restyling after an edit comes after the text storage has done that itself.
         defer { storage.fixAttributes(in: range) }
