@@ -2084,6 +2084,7 @@ struct EditorView: UIViewRepresentable {
     func makeUIView(context: Context) -> PhoneTextView {
         let textView = PhoneTextView()
         textView.accessibilityLabel = "Note"
+        textView.listHighlights = session.store.listHighlights
         session.textView = textView
         // The title, at the top, scrolling with the text.
         let header = NoteHeader()

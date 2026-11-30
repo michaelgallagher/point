@@ -530,6 +530,13 @@ final class PhoneStore: ObservableObject {
 
     /// The vault's Obsidian settings, which say where its templates are.
     private(set) var settings = ObsidianSettings()
+
+    /// List items starting `! `, `? ` and so on are coloured, in the vault's colours.
+    var listHighlights: [(character: Character, color: UIColor)] {
+        settings.listCallouts.map {
+            ($0.character, UIColor(red: CGFloat($0.red) / 255, green: CGFloat($0.green) / 255, blue: CGFloat($0.blue) / 255, alpha: 1))
+        }
+    }
     /// The templates in the vault's templates folder, by name.
     @Published private(set) var templates: [(name: String, url: URL)] = []
 

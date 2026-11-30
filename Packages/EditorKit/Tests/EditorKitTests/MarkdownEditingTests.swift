@@ -199,3 +199,21 @@ struct MoveLinesTests {
         #expect(moved("---\na: 1\n---\nfirst\nsec|ond", down: false) == "---\na: 1\n---\nsec|ond\nfirst")
     }
 }
+
+@MainActor
+struct ListHighlightEditingTests {
+    private func highlighted(_ marked: String, with character: Character?) -> String {
+        let (text, selection) = MarkdownEditingTests.parse(marked)
+        guard let edit = MarkdownEditing(text: text, selection: selection).highlightListItems(with: character, among: ["!", "?"]) else { return "none" }
+        let result = (text as NSString).replacingCharacters(in: edit.range, with: edit.replacement) as NSString
+        return result.replacingCharacters(in: NSRange(location: edit.selection.location, length: 0), with: "|")
+    }
+
+    @Test func highlightsReplacesAndRemoves() {
+        #expect(highlighted("- one|\n- two", with: "!") == "- ! one|\n- two")
+        #expect(highlighted("- ? on|e", with: "!") == "- ! on|e")
+        #expect(highlighted("- ? on|e", with: nil) == "- on|e")
+        #expect(highlighted("- on|e", with: nil) == "none")
+        #expect(highlighted("plain| text", with: "!") == "none")
+    }
+}

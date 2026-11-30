@@ -728,22 +728,7 @@ extension MarkdownTextView {
     }
 
     /// A plain name for a highlight's colour, from its hue.
-    static func colourName(_ color: NSColor) -> String {
-        guard let rgb = color.usingColorSpace(.sRGB) else { return "Colour" }
-        if rgb.saturationComponent < 0.2 { return rgb.brightnessComponent > 0.9 ? "White" : "Grey" }
-        let hue = rgb.hueComponent * 360
-        if rgb.saturationComponent < 0.45, rgb.brightnessComponent < 0.75 { return "Brown" }
-        switch hue {
-        case ..<15, 345...: return "Red"
-        case ..<40: return "Orange"
-        case ..<70: return "Yellow"
-        case ..<165: return "Green"
-        case ..<200: return "Teal"
-        case ..<250: return "Blue"
-        case ..<290: return "Purple"
-        default: return "Pink"
-        }
-    }
+    static func colourName(_ color: NSColor) -> String { ColourName.of(color) }
 
     private static func swatch(_ color: NSColor) -> NSImage {
         NSImage(size: NSSize(width: 12, height: 12), flipped: false) { rect in

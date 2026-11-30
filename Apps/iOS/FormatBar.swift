@@ -46,6 +46,7 @@ final class FormatBar: UIView {
             button("Numbered list", symbol: "list.number") { $0.format { $0.toggleNumberedList() } },
             button("Outdent", symbol: "decrease.indent") { $0.format { $0.outdent() } },
             button("Indent", symbol: "increase.indent") { $0.format { $0.indent() } },
+            listHighlightButton(),
             button("Move line up", symbol: "arrow.up") { $0.moveLineUp() },
             button("Move line down", symbol: "arrow.down") { $0.moveLineDown() },
         ])
@@ -204,6 +205,27 @@ final class FormatBar: UIView {
         })
         button.accessibilityLabel = name
         button.widthAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        return button
+    }
+
+    /// The vault's list highlight colours, from a menu: colours the list items the selection
+    /// touches, as `- ! ` and so on. Remove highlight takes it off.
+    private func listHighlightButton() -> UIButton {
+        let button = button("List highlight", symbol: "swatchpalette") { _ in }
+        button.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
+            guard let textView = self?.textView else { return completion([]) }
+            var actions = textView.listHighlights.map { highlight in
+                let swatch = UIImage(systemName: "circle.fill")?.withTintColor(highlight.color, renderingMode: .alwaysOriginal)
+                return UIAction(title: ColourName.of(highlight.color), image: swatch) { [weak textView] _ in
+                    textView?.highlightListItems(with: highlight.character)
+                }
+            }
+            actions.append(UIAction(title: "Remove highlight", image: UIImage(systemName: "circle.slash")) { [weak textView] _ in
+                textView?.highlightListItems(with: nil)
+            })
+            completion(actions)
+        }])
+        button.showsMenuAsPrimaryAction = true
         return button
     }
 

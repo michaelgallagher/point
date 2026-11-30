@@ -332,6 +332,7 @@ private struct NotesEditor: UIViewRepresentable {
         let textView = PhoneTextView()
         textView.accessibilityLabel = "Your notes"
         textView.typography = session.store.typography
+        textView.listHighlights = session.store.listHighlights
         let bar = FormatBar(textView: textView)
         bar.linkText = { [weak session] in session?.store.linkText(forTitle: $0) ?? $0 }
         textView.inputAccessoryView = bar

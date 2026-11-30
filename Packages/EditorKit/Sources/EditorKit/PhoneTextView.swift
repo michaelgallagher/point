@@ -429,6 +429,22 @@ public final class PhoneTextView: UITextView {
         return rect
     }
 
+    /// Characters that colour a list item when they start it (`- ! `), with their colours, in
+    /// the order a menu offers them.
+    public var listHighlights: [(character: Character, color: UIColor)] = [] {
+        didSet {
+            styler.listHighlights = Dictionary(listHighlights.map { ($0.character, $0.color) }, uniquingKeysWith: { first, _ in first })
+            restyle(NSRange(location: 0, length: textStorage.length))
+        }
+    }
+
+    /// Highlights the list items the selection touches in a highlight's colour, or removes
+    /// their highlight (nil).
+    public func highlightListItems(with character: Character?) {
+        let known = Set(listHighlights.map(\.character))
+        format { $0.highlightListItems(with: character, among: known) }
+    }
+
     /// With a keyboard, as on the Mac: ⌥⌘↑ and ⌥⌘↓ move the line up or down.
     public override var keyCommands: [UIKeyCommand]? {
         let move = [(UIKeyCommand.inputUpArrow, "Move Line Up", #selector(moveLineUp)), (UIKeyCommand.inputDownArrow, "Move Line Down", #selector(moveLineDown))]
