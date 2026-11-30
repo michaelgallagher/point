@@ -940,6 +940,8 @@ private struct DateValue: View {
             Button("Empty") { set(formatted(Date(), like: nil)) }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
+                // In line with a date's text, inside its picker's box.
+                .padding(.leading, 3)
                 .help(hasTime ? "Set to now" : "Set to today")
         }
     }
@@ -1021,6 +1023,9 @@ private struct TokenEditor: View {
         let base = TextField("", text: $draft)
             .textFieldStyle(.plain)
             .modifier(PropertyPlaceholder(text: items.isEmpty ? "Empty" : "Add…", isShown: draft.isEmpty))
+            // With no items, in line with an item's text (inside its capsule) in the rows
+            // around it, typing and all, rather than a few points before it.
+            .padding(.leading, items.isEmpty ? Token.textInset : 0)
             .modifier(SuggestionKeys(suggestions: matches, highlight: $highlight, pick: pick))
             .frame(minWidth: 60, maxWidth: .infinity)
             // As tall as a token, focused or not, typed in or not, so the row's height never
@@ -1078,6 +1083,8 @@ private struct Token: View {
     /// Every token's height, and the field's beside them: room around the text, which was
     /// tight to it, and the same in every row.
     static let height: CGFloat = 21
+    /// From the capsule's edge to its text.
+    static let textInset: CGFloat = 9
     let text: String
     let isTag: Bool
     var link: PropertyLink?
@@ -1103,7 +1110,7 @@ private struct Token: View {
             .opacity(isHovering ? 1 : 0.5)
             .help("Remove")
         }
-        .padding(.leading, 9)
+        .padding(.leading, Self.textInset)
         .padding(.trailing, 5)
         .frame(height: Self.height)
         .background(Capsule().fill(isTag ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.07)))
