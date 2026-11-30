@@ -80,6 +80,7 @@ struct MarkdownStyler {
         if showsMarkdown {
             storage.setAttributes([.font: theme.mono, .foregroundColor: PlatformColor.textColor,
                                    .paragraphStyle: baseParagraphStyle], range: range)
+            colourSyntax(in: range, storage: storage, tokens: tokens)
             return range
         }
         storage.setAttributes(baseAttributes, range: range)
@@ -117,6 +118,50 @@ struct MarkdownStyler {
             }
         }
         return range
+    }
+
+    /// Markdown mode's syntax colouring, all in the monospaced font: markers dimmed, headings
+    /// and bold in bold, italics in italic, links, code and tags in their own colours, and
+    /// the properties dimmed. Nothing moves: only colours and weights change.
+    private func colourSyntax(in range: NSRange, storage: NSTextStorage, tokens: [MarkdownToken]) {
+        func add(_ traits: PlatformFontTraits, to target: NSRange) {
+            storage.enumerateAttribute(.font, in: target) { value, run, _ in
+                guard let font = value as? PlatformFont else { return }
+                storage.addAttribute(.font, value: font.adding(traits), range: run)
+            }
+        }
+        let tokens = tokens.filter { intersects($0.range, range) }
+        for token in tokens {
+            let target = NSIntersectionRange(token.range, range)
+            switch token.kind {
+            case .frontmatter, .footnoteDefinition, .footnoteReference:
+                storage.addAttribute(.foregroundColor, value: PlatformColor.secondaryLabelColor, range: target)
+            case .heading, .strong:
+                add(PlatformTraits.bold, to: target)
+            case .emphasis:
+                add(PlatformTraits.italic, to: target)
+            case .strikethrough:
+                storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: target)
+            case .highlight:
+                storage.addAttribute(.backgroundColor, value: PlatformColor.systemYellow.withAlphaComponent(0.3), range: target)
+            case .code, .codeBlock:
+                storage.addAttribute(.foregroundColor, value: PlatformColor.systemPurple, range: target)
+            case .link, .image, .wikiLink, .embed, .url:
+                storage.addAttribute(.foregroundColor, value: PlatformColor.linkColor, range: target)
+            case .tag:
+                storage.addAttribute(.foregroundColor, value: PlatformColor.systemOrange, range: target)
+            case .blockquote, .callout, .listItem, .thematicBreak, .table, .escape:
+                break
+            }
+        }
+        // The markers last, over the colours above: `#`, `**`, `[[`, a list's `- ` and so on.
+        for token in tokens where token.kind != .frontmatter {
+            for marker in token.syntax {
+                let target = NSIntersectionRange(marker, range)
+                guard target.length > 0 else { continue }
+                storage.addAttribute(.foregroundColor, value: PlatformColor.tertiaryLabelColor, range: target)
+            }
+        }
     }
 
     /// Lines that are exactly `divider` (spaces around it aside): hidden, and a rule drawn across.

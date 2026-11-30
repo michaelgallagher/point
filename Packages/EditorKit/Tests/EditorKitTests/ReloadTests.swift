@@ -69,6 +69,19 @@ struct ShowMarkdownTests {
         #expect(view.isHidden(0) && view.isHidden(14))
         #expect(view.string == "---\na: 1\n---\n# **Bold** [[Link]]")
     }
+
+    @Test func coloursTheSyntax() {
+        let view = EditorTestSupport.makeEditor("Some **bold** and [[Link]]", height: 300)
+        view.showsMarkdown = true
+        let storage = view.textStorage!
+        func colour(_ index: Int) -> NSColor? { storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor }
+        func font(_ index: Int) -> NSFont { storage.attribute(.font, at: index, effectiveRange: nil) as! NSFont }
+        #expect(colour(5) == .tertiaryLabelColor) // The `**`.
+        #expect(font(8).fontDescriptor.symbolicTraits.contains(.bold))
+        #expect(font(8).isFixedPitch && font(0).isFixedPitch)
+        #expect(colour(20) == .linkColor)
+        #expect(!font(0).fontDescriptor.symbolicTraits.contains(.bold))
+    }
 }
 
 @MainActor
