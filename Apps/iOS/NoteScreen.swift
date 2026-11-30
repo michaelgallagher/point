@@ -108,9 +108,12 @@ struct NoteScreen: View {
                     .disabled(session.isSavingWebImages)
                 }
                 Toggle("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right", isOn: $store.showsMarkdown)
-                let bookmarked = store.isBookmarked(session.note.id)
-                Button(bookmarked ? "Remove bookmark" : "Bookmark", systemImage: bookmarked ? "bookmark.slash" : "bookmark") {
-                    store.toggleBookmark(session.note.id)
+                // Otherwise in Properties, which the Markdown stands in for while it shows.
+                if store.showsMarkdown {
+                    let bookmarked = store.isBookmarked(session.note.id)
+                    Button(bookmarked ? "Remove bookmark" : "Bookmark", systemImage: bookmarked ? "bookmark.slash" : "bookmark") {
+                        store.toggleBookmark(session.note.id)
+                    }
                 }
                 Button("Share", systemImage: "square.and.arrow.up") { session.share() }
                 Divider()

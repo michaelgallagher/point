@@ -47,6 +47,15 @@ struct PropertiesSheet: View {
                     TemplateMenu(session: session)
                 }
                 .fullWidthSeparators()
+                // Kept on this phone, not in the note: here with what's said about the note,
+                // rather than in the note's menu.
+                Section {
+                    Toggle("Bookmarked", systemImage: "bookmark", isOn: Binding(
+                        get: { store.isBookmarked(session.note.id) },
+                        set: { if $0 != store.isBookmarked(session.note.id) { store.toggleBookmark(session.note.id) } }
+                    ))
+                }
+                .fullWidthSeparators()
             }
             .listStyle(.insetGrouped)
             .navigationTitle("Properties")
