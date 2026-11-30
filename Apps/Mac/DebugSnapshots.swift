@@ -28,6 +28,24 @@ enum DebugSnapshots {
         probeCursorIfAsked(for: model)
         conflictIfAsked(for: model)
         movedElsewhereIfAsked(for: model)
+        moveManyIfAsked(for: model)
+        trashOpenIfAsked(for: model)
+        // `-PointToggleFolder <path>`: unfolds the folder in the sidebar, then folds it again.
+        if let path = UserDefaults.standard.string(forKey: "PointToggleFolder") {
+            for (i, open) in [true, false, true].enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3 + Double(i)) {
+                    var folders = Set((UserDefaults.standard.string(forKey: "expandedSidebarFolders") ?? "").split(separator: "\n").map(String.init))
+                    if open { folders.insert(path) } else { folders.remove(path) }
+                    UserDefaults.standard.set(folders.sorted().joined(separator: "\n"), forKey: "expandedSidebarFolders")
+                    Trace.mark("toggle folder: \(open ? "unfolded" : "folded") \(path)")
+                }
+            }
+        }
+        // `-PointOpenNote <note ID>`: opens that note, after the vault's loaded (with
+        // `-PointWindowSnapshot`, to picture it).
+        if let id = UserDefaults.standard.string(forKey: "PointOpenNote") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { model.selection = id }
+        }
         safetyIfAsked(for: model)
         shortcutTestIfAsked(for: model)
         tabTestIfAsked(for: model)
@@ -1323,6 +1341,80 @@ enum DebugSnapshots {
                             check("conflict copy has mine", copy == mine, copies.joined(separator: ", "))
                         }
                     }
+                }
+            }
+        }
+    }
+
+    /// `-PointTrashOpenTest <before.png>|<after.png>`: opens three notes in tabs, pictures the
+    /// window, moves the one showing to the trash, and pictures it again.
+    private static func trashOpenIfAsked(for model: VaultModel) {
+        guard let spec = UserDefaults.standard.string(forKey: "PointTrashOpenTest") else { return }
+        let paths = spec.split(separator: "|").map(String.init)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let notes = Array(model.store.notes.prefix(3))
+            model.selection = notes[0].id
+            model.newTab(noteID: notes[1].id)
+            model.newTab(noteID: notes[2].id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                save(model.window, to: URL(fileURLWithPath: paths[0]))
+                if let note = model.selectedNote { model.moveToTrash(note) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    Trace.mark("trash open test: tabs \(model.panes.map { $0.tabs.map { $0.noteID ?? "nil" } })")
+                    save(model.window, to: URL(fileURLWithPath: paths[1]))
+                    Trace.mark("trash open test: done")
+                }
+            }
+        }
+    }
+
+    /// `-PointMoveManyTest <folder>`: opens a note, then moves it and the next four notes in
+    /// the list into `<folder>` together (as dragging several onto a folder does), then opens
+    /// other notes one by one, checking each shows its text.
+    private static func moveManyIfAsked(for model: VaultModel) {
+        guard let folder = UserDefaults.standard.string(forKey: "PointMoveManyTest") else { return }
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            Trace.mark("move many test: \(ok ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        }
+        func describe(_ id: Note.ID?) -> String {
+            guard let id else { return "no note" }
+            let sessions = EditorSession.live.allObjects.filter { $0.note.id == id }
+            return sessions.map { s in
+                let tv = s.debugTextView
+                return "loaded \(s.isLoaded) message \(s.message ?? "-") text \(s.debugText?.count ?? -1) alpha \(tv?.alphaValue ?? -1) window \(tv?.window != nil) frame \(tv.map { NSStringFromRect($0.frame) } ?? "-") scroll \(tv?.enclosingScrollView.map { NSStringFromRect($0.frame) } ?? "-") hidden \(tv?.enclosingScrollView?.isHiddenOrHasHiddenAncestor ?? true)"
+            }.joined(separator: " | ")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            let notes = model.store.notes.filter { !$0.id.contains("/") }.prefix(8)
+            guard notes.count >= 7, let root = model.store.root else { return check("enough notes", false) }
+            try? FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+            Task {
+                await model.reload()
+                model.selection = notes[0].id
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    check("first shown", true, describe(model.selection))
+                    model.listSelection = notes.prefix(5).map(\.id)
+                    let dragged = Array(notes.prefix(5).map(\.id))
+                    for item in dragged { model.drop(item, onFolder: folder) }
+                    model.listSelection = []
+                    Trace.mark("move many test: moved \(dragged.count); tab now \(model.selection ?? "nil")")
+                    var steps: [Note.ID] = [notes[5].id, notes[6].id, model.selection ?? notes[5].id]
+                    if notes.count > 7 { steps.append(notes[7].id) }
+                    @MainActor func next(_ i: Int) {
+                        guard i < steps.count else {
+                            if let path = UserDefaults.standard.string(forKey: "PointMoveManySnapshot") { save(model.window, to: URL(fileURLWithPath: path)) }
+                            Trace.mark("move many test: done")
+                            return
+                        }
+                        model.selection = steps[i]
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated {
+                            let shown = model.selection
+                            let ok = EditorSession.live.allObjects.contains { $0.note.id == shown && $0.isLoaded && ($0.debugText?.isEmpty == false) && $0.debugTextView?.alphaValue == 1 && $0.debugTextView?.window != nil }
+                            check("opened \(i) shows its text", ok, (shown ?? "nil") + ": " + describe(shown))
+                            next(i + 1)
+                        } }
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { next(0) } }
                 }
             }
         }
