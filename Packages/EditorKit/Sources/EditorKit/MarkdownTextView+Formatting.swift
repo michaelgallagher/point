@@ -10,7 +10,16 @@ extension MarkdownTextView {
 
     @objc public func toggleBold(_ sender: Any?) { toggleInline("**", kind: .strong) }
     @objc public func toggleItalic(_ sender: Any?) { toggleInline("*", kind: .emphasis) }
-    @objc public func toggleHighlight(_ sender: Any?) { toggleInline("==", kind: .highlight) }
+    /// While reading, ⌘U highlights the selection the reader's way, or takes off the highlight
+    /// it's in.
+    @objc public func toggleHighlight(_ sender: Any?) {
+        guard isReading else { return toggleInline("==", kind: .highlight) }
+        if selectedRange().length == 0 || selectionTouchesHighlight && selectionIsAllHighlighted {
+            removeHighlightForReading(sender)
+        } else {
+            highlightForReading(sender)
+        }
+    }
     @objc public func toggleStrikethrough(_ sender: Any?) { toggleInline("~~", kind: .strikethrough) }
 
     /// Turns a style on or off, by `MarkdownEditing`'s rules, which the iPhone shares.

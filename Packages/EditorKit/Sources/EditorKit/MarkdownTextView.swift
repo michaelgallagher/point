@@ -112,6 +112,13 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         }
     }
 
+    /// Reader mode's marker, a line of its own between your notes and the saved text, drawn as
+    /// a rule while reading (see `isReading`).
+    public var readingDivider: String?
+    /// Add to Notes while reading: the selection quoted, and the whole text with it highlighted.
+    public var onAddToNotes: ((_ quote: String, _ highlighted: String) -> Void)?
+    var readingFlag = false
+
     /// The widest the text column gets; wider views centre it (from Settings).
     public var maxTextWidth: CGFloat {
         get { styler.theme.maxTextWidth }
@@ -123,7 +130,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         }
     }
 
-    private func themeChanged() {
+    func themeChanged() {
         pointLayoutManager?.theme = styler.theme
         typingAttributes = styler.baseAttributes
         restyleAll()
