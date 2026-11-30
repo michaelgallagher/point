@@ -428,11 +428,14 @@ final class SidebarSplitController: NSSplitViewController {
 
     // MARK: Showing and hiding
 
-    /// Whether the window can change size: not in full screen, nor zoomed to fill its screen
-    /// (unless it fills it because showing the sidebar widened it to the screen's width).
+    /// Whether the window can change size: not in full screen, nor filling its screen's width
+    /// (zoomed, tiled to fill it, or dragged out to it), unless it fills it because showing the
+    /// sidebar widened it to the screen's width. (Only a zoomed window counted before: one tiled
+    /// or dragged to the screen's width narrowed as the sidebar hid, the notes sliding over.)
     private var canResize: Bool {
-        guard let window = view.window, !window.styleMask.contains(.fullScreen), window.screen != nil else { return false }
-        return !window.isZoomed || frameAfterResize.map { Self.same($0, window.frame) } == true
+        guard let window = view.window, !window.styleMask.contains(.fullScreen), let screen = window.screen else { return false }
+        let fillsWidth = window.isZoomed || window.frame.width >= screen.visibleFrame.width - 2
+        return !fillsWidth || frameAfterResize.map { Self.same($0, window.frame) } == true
     }
 
     /// Shows or hides the sidebar. By hand (⌘S, the button, a swipe), the window widens or
