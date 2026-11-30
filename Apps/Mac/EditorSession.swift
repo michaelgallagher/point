@@ -209,6 +209,11 @@ final class EditorSession: NSObject, ObservableObject {
         }
     }
 
+    /// The note's text view, for reader mode's notes panel, which splices into it.
+    var readerTextView: MarkdownTextView? { textView }
+    /// The note's text as it is now.
+    var readerText: String? { textView?.string ?? (isLoaded ? initialText : nil) }
+
     /// Gives the text the keyboard (Return in the title, say).
     func focusText() {
         guard let textView else { return }

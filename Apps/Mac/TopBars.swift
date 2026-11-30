@@ -224,6 +224,10 @@ struct PaneTabBar: View {
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
+            // For a clip: Read, or while reading, your notes, Aa and Edit.
+            if let noteID = pane.tab.noteID, model.note(noteID) != nil {
+                ReaderBarButtons(noteID: noteID, paneID: pane.id)
+            }
             if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
                 PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
             }

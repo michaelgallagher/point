@@ -1,4 +1,5 @@
 import AppKit
+import ClipKit
 import EditorKit
 import IndexKit
 import SwiftUI
@@ -10,6 +11,7 @@ struct NoteEditor: View {
     @Environment(\.topBarCover) private var topBarCover
     @StateObject private var session: EditorSession
     @ObservedObject private var connections: Connections
+    @ObservedObject private var reader = Reader.shared
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
     @AppStorage(LinksPlacement.stripHeightKey) private var slideUpHeight = LinksPlacement.defaultStripHeight
     /// View › Show Word Count, kept by the store.
@@ -44,6 +46,7 @@ struct NoteEditor: View {
             .onReceive(session.$frontmatter) { connections.take($0, name: session.note.name) }
         .task {
             await session.load()
+            if let text = session.readerText { reader.noteLoaded(session.note.id, text: text, kinds: model.store.kinds) }
             connections.refresh()
         }
         .onDisappear {
@@ -58,7 +61,24 @@ struct NoteEditor: View {
             && !(connections.isLoaded && connections.related.isEmpty && connections.mentions.isEmpty)
     }
 
+    /// Whether the note shows for reading (a clip, not switched to editing).
+    private var isReading: Bool {
+        reader.isReading(session.note.id, showsMarkdown: model.showsMarkdown(inPane: paneID))
+    }
+
     private var page: some View {
+        HStack(spacing: 0) {
+            text
+            // Your notes beside it, while reading.
+            if isReading, reader.showsNotes, session.isLoaded {
+                ReaderNotesPanel(session: session, topBarCover: topBarCover)
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .clipped()
+    }
+
+    private var text: some View {
         VStack(spacing: 0) {
             // Below the see-through top bars; only the text scrolls beneath them.
             Color.clear.frame(height: session.conflict != nil || session.message != nil
@@ -78,7 +98,8 @@ struct NoteEditor: View {
                 // away with the text instead of taking up room above it.
                 EditorView(session: session, model: model, paneID: paneID, tabID: tabID, offersTemplates: offersTemplates,
                            showsMarkdown: model.showsMarkdown(inPane: paneID), textScale: model.textScale, typography: model.store.typography,
-                           textColumnWidth: model.store.textColumnWidth, barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
+                           textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
+                           barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
                            bottomSpace: slidesUp ? CGFloat(slideUpHeight) + LinksPlacement.inset : LinksPlacement.roomBelowText)
             } else {
                 Color.clear
@@ -93,10 +114,41 @@ struct NoteEditor: View {
 private struct NoteHeader: View {
     @ObservedObject var session: EditorSession
     @ObservedObject var model: VaultModel
+    @ObservedObject private var reader = Reader.shared
     let paneID: VaultModel.NotePane.ID
     let offersTemplates: Bool
 
+    /// Read, the header is the title and a byline (authors, site, date, minutes), in the
+    /// reader's face: the properties are for editing.
+    private var isReading: Bool { reader.isReading(session.note.id, showsMarkdown: model.showsMarkdown(inPane: paneID)) }
+
     var body: some View {
+        if isReading { readingHeader } else { writingHeader }
+    }
+
+    private var readingHeader: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if session.note.id.contains("/") {
+                PanePath(model: model, note: session.note)
+                    .frame(height: 22)
+                    .padding(.leading, -PanePath.padding)
+            }
+            TitleField(note: session.note, model: model, toText: { session.focusText() },
+                       size: reader.settings.size * 1.6, isSerif: reader.settings.isSerif)
+            Text(Reading.byline(of: session.frontmatter, minutes: reader.minutes(of: session.note.id)))
+                .font(.system(size: 13 * model.textScale, design: reader.settings.isSerif ? .serif : .default))
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+        }
+        .padding(.top, session.note.id.contains("/") ? 10 : 24)
+        .padding(.bottom, 22)
+        .padding(.leading, 5)
+        .frame(maxWidth: reader.settings.width, alignment: .leading)
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var writingHeader: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
@@ -159,6 +211,9 @@ private struct TitleField: View {
     let note: Note
     @ObservedObject var model: VaultModel
     let toText: () -> Void
+    /// Reading: the title's size before text scaling, and its face.
+    var size: Double?
+    var isSerif = false
     @State private var draft = ""
     @FocusState private var isEditing: Bool
 
@@ -166,7 +221,8 @@ private struct TitleField: View {
         TextField("Title", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
             // The title is 24pt for 15pt text, and follows the text size chosen.
-            .font(.system(size: 24 * model.textScale * model.store.typography.bodySize / 15, weight: .semibold))
+            .font(.system(size: (size ?? 24 * model.store.typography.bodySize / 15) * model.textScale, weight: .semibold,
+                          design: isSerif ? .serif : .default))
             .lineLimit(1...3)
             .focused($isEditing)
             .onSubmit {
@@ -420,6 +476,9 @@ private struct EditorView: NSViewRepresentable {
     let textScale: Double
     let typography: Typography
     let textColumnWidth: Double
+    /// Set for reading (see `Reader`), in the reader's settings.
+    let isReading: Bool
+    let readerSettings: Reader.Settings
     /// How far the top bars reach below the title bar, which the window insets the text from
     /// by itself.
     let barBelowTitleBar: CGFloat
@@ -430,9 +489,9 @@ private struct EditorView: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let (scrollView, textView) = MarkdownTextView.makeScrollable()
         scrollView.additionalSafeAreaInsets.top = barBelowTitleBar
-        textView.typography = typography
         textView.textScale = textScale
-        textView.maxTextWidth = textColumnWidth
+        textView.readingDivider = ReaderNotes.marker
+        applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
         // The keyboard stays in the list after picking a note there, and with two sides it
         // stays with the side being worked on (an editor on the other side, rebuilt when the
@@ -442,10 +501,30 @@ private struct EditorView: NSViewRepresentable {
         let placeKey = tabID.map { VaultModel.placeKey(tab: $0, note: session.note.id) }
         let revealing = EditorSession.hasPendingReveal(in: session.note.id)
         var place = revealing ? nil : placeKey.flatMap { model.notePlaces[$0] }
+        // Read before: back where the reading got to, on any Mac with this vault.
+        if place == nil, !revealing, isReading, let kept = Reader.shared.places(for: model.store.root)?.place(for: session.note.id) {
+            let location = Reading.location(of: kept, in: session.readerText ?? "")
+            if location > 0 { place = VaultModel.NotePlace(scroll: MarkdownTextView.ScrollAnchor(index: location, offset: 0), selection: NSRange(location: location, length: 0)) }
+        }
         // Until it's shown: the insertion point moves it before it has a place to be.
         var isShown = false
         context.coordinator.placeKey = placeKey
         context.coordinator.model = model
+        context.coordinator.keepsReadingPlace(of: textView, note: session.note.id)
+        // Add to Notes: the quote at the end of your notes, the text highlighted, as one edit,
+        // and the notes open with the keyboard under the quote.
+        textView.onAddToNotes = { [weak textView] quote, highlighted in
+            guard let textView else { return }
+            let notes = ReaderNotes.addingQuote(quote, to: ReaderNotes.notes(in: highlighted)).notes
+            let text = ReaderNotes.settingNotes(notes, in: highlighted)
+            // The cursor just after what was quoted, which everything added comes before.
+            let end = NSMaxRange(textView.selectedRange()) + (text as NSString).length - (textView.string as NSString).length
+            textView.readerSetText(text, select: NSRange(location: max(0, end), length: 0))
+            withAnimation(.easeInOut(duration: 0.2)) { Reader.shared.showsNotes = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                NotificationCenter.default.post(name: .pointReaderNotesFocus, object: textView)
+            }
+        }
         // A new note's title takes the keyboard instead (`TitleField`).
         let isNaming = model.namingNoteID == session.note.id
         session.attach(textView, takesFocus: !model.consumeListFocus() && isActivePane && !isNaming)
@@ -625,13 +704,25 @@ private struct EditorView: NSViewRepresentable {
         scrollView.additionalSafeAreaInsets.top = barBelowTitleBar
         textView.showsMarkdown = showsMarkdown
         textView.textScale = textScale
-        textView.typography = typography
-        textView.maxTextWidth = textColumnWidth
+        applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
         // A note added, renamed or removed can change which links lead anywhere.
         if context.coordinator.notesGeneration != model.store.notesGeneration {
             context.coordinator.notesGeneration = model.store.notesGeneration
             textView.restyleAll()
+        }
+    }
+
+    /// For reading (the reader's type, face and width, and no typing) or for writing.
+    private func applyLook(to textView: MarkdownTextView) {
+        // The line at the top stays there as the type changes.
+        let anchor = textView.window != nil ? textView.scrollAnchor : nil
+        let before = (textView.typography, textView.isSerif, textView.isReading)
+        textView.setLook(reading: isReading, typography: isReading ? readerSettings.typography(from: typography) : typography,
+                         isSerif: isReading && readerSettings.isSerif,
+                         maxTextWidth: isReading ? readerSettings.width : textColumnWidth)
+        if let anchor, before != (textView.typography, textView.isSerif, textView.isReading) {
+            DispatchQueue.main.async { textView.scroll(to: anchor) }
         }
     }
 
@@ -656,6 +747,33 @@ private struct EditorView: NSViewRepresentable {
             self.textView = textView
             NotificationCenter.default.removeObserver(self, name: .pointEmbedsChanged, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(embedsChanged), name: .pointEmbedsChanged, object: nil)
+        }
+
+        private weak var readingView: MarkdownTextView?
+        private var readingNote: Note.ID?
+        private var pendingPlace: Timer?
+
+        /// While reading, where the note's been read to is kept once scrolling stops.
+        func keepsReadingPlace(of textView: MarkdownTextView, note: Note.ID) {
+            guard let clip = textView.enclosingScrollView?.contentView else { return }
+            readingView = textView
+            readingNote = note
+            clip.postsBoundsChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+        }
+
+        @objc private func scrolled() {
+            guard readingView?.isReading == true else { return }
+            pendingPlace?.invalidate()
+            pendingPlace = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: false) { [weak self] _ in
+                MainActor.assumeIsolated { self?.keepReadingPlace() }
+            }
+        }
+
+        private func keepReadingPlace() {
+            guard let textView = readingView, textView.isReading, let note = readingNote,
+                  let places = Reader.shared.places(for: model?.store.root) else { return }
+            places.keep(Reading.place(at: textView.scrollAnchor?.index ?? 0, in: textView.string), for: note)
         }
 
         @objc private func embedsChanged() {

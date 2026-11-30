@@ -47,6 +47,7 @@ struct ShortcutsSheet: View {
         ("Window", [
             (.commands([.toggleNoteList]), "Show or hide the sidebar"),
             (.commands([.showMarkdown]), "Show Markdown"),
+            (.commands([.readerMode]), "Read a clip, or edit it"),
             (.commands([.biggerText, .smallerText]), "Bigger, smaller text"),
             (.commands([.reloadNotes]), "Reload notes"),
             (.commands([.keyboardShortcuts]), "This list"),

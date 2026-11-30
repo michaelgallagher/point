@@ -356,6 +356,10 @@ struct AppCommands: Commands {
             Toggle("Show Markdown", isOn: bind(\.showsMarkdown, false))
                 .shortcut(.showMarkdown, in: shortcuts)
                 .disabled(model == nil)
+            // A clip reads, or is edited (see `Reader`).
+            Toggle("Reader Mode", isOn: Binding(get: { model?.isReadingActiveNote ?? false }, set: { _ in model?.toggleReaderMode() }))
+                .shortcut(.readerMode, in: shortcuts)
+                .disabled(!(model?.activeNoteCanBeRead ?? false))
             Toggle("Show Word Count", isOn: $store.showsWordCount)
             Divider()
             Button("Reload Notes") { Task { await store.reload() } }

@@ -109,10 +109,22 @@ Steps 2 and 3 write to the vault, so before the real one they were tried on a co
 - **Not tried here:** the app's own writes on the copy (they go through `NoteWriter` like the editor's, and were tried in the Simulator in steps 2 and 3), and iCloud syncing a clip while you read (tried with a change from outside, not from another device).
 
 
+## Step 4, the Mac (30 November 2026, not yet tried by hand)
+
+- **Which notes:** the same as the iPhone (`Reading.opensForReading`), learned as each note opens (`Reader`, Apps/Mac/Reader.swift). Not while the Markdown shows.
+- **Switching:** View › Reader Mode (⇧⌘R), or the book and pencil buttons at the end of the side's top bar. Choosing Edit lasts until you switch back or the app quits.
+- **The look:** the editor can't be typed in. It uses the reader's type (New York or the system sans, 18 pt, lines at 1.5) and a column 620 points wide. The title is in the same face, with the byline under it in place of the properties. Your notes sit in a box above the saved text, and the marker is drawn as a rule, as on the iPhone. The Aa menu in the top bar sets the face, size, line spacing and width (Narrow, Medium, Wide, Widest), the same for every note. Bigger and Smaller Text still scale it. There's no page colour yet, so it follows the system.
+- **The notes panel:** a notes button in the top bar, between the tabs and Aa, opens your notes in a panel at the side's right edge, 320 points wide, inside the note's side (left of the related notes panel when that's open too). The panel edits only your notes. Each change is spliced into the note's own text (`ReaderNotes.settingNotes`), so it saves, undoes and handles conflicts as typing in the note does. Changes made another way (Add to Notes, an undo, the file changing on disk) show in the panel unless it's being typed in.
+- **Highlights:** right-clicking a selection while reading offers Highlight, Remove Highlight (when it touches one) and Add to Notes (from the saved text only), using the iPhone's rules (`MarkdownEditing+Highlights`). ⌘U highlights the selection, or takes off a highlight the selection is all inside. Add to Notes quotes the selection at the end of your notes and highlights it in the text, as one edit, then opens the panel with the cursor under the quote.
+- **Your place:** kept once scrolling stops, by note, in the app's own storage (`ReadingPlaces`, now in ClipKit and shared with the iPhone, but not synced between devices). A note opens there unless its tab has its own place or it's opening at a link.
+- **Tried:** in a background copy of the app on a scratch vault: the look, the panel, Add to Notes and ⌘U, with the file checked after each. It was well-formed, with only the quote and the `==` added. While doing this, the notes box missed a paragraph just added to your notes; the styler now restyles your notes whole after an edit in them, which fixes the iPhone too.
+- **Not tried:** anything by hand: clicking the buttons, the Aa menu, typing in the panel, the right-click menu, undo across the panel and the note, reading place across launches, a split with a clip on each side, or a long clip with images.
+- **Open:** whether your notes should still show in the box while the panel is open (they're in both now), and a page colour (sepia or night) for the Mac.
+
 1. **The reader view:** the type, the header, the Aa menu, progress, your place, and Edit and Done. It never writes to the file, so it can be used on the real vault straight away.
 2. **The marker and your notes:** new clips write the marker (both apps, in `ClipNote`). The notes sheet, saving by splicing, and the marker added to old clips.
 3. **Highlights and Add to notes,** and the list of highlights in the sheet.
-4. **The Mac,** later and only if wanted: reader mode there too. Until then it shows the marker as highlighted text.
+4. **The Mac:** built in step 4.
 
 Each step has tests in the packages: finding the marker, splicing your notes into a changed file, highlights across paragraphs and marks, quoting, and finding your place again after an edit. Steps 2 and 3 write to the vault, so they also go through the safety checks in [The iPhone on the real vault](iphone-real-vault.md) on a copy before the real vault.
 
