@@ -13,6 +13,9 @@ final class FormatBar: UIView {
     private let glass = UIVisualEffectView(effect: UIGlassEffect())
     /// Hiding the keyboard, at the right, shown in the title too, where the tools aren't.
     private let keyboardGlass = UIVisualEffectView(effect: UIGlassEffect())
+    /// Holds both, so they're one glass: apart, each took its tint from what was behind it, and
+    /// in dark mode the keyboard's circle and the tools' capsule came out different colours.
+    private let glassContainer = UIVisualEffectView(effect: UIGlassContainerEffect())
     /// What hiding the keyboard does: by default, the text view lets go of it.
     var onHideKeyboard: (() -> Void)?
     private static let height: CGFloat = 44
@@ -32,7 +35,7 @@ final class FormatBar: UIView {
         maximumContentSizeCategory = .extraExtraExtraLarge
 
         let tools = UIStackView(arrangedSubviews: [
-            button("Link to a note", title: "[[") { $0.format { $0.wikiLink() } },
+            button("Link to a note", symbol: "link") { $0.format { $0.wikiLink() } },
             button("Bold", symbol: "bold") { $0.format { $0.toggleBold() } },
             button("Italic", symbol: "italic") { $0.format { $0.toggleItalic() } },
             button("Highlight", symbol: "highlighter") { $0.format { $0.toggleHighlight() } },
@@ -72,7 +75,9 @@ final class FormatBar: UIView {
         glass.contentView.addSubview(scroller)
         glass.contentView.addSubview(choices)
 
-        addSubview(glass)
+        glassContainer.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(glassContainer)
+        glassContainer.contentView.addSubview(glass)
 
         var hideConfiguration = UIButton.Configuration.plain()
         hideConfiguration.image = UIImage(systemName: "keyboard.chevron.compact.down")
@@ -87,9 +92,13 @@ final class FormatBar: UIView {
         keyboardGlass.clipsToBounds = true
         keyboardGlass.translatesAutoresizingMaskIntoConstraints = false
         keyboardGlass.contentView.addSubview(hide)
-        addSubview(keyboardGlass)
+        glassContainer.contentView.addSubview(keyboardGlass)
 
         NSLayoutConstraint.activate([
+            glassContainer.leadingAnchor.constraint(equalTo: leadingAnchor),
+            glassContainer.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glassContainer.topAnchor.constraint(equalTo: topAnchor),
+            glassContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
             keyboardGlass.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             keyboardGlass.centerYAnchor.constraint(equalTo: centerYAnchor),
             keyboardGlass.heightAnchor.constraint(equalToConstant: Self.height),
@@ -129,7 +138,7 @@ final class FormatBar: UIView {
     /// Between and around its pieces, taps reach the note behind.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let view = super.hitTest(point, with: event)
-        return view === self ? nil : view
+        return view === self || view === glassContainer || view === glassContainer.contentView ? nil : view
     }
 
     /// Offers `choices` for a completion, or goes back to the tools if there are none.
