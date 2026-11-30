@@ -83,8 +83,8 @@ public enum SlashMenu {
     /// How much can be typed after a `/` before it's taken to be just a slash.
     static let longest = 32
 
-    /// The `/` being typed at `cursor`, if the menu can open there: at the start of a line or
-    /// after a space, never in the middle of a word (`and/or`), and not in code, a link, a web
+    /// The `/` being typed at `cursor`, if the menu can open there: at the start of a line,
+    /// after a space, or at the start of a link's name (`[[/`), never in the middle of a word (`and/or`), and not in code, a link, a web
     /// address, the properties or a table.
     public static func query(in text: String, tokens: [MarkdownToken], at cursor: Int) -> SlashQuery? {
         let text = text as NSString
@@ -96,8 +96,10 @@ public enum SlashMenu {
             slash -= 1
         }
         guard slash >= lineStart else { return nil }
-        // At a line's start or after a space or tab.
-        if slash > lineStart {
+        // At a line's start, after a space or tab, or where a link's name starts: `[[/date`
+        // puts today's date first in it, as dated notes are named.
+        let startsLink = slash >= lineStart + 2 && text.character(at: slash - 1) == 91 && text.character(at: slash - 2) == 91 // "[["
+        if slash > lineStart, !startsLink {
             let before = text.character(at: slash - 1)
             guard before == 32 || before == 9 else { return nil }
         }
@@ -105,7 +107,11 @@ public enum SlashMenu {
         guard !typed.hasPrefix(" "), !typed.contains("\t") else { return nil }
         guard !tokens.contains(where: { token in
             switch token.kind {
-            case .frontmatter, .codeBlock, .code, .link, .url, .wikiLink, .embed, .image, .table, .escape:
+            case .wikiLink, .embed:
+                // Only where its name starts, just inside the brackets.
+                return NSLocationInRange(slash, token.range) && !(startsLink && text.character(at: slash - 1) == 91
+                    && (slash == token.range.location + 2 || slash == token.range.location + 3))
+            case .frontmatter, .codeBlock, .code, .link, .url, .image, .table, .escape:
                 return NSLocationInRange(slash, token.range)
             default:
                 return false

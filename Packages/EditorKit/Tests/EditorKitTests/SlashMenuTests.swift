@@ -20,6 +20,14 @@ struct SlashMenuTests {
         #expect(query("/li|")?.range == NSRange(location: 0, length: 3))
     }
 
+    @Test func opensWhereALinksNameStarts() {
+        #expect(query("see [[/da|]]")?.typed == "da")
+        #expect(query("see [[/da|")?.typed == "da")
+        #expect(query("![[/da|]]")?.typed == "da")
+        #expect(query("[[/da|]]")?.range == NSRange(location: 2, length: 3))
+        #expect(query("[/da|") == nil)
+    }
+
     @Test func neverInAWordLinkCodeOrProperties() {
         #expect(query("and/or|") == nil)
         #expect(query("1/2|") == nil)
