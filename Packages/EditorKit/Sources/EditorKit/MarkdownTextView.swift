@@ -518,6 +518,16 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         updateTableHover(at: convert(event.locationInWindow, from: nil))
     }
 
+    /// Every part redrawn reaches a little past what was asked, to whole pixels. A selection or
+    /// a list highlight taken away asked for its lines to be redrawn, whose edges fall between
+    /// pixels (lines are a fraction of a point tall): the pixel rows at the edges were only
+    /// partly drawn again, leaving thin lines of the old colour one line apart, until something
+    /// else redrew them.
+    public override func setNeedsDisplay(_ rect: NSRect, avoidAdditionalLayout flag: Bool) {
+        guard !rect.isEmpty else { return super.setNeedsDisplay(rect, avoidAdditionalLayout: flag) }
+        super.setNeedsDisplay(NSIntegralRectWithOptions(rect.insetBy(dx: -1, dy: -2), .alignAllEdgesOutward), avoidAdditionalLayout: flag)
+    }
+
     /// With ⌥ held, the text view shows a crosshair, for dragging out a block of columns; in
     /// Point ⌥-click adds a cursor, so the pointer stays the I-beam.
     public override func flagsChanged(with event: NSEvent) {
