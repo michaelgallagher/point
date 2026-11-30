@@ -401,12 +401,19 @@ struct CommandPalette: View {
                 // Bookmarks not listed yet stay out of the suggestions, to come up under Show All.
                 let shown = openSet.union(markedNotes.map(\.id))
                 notesTitle = "Suggested"
-                // The notes opened and edited most lately (an edit counts as an open).
-                let history = model.store.searchHistory, now = Date()
-                let scores = Dictionary(model.notes.map { ($0.id, history.score(of: $0.id, modified: $0.modified, now: now)) }, uniquingKeysWith: { a, _ in a })
-                notes = model.notes.filter { !shown.contains($0.id) }
-                    .sorted { scores[$0.id]! != scores[$1.id]! ? scores[$0.id]! > scores[$1.id]! : $0.modified > $1.modified }
-                    .prefix(Self.startCount).map { PaletteItem.note($0.id, $0.title, nil) }
+                // The notes had open most lately, newest first: opened, or gone back to in a tab;
+                // then, if there aren't enough of those, the notes edited most lately. (Ranked by
+                // how often they'd been opened, a note used much last week came before one closed
+                // a minute ago.)
+                let history = model.store.searchHistory
+                let recent = history.recentlyOpened.lazy.filter { !shown.contains($0) }.compactMap { model.note($0) }.prefix(Self.startCount)
+                var suggested = Array(recent)
+                if suggested.count < Self.startCount {
+                    let taken = shown.union(suggested.map(\.id))
+                    suggested += model.notes.filter { !taken.contains($0.id) }.sorted { $0.modified > $1.modified }
+                        .prefix(Self.startCount - suggested.count)
+                }
+                notes = suggested.map { PaletteItem.note($0.id, $0.title, nil) }
                 // The commands run most, or else the usual ones.
                 commandItems = PaletteCommand.ordered(commands, history: commandHistory).prefix(Self.startCount).map(PaletteItem.command)
             } else {

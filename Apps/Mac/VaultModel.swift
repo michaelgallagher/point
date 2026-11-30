@@ -666,6 +666,8 @@ final class VaultModel: ObservableObject {
         guard panes.indices.contains(pane), panes[pane].tabs.indices.contains(tab) else { return }
         activePane = pane
         panes[pane].current = tab
+        // Looked at again: it's among the notes had open lately (the start page's suggestions).
+        if let id = panes[pane].tab.noteID { store.noteOpened(id) }
     }
 
     /// Moves to the next (+1) or previous (-1) tab in the active pane.
@@ -673,6 +675,7 @@ final class VaultModel: ObservableObject {
         let count = panes[activePane].tabs.count
         guard count > 1 else { return NSSound.beep() }
         panes[activePane].current = (panes[activePane].current + step + count) % count
+        if let id = panes[activePane].tab.noteID { store.noteOpened(id) }
     }
 
     /// Closes a tab (the active one unless given). The last tab of a side closes that side;
