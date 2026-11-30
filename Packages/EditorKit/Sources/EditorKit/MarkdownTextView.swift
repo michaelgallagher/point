@@ -513,8 +513,22 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         }
         isPointerOverSubview = false
         super.mouseMoved(with: event)
+        keepIBeamWithOption(event)
         updateHoveredFoldLine(at: convert(event.locationInWindow, from: nil))
         updateTableHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    /// With ⌥ held, the text view shows a crosshair, for dragging out a block of columns; in
+    /// Point ⌥-click adds a cursor, so the pointer stays the I-beam.
+    public override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        keepIBeamWithOption(event)
+    }
+
+    private func keepIBeamWithOption(_ event: NSEvent) {
+        guard event.modifierFlags.contains(.option), NSCursor.current == NSCursor.crosshair, !isPointerOverSubview,
+              let window, visibleRect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) else { return }
+        NSCursor.iBeam.set()
     }
 
     public override func mouseExited(with event: NSEvent) {
