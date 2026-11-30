@@ -503,6 +503,31 @@ struct SidebarTable: NSViewRepresentable {
                 syncSelection()
                 return
             }
+            if !placeChanged, cellsChanged, heightInputs == shownHeightInputs,
+               let folding = Self.foldingChange(from: rows, to: newRows) {
+                // A section or folder folded or unfolded: its rows slide in or out below it,
+                // rather than the whole list being made again at once.
+                Trace.mark("sidebar folding: \(folding.range) of \(newRows.count) rows")
+                rows = newRows
+                let context = heightContext(for: table), lines = secondLines()
+                NSAnimationContext.runAnimationGroup { animation in
+                    animation.duration = animated ? 0.2 : 0
+                    switch folding {
+                    case .inserted(let range):
+                        shownHeights.insert(contentsOf: range.map { measuredHeight(ofRow: $0, in: table, context, secondLines: lines) }, at: range.lowerBound)
+                        table.insertRows(at: IndexSet(integersIn: range), withAnimation: animated ? [.slideDown, .effectFade] : [])
+                    case .removed(let range):
+                        shownHeights.removeSubrange(range)
+                        table.removeRows(at: IndexSet(integersIn: range), withAnimation: animated ? [.slideUp, .effectFade] : [])
+                    }
+                }
+                // The row folded or unfolded, for its arrow.
+                let above = (folding.range.lowerBound - 1)
+                if rows.indices.contains(above) { table.reloadData(forRowIndexes: [above], columnIndexes: [0]) }
+                shownPlace = place
+                syncSelection()
+                return
+            }
             if !placeChanged, newRows == rows {
                 // Same rows: refresh their contents, and let any that gained or lost a tags
                 // line grow or shrink smoothly rather than jump.
@@ -542,6 +567,26 @@ struct SidebarTable: NSViewRepresentable {
         }
 
         enum FiltersRowChange { case inserted(Int), removed(Int), changed(Int) }
+
+        enum FoldingChange {
+            case inserted(Range<Int>), removed(Range<Int>)
+            var range: Range<Int> { switch self { case .inserted(let r), .removed(let r): r } }
+        }
+
+        /// How the rows differ, if only by one run of rows put in or taken out (a section or
+        /// folder unfolded or folded), up to a few hundred: more are made at once, unanimated.
+        static func foldingChange(from old: [SidebarRow], to new: [SidebarRow]) -> FoldingChange? {
+            guard old.count != new.count, !old.isEmpty else { return nil }
+            let (short, long) = old.count < new.count ? (old, new) : (new, old)
+            guard long.count - short.count <= 300 else { return nil }
+            var prefix = 0
+            while prefix < short.count, short[prefix] == long[prefix] { prefix += 1 }
+            var suffix = 0
+            while suffix < short.count - prefix, short[short.count - 1 - suffix] == long[long.count - 1 - suffix] { suffix += 1 }
+            guard prefix + suffix == short.count else { return nil }
+            let range = prefix..<(long.count - suffix)
+            return old.count < new.count ? .inserted(range) : .removed(range)
+        }
 
         /// How the rows differ, if only in the chips' row (which is near the top, so the rest
         /// is compared from there).
@@ -853,7 +898,9 @@ struct SidebarTable: NSViewRepresentable {
                 // A folder or tag, unless the click is on its unfold arrow. (The rows can be
                 // dragged, so the table picks a row as the button comes up, not as it goes down.)
                 guard case .place(let place, let depth, let inTree) = rows[row] else { return false }
-                let isClick = [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type)
+                // (A press that moves a little on the way is still a click on the arrow: counting
+                // only down and up, it picked the folder, showing it in the list.)
+                let isClick = [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains(NSApp.currentEvent?.type)
                 return !(hasArrow(place, inTree: inTree) && isClick && clickedArrow(row: row, depth: depth, in: tableView))
             }
             guard let id = rows[row].noteID else { return false }
