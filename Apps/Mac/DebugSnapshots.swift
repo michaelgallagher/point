@@ -29,6 +29,7 @@ enum DebugSnapshots {
         conflictIfAsked(for: model)
         movedElsewhereIfAsked(for: model)
         moveManyIfAsked(for: model)
+        readerAddIfAsked()
         trashOpenIfAsked(for: model)
         // `-PointToggleFolder <path>`: unfolds the folder in the sidebar, then folds it again.
         if let path = UserDefaults.standard.string(forKey: "PointToggleFolder") {
@@ -1342,6 +1343,35 @@ enum DebugSnapshots {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// `-PointReaderAddTest <words>`: in the note being read, selects the first `<words>`
+    /// after the marker, chooses Add to Notes, then (with `-PointReaderHighlight <words>`)
+    /// highlights those too; traces the text after each.
+    private static func readerAddIfAsked() {
+        guard let words = UserDefaults.standard.string(forKey: "PointReaderAddTest") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            func find(_ view: NSView) -> MarkdownTextView? {
+                if let text = view as? MarkdownTextView, text.isReading { return text }
+                for sub in view.subviews { if let found = find(sub) { return found } }
+                return nil
+            }
+            guard let view = NSApp.windows.compactMap({ $0.contentView.flatMap(find) }).first else {
+                return Trace.mark("reader add test: no note being read")
+            }
+            let text = view.string as NSString
+            let marker = text.range(of: "==---- Text ----==")
+            let range = text.range(of: words, options: [], range: NSRange(location: NSMaxRange(marker), length: text.length - NSMaxRange(marker)))
+            view.setSelectedRange(range)
+            view.addSelectionToNotes(nil)
+            Trace.mark("reader add test: after add\n\(view.string.prefix(700))")
+            if let other = UserDefaults.standard.string(forKey: "PointReaderHighlight") {
+                let now = view.string as NSString
+                view.setSelectedRange(now.range(of: other, options: .backwards))
+                view.toggleHighlight(nil)
+                Trace.mark("reader add test: after highlight\n\(view.string.suffix(400))")
             }
         }
     }
