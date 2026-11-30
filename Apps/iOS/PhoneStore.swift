@@ -373,7 +373,12 @@ final class PhoneStore: ObservableObject {
         if changed > 0 || tagsByNote.isEmpty, let tags = try? await index.tagsByNote() { tagsByNote = tags }
         if changed > 0 || propertyNames.isEmpty, let names = try? await index.propertyNames() { propertyNames = names }
         if changed > 0 || !hasNoteDetails, let values = try? await index.firstValues(of: [kinds.property, "format", "read"]) {
-            noteDetails = values.mapValues { NoteDetail(values: $0, typeProperty: kinds.property.lowercased()) }
+            var details = values.mapValues { NoteDetail(values: $0, typeProperty: kinds.property.lowercased()) }
+            // Clips say how long they take to read, in lists.
+            if let clips = Clipping.kind(in: kinds), let counts = try? await index.wordCounts(whereProperty: kinds.property, is: clips.name) {
+                for (id, words) in counts { details[id, default: NoteDetail()].minutesToRead = Reading.minutes(toReadWords: words) }
+            }
+            noteDetails = details
             hasNoteDetails = true
         }
         // How notes look by their kind: again after a change, or when the kinds file has.
@@ -638,8 +643,8 @@ final class PhoneStore: ObservableObject {
     @Published private(set) var noteDetails: [Note.ID: NoteDetail] = [:]
     private var hasNoteDetails = false
 
-    /// What a list shows under a note's title: its format and where it is for a clip ("Article
-    /// · Sources"), its type for another typed note ("Meeting"), else its folder. `inFolder`:
+    /// What a list shows under a note's title: its format, minutes to read and where it is for a
+    /// clip ("Article · 12 min · Sources"), its type for another typed note ("Meeting"), else its folder. `inFolder`:
     /// the list is a folder's, so the folder isn't said again.
     /// A kind with `detail` in the kinds file says instead what goes first ("Design, Writing ·
     /// Sources").
@@ -647,11 +652,12 @@ final class PhoneStore: ObservableObject {
         let detail = noteDetails[note.id]
         let folder = FolderTree.folder(of: note.id)
         let folderName = folder.isEmpty || inFolder ? nil : (folder as NSString).lastPathComponent
+        let minutes = detail?.minutesToRead.map { "\($0) min" }
         if let shown = listLooks[note.id]?.detail, !shown.isEmpty {
-            return [shown.joined(separator: ", "), folderName].compactMap { $0 }.joined(separator: " · ")
+            return [shown.joined(separator: ", "), minutes, folderName].compactMap { $0 }.joined(separator: " · ")
         }
         if isClip(note) {
-            return [detail?.format ?? detail?.type, folderName].compactMap { $0 }.joined(separator: " · ")
+            return [detail?.format ?? detail?.type, minutes, folderName].compactMap { $0 }.joined(separator: " · ")
         }
         return detail?.type ?? folderName
     }
@@ -1727,6 +1733,8 @@ struct NoteDetail: Equatable {
     var type: String?
     var format: String?
     var read: String?
+    /// For a clip: minutes to read it.
+    var minutesToRead: Int?
 
     init() {}
 

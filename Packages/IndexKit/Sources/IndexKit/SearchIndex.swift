@@ -592,6 +592,26 @@ public actor SearchIndex {
         return result
     }
 
+    /// How many words are in the text of each note whose `property` is `value` (a kind's notes,
+    /// say), for how long each takes to read.
+    public func wordCounts(whereProperty property: String, is value: String) throws -> [Note.ID: Int] {
+        var result: [Note.ID: Int] = [:]
+        let sql = "SELECT DISTINCT n.id, n.body FROM property_values v JOIN notes n ON n.row = v.note WHERE v.name = ? AND v.value = ? COLLATE NOCASE"
+        for row in try db.query(sql, [property.lowercased(), value]) {
+            guard let id = row[0] as? String, let body = row[1] as? String else { continue }
+            // Runs of anything but spaces and line breaks, counted in the UTF-8: quick on long
+            // articles, and near enough a count of words for minutes to read.
+            var words = 0, inWord = false
+            for byte in body.utf8 {
+                let isSpace = byte == 32 || byte == 10 || byte == 9 || byte == 13
+                if !isSpace, !inWord { words += 1 }
+                inWord = !isSpace
+            }
+            result[id] = words
+        }
+        return result
+    }
+
     /// The notes that are lists: those with `list-from`, `list-tags` or `list-where`.
     public func listNotes() throws -> [Note.ID] {
         try db.query("SELECT DISTINCT n.id FROM property_names p JOIN notes n ON n.row = p.note WHERE p.lowered IN (?, ?, ?)",

@@ -14,6 +14,11 @@ public enum Reading {
     /// Words a minute, for the time it takes to read.
     static let wordsPerMinute = 230
 
+    /// Minutes to read so many words, at least one.
+    public static func minutes(toReadWords words: Int) -> Int {
+        max(1, Int((Double(words) / Double(wordsPerMinute)).rounded()))
+    }
+
     /// Minutes to read `text` (its frontmatter left out), at least one.
     public static func minutes(toRead text: String) -> Int {
         let body = Frontmatter.parse(text).map { (text as NSString).substring(from: NSMaxRange($0.range)) } ?? text
