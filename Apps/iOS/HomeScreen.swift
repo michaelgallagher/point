@@ -52,6 +52,8 @@ struct HomeScreen: View {
                 }
                 .pageBar(add { createNote() })
         }
+        // The bars' search field, the same one from page to page, over them.
+        .overlay { SearchCapsule() }
         // Search, over the bars and pages, opening out from the bar's field. Nothing under it moves.
         .overlay { SearchLayerHost() }
         .alert("New folder", isPresented: Binding(get: { newFolderParent != nil }, set: { if !$0 { newFolderParent = nil } })) {
@@ -130,6 +132,7 @@ struct HomeScreen: View {
         }
         .onAppear { if quickActions.takeNewNote() { quickNote() } }
         .onChange(of: path) { _, path in
+            if case .note? = path.last { SearchCapsulePlace.shared.isOnNote = true } else { SearchCapsulePlace.shared.isOnNote = false }
             // Home, or another note: that's the end of coming back to this one.
             guard let working = store.workingOn?.note.id else { return }
             if case .note(let id)? = path.last, store.currentID(id) == working { return }
@@ -853,10 +856,12 @@ private struct PageBar<Actions: View>: ViewModifier {
                     if hasActions || sorts {
                         ToolbarItem(placement: .topBarTrailing) { topActions }
                     }
-                    // Point's own search field, not the system's: Search opens out from it.
+                    // Room for Point's own search field, not the system's, which is drawn over
+                    // the bars (`SearchCapsule`): Search opens out from it.
                     ToolbarItem(placement: .bottomBar) {
-                        SearchCapsule(besides: { if case .add = tool { 1 } else { 0 } }())
+                        SearchCapsuleRoom(besides: { if case .add = tool { 1 } else { 0 } }())
                     }
+                    .sharedBackgroundVisibility(.hidden)
                     // New note: a plain button in the bar's glass, as a note's is, so going from
                     // a list to a note it stays as it is (a blue one turned into the note's).
                     if case .add(let add, let more) = tool {

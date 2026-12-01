@@ -94,7 +94,7 @@ struct NoteScreen: View {
                 ControlGroup {
                     if session.isReading {
                         Button("Edit", systemImage: "pencil") { session.edit() }
-                        Button("Text and page", systemImage: "textformat.size") { showsReaderControls = true }
+                        Button("Typography", systemImage: "textformat.size") { showsReaderControls = true }
                     } else {
                         Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                             .disabled(!session.canUndo)

@@ -82,37 +82,103 @@ private struct SearchFieldLook<Content: View>: View {
     }
 }
 
-/// The bar's search field, at rest: tapping it opens Search, from where it is. Hidden while
-/// Search is up, whose field takes its place.
-struct SearchCapsule: View {
+/// Where the bar's search field goes on the page showing, as each page's bar leaves room for
+/// it (`SearchCapsuleRoom`). Not part of `PhoneSearch`, so its changing redraws the field alone.
+@MainActor
+final class SearchCapsulePlace: ObservableObject {
+    static let shared = SearchCapsulePlace()
+    /// The field's frame, its glass's, in the window; nil when no page shown has room for it.
+    @Published private(set) var frame: CGRect?
+    /// A note is showing, or on its way in: its bar has a button for Search in the field's
+    /// place. Set as the page changes, so the field fades as the bar turns into the note's,
+    /// not after.
+    @Published var isOnNote = false
+    private var rooms: [(id: UUID, frame: CGRect)] = []
+
+    func set(_ id: UUID, _ frame: CGRect) {
+        rooms.removeAll { $0.id == id }
+        rooms.append((id, frame))
+        update()
+    }
+
+    func remove(_ id: UUID) {
+        rooms.removeAll { $0.id == id }
+        update()
+    }
+
+    /// The room made last, the page come in last's.
+    private func update() {
+        let frame = rooms.last.flatMap { $0.frame.isEmpty ? nil : $0.frame }
+        guard frame != self.frame else { return }
+        if self.frame == nil || frame == nil {
+            self.frame = frame
+        } else {
+            withAnimation(.smooth(duration: 0.3)) { self.frame = frame }
+        }
+    }
+}
+
+/// The room for the search field in a page's bar: empty, with no glass of the bar's. The field
+/// is drawn over the bars (`SearchCapsule`), the same one on every page: as an item of each
+/// page's bar, going from one page to the next the bar morphed one into the other, the field
+/// shrinking and blurring and growing back.
+struct SearchCapsuleRoom: View {
     @EnvironmentObject private var search: PhoneSearch
     /// How many buttons are beside it in the bar.
     let besides: Int
-    @State private var frame: CGRect = .zero
+    @State private var id = UUID()
 
     var body: some View {
-        Button {
-            search.present(from: frame)
-        } label: {
-            SearchFieldLook(glass: false) {
-                Text("Search")
-                    // The bar's items are semibold; a search field's placeholder isn't.
-                    .font(.system(.body, weight: .regular))
-                    .foregroundStyle(SearchMotion.placeholderColor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        Color.clear
+            .frame(width: search.windowWidth > 0 ? SearchMotion.barFieldWidth(in: search.windowWidth, besides: besides) : 0,
+                   height: SearchMotion.fieldHeight - 2 * SearchMotion.barInset)
+            // Its centre, the field its own size about it: as the bar morphs going from page to
+            // page it scales its items, which shook the field.
+            .onGeometryChange(for: CGRect.self) { proxy in
+                let frame = proxy.frame(in: .global)
+                let width = proxy.size.width + 2 * SearchMotion.barInset
+                return CGRect(x: frame.midX - width / 2, y: frame.midY - SearchMotion.fieldHeight / 2,
+                              width: width, height: SearchMotion.fieldHeight)
+            } action: { SearchCapsulePlace.shared.set(id, $0) }
+            .onDisappear { SearchCapsulePlace.shared.remove(id) }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The bar's search field, at rest, where the bar leaves room for it: tapping it opens Search,
+/// from where it is. Hidden while Search is up, whose field takes its place.
+struct SearchCapsule: View {
+    @EnvironmentObject private var search: PhoneSearch
+    @ObservedObject private var place = SearchCapsulePlace.shared
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let frame = place.frame {
+                Button {
+                    search.present(from: frame)
+                } label: {
+                    SearchFieldLook {
+                        Text("Search")
+                            // The bar's items are semibold; a search field's placeholder isn't.
+                            .font(.system(.body, weight: .regular))
+                            .foregroundStyle(SearchMotion.placeholderColor)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .buttonStyle(.plain)
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+                .opacity(search.isShown || place.isOnNote ? 0 : 1)
+                .animation(.easeInOut(duration: 0.2), value: place.isOnNote)
+                .allowsHitTesting(!place.isOnNote)
+                .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+                .accessibilityLabel("Search")
+                .accessibilityAddTraits(.isSearchField)
             }
-            // The system's field filled the bar; an item of Point's own is only as wide as
-            // its contents on iOS 27, so it's given the room.
-            .frame(width: search.windowWidth > 0 ? SearchMotion.barFieldWidth(in: search.windowWidth, besides: besides) : nil)
         }
-        .buttonStyle(.plain)
-        .opacity(search.isShown ? 0 : 1)
-        // Where the bar's glass is, for Search's field to open out from.
-        .onGeometryChange(for: CGRect.self) {
-            $0.frame(in: .global).insetBy(dx: -SearchMotion.barInset, dy: -SearchMotion.barInset)
-        } action: { frame = $0 }
-        .accessibilityLabel("Search")
-        .accessibilityAddTraits(.isSearchField)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // In the window's coordinates, as the room's frame is.
+        .ignoresSafeArea()
     }
 }
 
