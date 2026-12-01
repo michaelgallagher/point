@@ -5,10 +5,19 @@ import VaultKit
 /// above its text, how long it takes to read, and where the reader was in it.
 public enum Reading {
     /// Whether a note opens for reading rather than writing: one of the clip kind (Media, or
-    /// whatever `Clipping.kind(in:)` finds). The one place this is decided.
-    public static func opensForReading(_ text: String, kinds: NoteKinds) -> Bool {
-        guard let clips = Clipping.kind(in: kinds), let kind = kinds.kind(of: text) else { return false }
-        return kind.name.caseInsensitiveCompare(clips.name) == .orderedSame
+    /// whatever `Clipping.kind(in:)` finds) whose `format` is one chosen in Settings (Article
+    /// alone, at first: see `ReaderFormats`). The one place this is decided.
+    public static func opensForReading(_ text: String, kinds: NoteKinds, formats: Set<String> = ReaderFormats.chosen) -> Bool {
+        clipFormat(text, kinds: kinds).map(formats.contains) ?? false
+    }
+
+    /// A clip's format, lowercased ("" for none); nil for a note that isn't a clip.
+    public static func clipFormat(_ text: String, kinds: NoteKinds) -> String? {
+        guard let clips = Clipping.kind(in: kinds), let kind = kinds.kind(of: text),
+              kind.name.caseInsensitiveCompare(clips.name) == .orderedSame else { return nil }
+        let format = Frontmatter.parse(text)?.properties
+            .first { $0.key.caseInsensitiveCompare(ReaderFormats.property) == .orderedSame }?.values.first
+        return format?.lowercased() ?? ""
     }
 
     /// Words a minute, for the time it takes to read.
@@ -116,5 +125,53 @@ public enum Reading {
             search = NSRange(location: next, length: ns.length - next)
         }
         return best ?? fallback
+    }
+}
+
+/// The formats of clip (its `format` property, which the clipper sets: Article, Video…) that
+/// open in reader mode, chosen in Settings on each device. Article alone until changed: a video
+/// or a podcast's page has little to read.
+public enum ReaderFormats {
+    /// The property a clip's format is in.
+    public static let property = "format"
+    /// Where the choice is kept: the formats, one to a line (for `@AppStorage`).
+    public static let key = "readerFormats"
+    public static let defaultValue = "Article"
+    /// The formats the clipper writes, offered whether or not any clip has them yet.
+    public static let offered = ["Article", "Video"]
+
+    /// The formats chosen, lowercased.
+    public static var chosen: Set<String> { parse(UserDefaults.standard.string(forKey: key) ?? defaultValue) }
+
+    public static func parse(_ stored: String) -> Set<String> {
+        Set(stored.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty })
+    }
+
+    /// `stored` with `format` chosen or not.
+    public static func setting(_ format: String, on: Bool, in stored: String) -> String {
+        var formats = stored.split(whereSeparator: \.isNewline).map(String.init)
+            .filter { $0.caseInsensitiveCompare(format) != .orderedSame }
+        if on { formats.append(format) }
+        return formats.joined(separator: "\n")
+    }
+
+    /// The formats clips use, most used first, from notes' values of the kinds property and
+    /// `format` (by property name, lowercased, as `SearchIndex.propertyValues(named:)` gives).
+    public static func used(in values: [String: [String: [String]]], kinds: NoteKinds) -> [String] {
+        guard let clips = Clipping.kind(in: kinds) else { return [] }
+        var counts: [String: (name: String, count: Int)] = [:]
+        for properties in values.values {
+            guard let type = properties[kinds.property.lowercased()]?.first, type.caseInsensitiveCompare(clips.name) == .orderedSame,
+                  let format = properties[property]?.first, !format.isEmpty else { continue }
+            counts[format.lowercased(), default: (format, 0)].count += 1
+        }
+        return counts.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }.map(\.name)
+    }
+
+    /// The formats to offer: the clipper's, then those the vault's notes use, most used first,
+    /// each once whatever its case.
+    public static func choices(inVault used: [String]) -> [String] {
+        var seen = Set<String>()
+        return (offered + used).filter { seen.insert($0.lowercased()).inserted }
     }
 }
