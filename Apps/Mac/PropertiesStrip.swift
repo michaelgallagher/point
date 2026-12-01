@@ -182,6 +182,8 @@ struct PropertiesStrip: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            // The same width whatever the symbol: a narrow one (#) moved its whole row left.
+            .frame(width: Self.iconWidth)
             .help("\(kind?.type.name ?? type.name): click to change the type")
             Group {
                 if renamingKey == property.key {
@@ -940,8 +942,6 @@ private struct DateValue: View {
             Button("Empty") { set(formatted(Date(), like: nil)) }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                // In line with a date's text, inside its picker's box.
-                .padding(.leading, 3)
                 .help(hasTime ? "Set to now" : "Set to today")
         }
     }
@@ -1023,9 +1023,6 @@ private struct TokenEditor: View {
         let base = TextField("", text: $draft)
             .textFieldStyle(.plain)
             .modifier(PropertyPlaceholder(text: items.isEmpty ? "Empty" : "Add…", isShown: draft.isEmpty))
-            // With no items, in line with an item's text (inside its capsule) in the rows
-            // around it, typing and all, rather than a few points before it.
-            .padding(.leading, items.isEmpty ? Token.textInset : 0)
             .modifier(SuggestionKeys(suggestions: matches, highlight: $highlight, pick: pick))
             .frame(minWidth: 60, maxWidth: .infinity)
             // As tall as a token, focused or not, typed in or not, so the row's height never
