@@ -237,9 +237,10 @@ struct HomeScreen: View {
         case .types: TypesScreen().pageBar(add { createNote() })
         case .lists: ListsScreen().pageBar(add { createNote() }, sorts: true)
         case .kind(let name):
+            // A kind whose notes are read has its own menu, for showing only the unread too.
             KindScreen(name: name).pageBar(add {
                 if let kind = store.kinds.kind(named: name) { createNote(kind: kind) } else { createNote() }
-            }, sorts: true)
+            }, sorts: !store.tracksReading(kind: name))
         case .tag(let tag):
             TagScreen(tag: tag).pageBar(add { createNote(text: Frontmatter.edit(adding: "tags", values: [tag], isList: true).1) }, sorts: true) {
                 FavouriteButton(favourite: .tag(tag))
@@ -573,7 +574,7 @@ struct KindScreen: View {
 
 /// Watches the query, which runs in the background, and lists what it finds. A kind whose
 /// notes say when they were read (the clip kind, or one with `read`) can show only what's not
-/// yet read, chosen under its title.
+/// yet read, chosen in its menu at the top right, with the order.
 private struct KindNotes: View {
     @EnvironmentObject private var store: PhoneStore
     let name: String
@@ -596,31 +597,32 @@ private struct KindNotes: View {
         let filters = unreadOnly && isClips
         let notes = store.notes.filter { found.contains($0.id) && !(filters && store.isRead($0)) }.sorted(by: store.sort)
         List {
-            if isClips {
-                // In a header, not a row: a row is at least 44 points tall, and a shorter one's
-                // rounded corners cut off the switch's ends.
-                Section {
-                } header: {
-                    Picker("Show", selection: $unreadOnly) {
-                        Text("All").tag(false)
-                        Text("Unread").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .textCase(nil)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
-                }
-                // Close to the notes it filters: a section's usual gap left it far above them.
-                .listSectionSpacing(4)
-                if ids != nil, notes.isEmpty {
-                    ContentUnavailableView(filters ? "Nothing unread" : "No notes", systemImage: filters ? "checkmark.circle" : "doc.text")
-                        .listRowBackground(Color.clear)
-                }
-            }
             NoteSections(notes: notes)
         }
         .pageTitle(NoteKinds.plural(name))
-        .overlay { if !isClips, ids != nil, notes.isEmpty { ContentUnavailableView("No notes", systemImage: "doc.text") } }
+        .overlay {
+            if ids != nil, notes.isEmpty {
+                ContentUnavailableView(filters ? "Nothing unread" : "No notes", systemImage: filters ? "checkmark.circle" : "doc.text")
+            }
+        }
+        // Showing all or only the unread, and the order, in one menu at the top right, in
+        // place of sorting's own; filled while it shows only the unread.
+        .toolbar {
+            if isClips {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Show and sort", systemImage: unreadOnly ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle") {
+                        Picker("Show", selection: $unreadOnly) {
+                            Text("All").tag(false)
+                            Text("Unread").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                        Picker("Sort by", selection: $store.sort) { SortOrders() }
+                            .pickerStyle(.inline)
+                    }
+                    .menuOrder(.fixed)
+                }
+            }
+        }
     }
 }
 
@@ -794,9 +796,9 @@ func symbol(_ name: String, or older: String) -> String {
 /// What a page's bottom bar has besides search: in a note, finding in it; on a list, New note.
 enum PageTool {
     case none
-    /// A note: finding in it, and, while reading, `notes` (your notes), sharing the menu's glass;
-    /// `new`, New note, at the right, apart from the menu, which is about this note.
-    case find(() -> Void, notes: (() -> Void)? = nil, new: (() -> Void)? = nil)
+    /// A note: Search, and at the right, while reading, `notes` (your notes), and `new`, New
+    /// note, in one glass. The menu, which is about this note, is at the top right.
+    case note(notes: (() -> Void)? = nil, new: (() -> Void)? = nil)
     /// New note, at the bar's right, in the same place and glass as a note's. `more`, if
     /// given, is what a long press offers (new notes of each kind).
     case add(() -> Void, more: AnyView? = nil)
@@ -804,8 +806,9 @@ enum PageTool {
 
 /// What every page has, as Apple's own apps have it. A list: the search field along the bottom,
 /// with Search over the page while it's in use, and New note at its right; at the top right,
-/// a menu of what can be done here, with sorting in it on a list of notes. A note: finding in it, a map
-/// that opens Search, and the menu, along the bottom.
+/// a menu of what can be done here, with sorting in it on a list of notes. A note: a map that
+/// opens Search, and New note, along the bottom, and the menu (finding in it, undo and redo
+/// among its actions) at the top right, as on a list.
 private struct PageBar<Actions: View>: ViewModifier {
     @EnvironmentObject private var search: PhoneSearch
     let tool: PageTool
@@ -815,27 +818,23 @@ private struct PageBar<Actions: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         switch tool {
-        case .find(let find, let notes, let new):
-            // A note: finding in it, and, with the map, Search, as on the lists.
+        case .note(let notes, let new):
+            // A note: the map, for Search, as on the lists.
             content
                 .toolbar {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button("Find in note", systemImage: "text.page.badge.magnifyingglass", action: find)
-                    }
+                    ToolbarItem(placement: .topBarTrailing) { menu(symbol: "ellipsis") }
                     ToolbarItem(placement: .bottomBar) {
                         Button("Search", systemImage: "map") { search.present(from: nil) }
                     }
                     ToolbarSpacer(.flexible, placement: .bottomBar)
-                    // Beside the menu with no spacer between: the system sets them in one glass,
-                    // spaced as the other groups.
+                    // Beside New note with no spacer between: the system sets them in one glass.
                     if let notes {
                         ToolbarItem(placement: .bottomBar) {
                             Button("Your notes", systemImage: "note.text", action: notes)
                         }
                     }
-                    ToolbarItem(placement: .bottomBar) { menu(symbol: symbol("text.menu", or: "line.3.horizontal")) }
-                    // New note, in the menu's glass, after it: one button in two parts. At the
-                    // right, where a list has it, so it stays put going from one to the other.
+                    // At the right, where a list has it, so it stays put going from one to the
+                    // other.
                     if let new {
                         ToolbarItem(placement: .bottomBar) {
                             Button("New note", systemImage: "square.and.pencil", action: new)

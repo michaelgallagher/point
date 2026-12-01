@@ -67,16 +67,6 @@ struct NoteScreen: View {
                             }
                     }
                 }
-                // Writing, undo where it can be seen, not only by shaking or three fingers;
-                // kept while there's something to undo, with the keyboard down too.
-                if !session.isReading, session.isWriting || session.canUndo || session.canRedo {
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
-                            .disabled(!session.canUndo)
-                        Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
-                            .disabled(!session.canRedo)
-                    }
-                }
                 if !session.isReading, session.canRead {
                     ToolbarItem(placement: .topBarTrailing) {
                         // Done, back to reading; or for a clip that opens for editing (of a
@@ -90,12 +80,20 @@ struct NoteScreen: View {
                     }
                 }
             }
-            .pageBar(.find({ session.find("") }, notes: session.isReading ? { session.openNotes() } : nil,
+            .pageBar(.note(notes: session.isReading ? { session.openNotes() } : nil,
                            new: { newNote(FolderTree.folder(of: session.note.id)) })) {
-                // Reading, the bars keep to the reading: editing is first here, by itself.
-                if session.isReading {
-                    Button("Edit", systemImage: "pencil") { session.edit() }
-                    Divider()
+                // First, in a row: reading, Edit; writing, undo and redo (also by shaking, three
+                // fingers, or the keyboard's own); and finding in the note.
+                ControlGroup {
+                    if session.isReading {
+                        Button("Edit", systemImage: "pencil") { session.edit() }
+                    } else {
+                        Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
+                            .disabled(!session.canUndo)
+                        Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
+                            .disabled(!session.canRedo)
+                    }
+                    Button("Find in note", systemImage: "text.page.badge.magnifyingglass") { session.find("") }
                 }
                 // For every note; with the Markdown showing, the properties are its text.
                 Button("Properties", systemImage: "list.bullet.rectangle") { session.showsProperties = true }
