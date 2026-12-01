@@ -1295,16 +1295,27 @@ final class SidebarTableView: NSTableView {
 /// the keyboard, made the open note grey as soon as it was being edited.)
 final class SidebarTableRowView: NSTableRowView {
     override var isEmphasized: Bool {
-        get {
-            guard let window, window.isKeyWindow else { return false }
-            if (superview as? SidebarTableView)?.emphasizesOnlyWithKeyboard == true { return window.firstResponder === superview }
-            if let list = window.firstResponder as? NSTableView, list !== superview { return false }
-            return true
-        }
+        get { shouldEmphasize }
+        // AppKit's own idea (blue only while the list has the keyboard) is set aside for ours.
         set {
-            super.isEmphasized = newValue
+            syncEmphasis()
             refreshCells()
         }
+    }
+
+    private var shouldEmphasize: Bool {
+        guard let window, window.isKeyWindow else { return false }
+        if (superview as? SidebarTableView)?.emphasizesOnlyWithKeyboard == true { return window.firstResponder === superview }
+        if let list = window.firstResponder as? NSTableView, list !== superview { return false }
+        return true
+    }
+
+    /// The selection's glass is blue or grey by the value last set, not by the getter: kept
+    /// in step, or a selected note could show white text on a grey highlight when the
+    /// keyboard moved (to the note, say) with nothing set.
+    private func syncEmphasis() {
+        let emphasized = shouldEmphasize
+        if super.isEmphasized != emphasized { super.isEmphasized = emphasized }
     }
 
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
@@ -1320,6 +1331,7 @@ final class SidebarTableRowView: NSTableRowView {
     /// tells the row when that changes in every case: in the two-column view a note's row could
     /// be drawn blue with its text still black, as for a grey highlight.
     override func viewWillDraw() {
+        syncEmphasis()
         refreshCells()
         super.viewWillDraw()
     }
@@ -1336,6 +1348,7 @@ final class SidebarTableRowView: NSTableRowView {
 
     /// Redraws the highlight and tells the cells, after focus moves or the window changes.
     func refreshEmphasis() {
+        syncEmphasis()
         needsDisplay = true
         refreshCells()
     }
