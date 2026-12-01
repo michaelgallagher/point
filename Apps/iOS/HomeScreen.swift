@@ -806,7 +806,7 @@ enum PageTool {
 
 /// What every page has, as Apple's own apps have it. A list: the search field along the bottom,
 /// with Search over the page while it's in use, and New note at its right; at the top right,
-/// a menu of what can be done here, with sorting in it on a list of notes. A note: a map that
+/// a menu of what can be done here, with sorting in it on a list of notes. A note: a search button that
 /// opens Search, and New note, along the bottom, and the menu (finding in it, undo and redo
 /// among its actions) at the top right, as on a list.
 private struct PageBar<Actions: View>: ViewModifier {
@@ -819,12 +819,12 @@ private struct PageBar<Actions: View>: ViewModifier {
     func body(content: Content) -> some View {
         switch tool {
         case .note(let notes, let new):
-            // A note: the map, for Search, as on the lists.
+            // A note: a search button, as on the lists.
             content
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { menu(symbol: "ellipsis") }
+                    ToolbarItem(placement: .topBarTrailing) { menu(symbol: symbol("text.menu", or: "line.3.horizontal")) }
                     ToolbarItem(placement: .bottomBar) {
-                        Button("Search", systemImage: "map") { search.present(from: nil) }
+                        Button("Search", systemImage: "magnifyingglass") { search.present(from: nil) }
                     }
                     ToolbarSpacer(.flexible, placement: .bottomBar)
                     // Beside New note with no spacer between: the system sets them in one glass.
@@ -879,7 +879,7 @@ private struct PageBar<Actions: View>: ViewModifier {
     }
 
     /// What can be done here, at the top right: one thing alone is its own button (sorting, a
-    /// menu of the orders), not hidden in a menu of one; more than one, the ••• menu.
+    /// menu of the orders), not hidden in a menu of one; more than one, the actions menu.
     private var topActions: some View {
         Group(subviews: actions) { subviews in
             if subviews.isEmpty {
@@ -887,7 +887,7 @@ private struct PageBar<Actions: View>: ViewModifier {
             } else if subviews.count == 1, !sorts {
                 subviews[0]
             } else {
-                menu(symbol: "ellipsis")
+                menu(symbol: symbol("text.menu", or: "line.3.horizontal"))
             }
         }
     }
@@ -1038,7 +1038,7 @@ private struct NoteSections: View {
     }
 }
 
-/// How the note lists are sorted, as on the Mac: a submenu of the page's ••• menu, showing the
+/// How the note lists are sorted, as on the Mac: a submenu of the page's actions menu, showing the
 /// current order under its name.
 private struct SortPicker: View {
     @EnvironmentObject private var store: PhoneStore

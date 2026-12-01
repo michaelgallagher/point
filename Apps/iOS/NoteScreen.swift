@@ -40,6 +40,19 @@ struct NoteScreen: View {
             // the system's bars do (the text view keeps clear of them while still).
             .ignoresSafeArea(.container, edges: [.top, .bottom])
             .safeAreaInset(edge: .top, spacing: 0) { banners }
+            // The reader's type and page, from the menu: pointing up at it, at the top right.
+            .overlay(alignment: .topTrailing) {
+                Color.clear
+                    .frame(width: 44, height: 1)
+                    .padding(.trailing, 16)
+                    .safeAreaPadding(.top)
+                    // Up to the button's foot (the inset runs to the bar's).
+                    .padding(.top, -28)
+                    .popover(isPresented: $showsReaderControls, arrowEdge: .top) {
+                        ReaderControls(settings: $store.reader)
+                    }
+                    .allowsHitTesting(false)
+            }
             // At the end of a clip not yet read (or waiting in Clippings): marking it read,
             // where reading ends, rather than in the bars.
             .overlay(alignment: .bottom) {
@@ -60,12 +73,6 @@ struct NoteScreen: View {
                     ToolbarItem(placement: .principal) {
                         ReadingProgress(title: session.note.title, progress: session.progress, minutesLeft: session.minutesLeft)
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("Text and page", systemImage: "textformat.size") { showsReaderControls = true }
-                            .popover(isPresented: $showsReaderControls) {
-                                ReaderControls(settings: $store.reader)
-                            }
-                    }
                 }
                 if !session.isReading, session.canRead {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -82,11 +89,12 @@ struct NoteScreen: View {
             }
             .pageBar(.note(notes: session.isReading ? { session.openNotes() } : nil,
                            new: { newNote(FolderTree.folder(of: session.note.id)) })) {
-                // First, in a row: reading, Edit; writing, undo and redo (also by shaking, three
+                // First, in a row: reading, Edit and the type and page; writing, undo and redo (also by shaking, three
                 // fingers, or the keyboard's own); and finding in the note.
                 ControlGroup {
                     if session.isReading {
                         Button("Edit", systemImage: "pencil") { session.edit() }
+                        Button("Text and page", systemImage: "textformat.size") { showsReaderControls = true }
                     } else {
                         Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                             .disabled(!session.canUndo)
