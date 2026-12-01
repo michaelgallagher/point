@@ -30,8 +30,10 @@ private enum SearchMotion {
 
     /// The bar's measurements, the system's, as measured from its own search field: its room
     /// at each side, its round buttons, and the space between them.
-    private static var barMargin: CGFloat { isIOS27 ? 27.67 : 28 }
+    static var barMargin: CGFloat { isIOS27 ? 27.67 : 28 }
     private static var barButton: CGFloat { isIOS27 ? 48.67 : 48 }
+    /// A round button's glass in the bar.
+    static var barButtonSize: CGFloat { barButton }
     private static var barGap: CGFloat { isIOS27 ? 11.33 : 12 }
 
     /// The width of the bar's field's contents, inside the bar's glass, filling the bar.
@@ -82,103 +84,185 @@ private struct SearchFieldLook<Content: View>: View {
     }
 }
 
-/// Where the bar's search field goes on the page showing, as each page's bar leaves room for
-/// it (`SearchCapsuleRoom`). Not part of `PhoneSearch`, so its changing redraws the field alone.
+/// Where the bar's search goes on the page showing, as each page's bar leaves room for it
+/// (`SearchCapsuleRoom`): a list's field, with New note at its right if the list has it, or a
+/// note's round button. Not part of `PhoneSearch`, so its changing redraws the search alone.
 @MainActor
 final class SearchCapsulePlace: ObservableObject {
     static let shared = SearchCapsulePlace()
-    /// The field's frame, its glass's, in the window; nil when no page shown has room for it.
-    @Published private(set) var frame: CGRect?
-    /// A note is showing, or on its way in: its bar has a button for Search in the field's
-    /// place. Set as the page changes, so the field fades as the bar turns into the note's,
-    /// not after.
-    @Published var isOnNote = false
-    private var rooms: [(id: UUID, frame: CGRect)] = []
+    enum Kind { case field, button }
+    /// A list's New note: a tap makes a note, and a long press offers `more`, if given.
+    struct NewNote {
+        let add: () -> Void
+        let more: AnyView?
+    }
+    struct Shown {
+        /// The glass's frame in the window.
+        var frame: CGRect
+        var kind: Kind
+        /// The room's, so a page's New note is told from another's.
+        var room: UUID
+        var newNote: NewNote?
+    }
+    /// Where it is, and which; nil when no page shown has room for it.
+    @Published private(set) var shown: Shown?
+    /// A note is showing, or on its way in: set as the page changes, so the field shrinks into
+    /// the note's button as the bar turns into the note's, not after.
+    @Published var isOnNote = false { didSet { if isOnNote != oldValue { update() } } }
+    /// The note's bar is away (writing, or hidden for reading): its button goes with it.
+    @Published var isNoteBarHidden = false
+    private var rooms: [Shown] = []
 
-    func set(_ id: UUID, _ frame: CGRect) {
-        rooms.removeAll { $0.id == id }
-        rooms.append((id, frame))
+    func set(_ id: UUID, _ kind: Kind, _ frame: CGRect, newNote: NewNote?) {
+        rooms.removeAll { $0.room == id }
+        rooms.append(Shown(frame: frame, kind: kind, room: id, newNote: newNote))
         update()
     }
 
     func remove(_ id: UUID) {
-        rooms.removeAll { $0.id == id }
+        rooms.removeAll { $0.room == id }
         update()
     }
 
-    /// The room made last, the page come in last's.
+    /// The room made last of the kind the page has (the page come in last's), or until it's
+    /// made, the one there is.
     private func update() {
-        let frame = rooms.last.flatMap { $0.frame.isEmpty ? nil : $0.frame }
-        guard frame != self.frame else { return }
-        if self.frame == nil || frame == nil {
-            self.frame = frame
+        let wanted: Kind = isOnNote ? .button : .field
+        let next = rooms.last { $0.kind == wanted && !$0.frame.isEmpty } ?? rooms.last { !$0.frame.isEmpty }
+        guard next?.frame != shown?.frame || next?.kind != shown?.kind || next?.room != shown?.room else { return }
+        if shown == nil || next == nil || next?.kind == shown?.kind && next?.frame == shown?.frame {
+            shown = next
         } else {
-            withAnimation(.smooth(duration: 0.3)) { self.frame = frame }
+            withAnimation(.smooth(duration: 0.35)) { shown = next }
         }
     }
 }
 
-/// The room for the search field in a page's bar: empty, with no glass of the bar's. The field
-/// is drawn over the bars (`SearchCapsule`), the same one on every page: as an item of each
-/// page's bar, going from one page to the next the bar morphed one into the other, the field
-/// shrinking and blurring and growing back.
+/// The room for search in a page's bar: empty, with no glass of the bar's. Search is drawn
+/// over the bars (`SearchCapsule`), the same one on every page: as an item of each page's bar,
+/// going from one page to the next the bar morphed one into the other, the field shrinking and
+/// blurring and growing back, and a note's button slid in from the far side.
 struct SearchCapsuleRoom: View {
     @EnvironmentObject private var search: PhoneSearch
-    /// How many buttons are beside it in the bar.
-    let besides: Int
+    var kind: SearchCapsulePlace.Kind = .field
+    /// New note, at the field's right.
+    var newNote: SearchCapsulePlace.NewNote?
+    /// How many buttons are beside the field in the bar.
+    private var besides: Int { newNote == nil ? 0 : 1 }
     @State private var id = UUID()
 
     var body: some View {
+        let size = kind == .button ? SearchMotion.barButtonSize : SearchMotion.fieldHeight
         Color.clear
-            .frame(width: search.windowWidth > 0 ? SearchMotion.barFieldWidth(in: search.windowWidth, besides: besides) : 0,
-                   height: SearchMotion.fieldHeight - 2 * SearchMotion.barInset)
-            // Its centre, the field its own size about it: as the bar morphs going from page to
-            // page it scales its items, which shook the field.
+            .frame(width: kind == .button ? size - 2 * SearchMotion.barInset
+                       : search.windowWidth > 0 ? SearchMotion.barFieldWidth(in: search.windowWidth, besides: besides) : 0,
+                   height: size - 2 * SearchMotion.barInset)
+            // Its height in the bar, the glass its own size there at the bar's left edge: as the
+            // bar morphs going from page to page it scales its items, which shook the field, and
+            // it sets items without glass of its own closer to the edge.
             .onGeometryChange(for: CGRect.self) { proxy in
                 let frame = proxy.frame(in: .global)
                 let width = proxy.size.width + 2 * SearchMotion.barInset
-                return CGRect(x: frame.midX - width / 2, y: frame.midY - SearchMotion.fieldHeight / 2,
-                              width: width, height: SearchMotion.fieldHeight)
-            } action: { SearchCapsulePlace.shared.set(id, $0) }
+                return CGRect(x: SearchMotion.barMargin, y: frame.midY - size / 2, width: width, height: size)
+            } action: { SearchCapsulePlace.shared.set(id, kind, $0, newNote: newNote) }
             .onDisappear { SearchCapsulePlace.shared.remove(id) }
             .accessibilityHidden(true)
     }
 }
 
-/// The bar's search field, at rest, where the bar leaves room for it: tapping it opens Search,
-/// from where it is. Hidden while Search is up, whose field takes its place.
+/// Search in the bar, at rest, where the bar leaves room for it: a list's field, or a note's
+/// round button, the one shrinking into the other going from a list to a note. Tapping it opens
+/// Search, from where it is. Hidden while Search is up, whose field takes its place.
 struct SearchCapsule: View {
     @EnvironmentObject private var search: PhoneSearch
     @ObservedObject private var place = SearchCapsulePlace.shared
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let frame = place.frame {
+            if let shown = place.shown {
+                let frame = shown.frame
+                let isButton = shown.kind == .button
+                let hidden = search.isShown || (isButton && place.isNoteBarHidden)
                 Button {
                     search.present(from: frame)
                 } label: {
-                    SearchFieldLook {
-                        Text("Search")
-                            // The bar's items are semibold; a search field's placeholder isn't.
-                            .font(.system(.body, weight: .regular))
-                            .foregroundStyle(SearchMotion.placeholderColor)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    ZStack(alignment: .leading) {
+                        // The field's contents, at the field's width, cut off by the glass as it
+                        // shrinks.
+                        SearchFieldLook(glass: false) {
+                            Text("Search")
+                                // The bar's items are semibold; a search field's placeholder isn't.
+                                .font(.system(.body, weight: .regular))
+                                .foregroundStyle(SearchMotion.placeholderColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(.horizontal, SearchMotion.barInset)
+                        .frame(width: search.windowWidth > 0 ? SearchMotion.barFieldWidth(in: search.windowWidth, besides: 1) + 2 * SearchMotion.barInset : nil)
+                        .opacity(isButton ? 0 : 1)
+                        // A bar button's magnifying glass, at the left, where the field's is.
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 19, weight: .medium))
+                            .foregroundStyle(Color(.label))
+                            .frame(width: frame.height, height: frame.height)
+                            .opacity(isButton ? 1 : 0)
                     }
+                    .frame(width: frame.width, height: frame.height, alignment: .leading)
+                    .clipShape(Capsule())
+                    .contentShape(Capsule())
+                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .buttonStyle(.plain)
-                .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
-                .opacity(search.isShown || place.isOnNote ? 0 : 1)
-                .animation(.easeInOut(duration: 0.2), value: place.isOnNote)
-                .allowsHitTesting(!place.isOnNote)
+                .opacity(hidden ? 0 : 1)
+                .animation(.easeInOut(duration: 0.2), value: hidden)
+                .allowsHitTesting(!hidden)
                 .transition(.opacity.animation(.easeInOut(duration: 0.2)))
                 .accessibilityLabel("Search")
-                .accessibilityAddTraits(.isSearchField)
+                .accessibilityAddTraits(isButton ? .isButton : .isSearchField)
+                // A list's New note, at the bar's right. In the bar, its glass took its look from
+                // what was under it only as that scrolled: coming back from reader mode's dark,
+                // it stayed dark on a light list.
+                if !isButton, let newNote = shown.newNote, search.windowWidth > 0 {
+                    let size = SearchMotion.barButtonSize
+                    NewNoteButton(newNote: newNote)
+                        .frame(width: size, height: size)
+                        .offset(x: search.windowWidth - SearchMotion.barMargin - size, y: frame.midY - size / 2)
+                        .opacity(search.isShown ? 0 : 1)
+                        .transition(.opacity.animation(.easeInOut(duration: 0.2)))
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // In the window's coordinates, as the room's frame is.
         .ignoresSafeArea()
+    }
+}
+
+/// A list's New note: a round glass button, as the bar's own; a tap makes a note, and a long
+/// press offers the kinds, if any.
+private struct NewNoteButton: View {
+    let newNote: SearchCapsulePlace.NewNote
+
+    var body: some View {
+        Group {
+            if let more = newNote.more {
+                Menu { more } label: { face } primaryAction: { newNote.add() }
+                    .menuOrder(.fixed)
+            } else {
+                Button(action: newNote.add) { face }
+            }
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel("New note")
+    }
+
+    private var face: some View {
+        Image(systemName: "square.and.pencil")
+            .font(.system(size: 19, weight: .medium))
+            .foregroundStyle(Color(.label))
+            .frame(width: SearchMotion.barButtonSize, height: SearchMotion.barButtonSize)
+            .contentShape(Circle())
     }
 }
 

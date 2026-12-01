@@ -826,9 +826,12 @@ private struct PageBar<Actions: View>: ViewModifier {
             content
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { menu(symbol: symbol("text.menu", or: "line.3.horizontal")) }
+                    // Room for search's round button, drawn over the bars (`SearchCapsule`), so the
+                    // lists' field shrinks into it.
                     ToolbarItem(placement: .bottomBar) {
-                        Button("Search", systemImage: "magnifyingglass") { search.present(from: nil) }
+                        SearchCapsuleRoom(kind: .button)
                     }
+                    .sharedBackgroundVisibility(.hidden)
                     ToolbarSpacer(.flexible, placement: .bottomBar)
                     // Beside New note with no spacer between: the system sets them in one glass.
                     if let notes {
@@ -856,29 +859,17 @@ private struct PageBar<Actions: View>: ViewModifier {
                     if hasActions || sorts {
                         ToolbarItem(placement: .topBarTrailing) { topActions }
                     }
-                    // Room for Point's own search field, not the system's, which is drawn over
-                    // the bars (`SearchCapsule`): Search opens out from it.
+                    // Room for Point's own search field, not the system's, and New note at its
+                    // right, both drawn over the bars (`SearchCapsule`): Search opens out from the
+                    // field.
                     ToolbarItem(placement: .bottomBar) {
-                        SearchCapsuleRoom(besides: { if case .add = tool { 1 } else { 0 } }())
-                    }
-                    .sharedBackgroundVisibility(.hidden)
-                    // New note: a plain button in the bar's glass, as a note's is, so going from
-                    // a list to a note it stays as it is (a blue one turned into the note's).
-                    if case .add(let add, let more) = tool {
-                        // In a glass of its own, not the search field's.
-                        ToolbarSpacer(.fixed, placement: .bottomBar)
-                        if let more {
-                            // A tap makes a note; a long press offers the kinds.
-                            ToolbarItem(placement: .bottomBar) {
-                                Menu("New note", systemImage: "square.and.pencil") { more } primaryAction: { add() }
-                                    .menuOrder(.fixed)
-                            }
+                        if case .add(let add, let more) = tool {
+                            SearchCapsuleRoom(newNote: .init(add: add, more: more))
                         } else {
-                            ToolbarItem(placement: .bottomBar) {
-                                Button("New note", systemImage: "square.and.pencil", action: add)
-                            }
+                            SearchCapsuleRoom()
                         }
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
         }
     }

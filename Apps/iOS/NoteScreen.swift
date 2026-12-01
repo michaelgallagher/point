@@ -89,10 +89,11 @@ struct NoteScreen: View {
             }
             .pageBar(.note(notes: session.isReading ? { session.openNotes() } : nil,
                            new: { newNote(FolderTree.folder(of: session.note.id)) })) {
-                // First, in a row: reading, Edit and the type and page; writing, undo and redo (also by shaking, three
-                // fingers, or the keyboard's own); and finding in the note.
+                // First, in a row: reading, finding in the note, Edit and the typography; writing, undo and redo
+                // (also by shaking, three fingers, or the keyboard's own) and finding in the note.
                 ControlGroup {
                     if session.isReading {
+                        Button("Find in note", systemImage: "text.page.badge.magnifyingglass") { session.find("") }
                         Button("Edit", systemImage: "pencil") { session.edit() }
                         Button("Typography", systemImage: "textformat.size") { showsReaderControls = true }
                     } else {
@@ -100,8 +101,8 @@ struct NoteScreen: View {
                             .disabled(!session.canUndo)
                         Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                             .disabled(!session.canRedo)
+                        Button("Find in note", systemImage: "text.page.badge.magnifyingglass") { session.find("") }
                     }
-                    Button("Find in note", systemImage: "text.page.badge.magnifyingglass") { session.find("") }
                 }
                 // For every note; with the Markdown showing, the properties are its text.
                 Button("Properties", systemImage: "list.bullet.rectangle") { session.showsProperties = true }
@@ -133,6 +134,10 @@ struct NoteScreen: View {
             }
             // A hardware keyboard leaves the format bar at the bottom, on top of this one.
             .toolbarVisibility(session.isWriting || session.barsHidden ? .hidden : .automatic, for: .bottomBar)
+            // Search's button, drawn over the bars, goes with them.
+            .onChange(of: session.isWriting || session.barsHidden, initial: true) { _, hidden in
+                SearchCapsulePlace.shared.isNoteBarHidden = hidden
+            }
             // Reading, the bars go as the text scrolls on, and come back as it scrolls back.
             .toolbarVisibility(session.barsHidden ? .hidden : .automatic, for: .navigationBar)
             .statusBarHidden(session.barsHidden)
