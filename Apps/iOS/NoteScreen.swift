@@ -79,8 +79,14 @@ struct NoteScreen: View {
                 }
                 if !session.isReading, session.canRead {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Done") { session.doneEditing() }
-                            .buttonStyle(.glassProminent)
+                        // Done, back to reading; or for a clip that opens for editing (of a
+                        // format not chosen in Settings), Read.
+                        if session.opensForReading {
+                            Button("Done") { session.doneEditing() }
+                                .buttonStyle(.glassProminent)
+                        } else {
+                            Button("Read", systemImage: "book") { session.doneEditing() }
+                        }
                     }
                 }
             }
@@ -321,6 +327,9 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// reading, not editable until Edit.
     @Published private(set) var canRead = false
     @Published private(set) var isReading = false
+    /// Whether it opened for reading (a clip of a format chosen in Settings), or can be read
+    /// only when asked.
+    @Published private(set) var opensForReading = false
     /// How far through it the reader is, and the minutes left.
     @Published private(set) var progress: Double = 0
     @Published private(set) var minutesLeft = 0
@@ -380,8 +389,10 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // wasn't grouped with the others).
         if !isNew, let text = try? NoteReader.read(note) {
             firstRead = text
-            canRead = !store.showsMarkdown && Reading.opensForReading(text, kinds: store.kinds)
-            isReading = canRead
+            // Any clip can be read; one of a format chosen in Settings opens for reading.
+            canRead = !store.showsMarkdown && Reading.clipFormat(text, kinds: store.kinds) != nil
+            isReading = canRead && Reading.opensForReading(text, kinds: store.kinds)
+            opensForReading = isReading
         }
         NotificationCenter.default.addObserver(self, selector: #selector(embedsChanged), name: .phoneEmbedsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resignActive), name: UIApplication.willResignActiveNotification, object: nil)
@@ -776,8 +787,9 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // shows, which is for fixing things).
         let firstOpen = onDisk == nil
         if firstOpen {
-            canRead = !isNew && !store.showsMarkdown && Reading.opensForReading(text, kinds: store.kinds)
-            isReading = canRead
+            canRead = !isNew && !store.showsMarkdown && Reading.clipFormat(text, kinds: store.kinds) != nil
+            isReading = canRead && Reading.opensForReading(text, kinds: store.kinds)
+            opensForReading = isReading
         }
         textView.showsMarkdown = store.showsMarkdown
         header?.showsProperties = !store.showsMarkdown

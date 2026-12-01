@@ -1751,3 +1751,11 @@ struct NoteDetail: Equatable {
         read = values["read"]
     }
 }
+
+extension PhoneStore {
+    /// The formats the vault's clips use, most used first, for Settings.
+    func clipFormats() async -> [String] {
+        guard let index, let values = try? await index.propertyValues(named: [kinds.property, ReaderFormats.property]) else { return [] }
+        return ReaderFormats.used(in: values, kinds: kinds)
+    }
+}

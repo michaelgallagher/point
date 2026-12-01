@@ -1,3 +1,4 @@
+import ClipKit
 import EditorKit
 import SwiftUI
 import VaultKit
@@ -16,6 +17,7 @@ struct SettingsScreen: View {
                 VaultSettings()
                 HomeSettings()
                 TypographySettings(typography: $store.typography)
+                ReaderFormatsSettings()
                 Section {
                     Button("Forget what search has learned", role: .destructive) { confirmsForget = true }
                         .disabled(store.history.isEmpty)
@@ -266,5 +268,27 @@ private extension Typography.Weight {
         case .semibold: .semibold
         case .bold: .bold
         }
+    }
+}
+
+/// Which formats of clip open in reader mode (Article, at first). The others open for editing,
+/// with Read at the top.
+private struct ReaderFormatsSettings: View {
+    @EnvironmentObject private var store: PhoneStore
+    @AppStorage(ReaderFormats.key) private var stored = ReaderFormats.defaultValue
+    @State private var choices = ReaderFormats.offered
+
+    var body: some View {
+        Section {
+            ForEach(choices, id: \.self) { format in
+                Toggle(format, isOn: Binding(get: { ReaderFormats.parse(stored).contains(format.lowercased()) },
+                                             set: { stored = ReaderFormats.setting(format, on: $0, in: stored) }))
+            }
+        } header: {
+            Text("Open in reader mode")
+        } footer: {
+            Text("Clips of these formats open for reading. Others open for editing, with Read at the top.")
+        }
+        .task { choices = ReaderFormats.choices(inVault: await store.clipFormats()) }
     }
 }
