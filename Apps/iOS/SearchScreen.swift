@@ -91,10 +91,12 @@ private struct SearchFieldLook<Content: View>: View {
 final class SearchCapsulePlace: ObservableObject {
     static let shared = SearchCapsulePlace()
     enum Kind { case field, button }
-    /// A list's New note: a tap makes a note, and a long press offers `more`, if given.
+    /// New note: a tap makes a note, and a long press offers `more`, if given. On a note being
+    /// read, Your notes (`notes`) is beside it, in the same glass.
     struct NewNote {
         let add: () -> Void
-        let more: AnyView?
+        var more: AnyView? = nil
+        var notes: (() -> Void)? = nil
     }
     struct Shown {
         /// The glass's frame in the window.
@@ -129,8 +131,12 @@ final class SearchCapsulePlace: ObservableObject {
     private func update() {
         let wanted: Kind = isOnNote ? .button : .field
         let next = rooms.last { $0.kind == wanted && !$0.frame.isEmpty } ?? rooms.last { !$0.frame.isEmpty }
-        guard next?.frame != shown?.frame || next?.kind != shown?.kind || next?.room != shown?.room else { return }
-        if shown == nil || next == nil || next?.kind == shown?.kind && next?.frame == shown?.frame {
+        func look(_ shown: Shown?) -> [AnyHashable?] {
+            [shown?.frame.debugDescription, shown?.kind == .button, shown?.newNote == nil, shown?.newNote?.notes == nil]
+        }
+        let moves = look(next) != look(shown)
+        // Kept up to date as it is too, for New note's actions.
+        if shown == nil || next == nil || !moves {
             shown = next
         } else {
             withAnimation(.smooth(duration: 0.35)) { shown = next }
@@ -150,6 +156,7 @@ struct SearchCapsuleRoom: View {
     /// How many buttons are beside the field in the bar.
     private var besides: Int { newNote == nil ? 0 : 1 }
     @State private var id = UUID()
+    @State private var frame: CGRect?
 
     var body: some View {
         let size = kind == .button ? SearchMotion.barButtonSize : SearchMotion.fieldHeight
@@ -164,7 +171,14 @@ struct SearchCapsuleRoom: View {
                 let frame = proxy.frame(in: .global)
                 let width = proxy.size.width + 2 * SearchMotion.barInset
                 return CGRect(x: SearchMotion.barMargin, y: frame.midY - size / 2, width: width, height: size)
-            } action: { SearchCapsulePlace.shared.set(id, kind, $0, newNote: newNote) }
+            } action: {
+                frame = $0
+                SearchCapsulePlace.shared.set(id, kind, $0, newNote: newNote)
+            }
+            // Your notes comes and goes as reading starts and stops, with the room where it was.
+            .onChange(of: newNote?.notes != nil) {
+                if let frame { SearchCapsulePlace.shared.set(id, kind, frame, newNote: newNote) }
+            }
             .onDisappear { SearchCapsulePlace.shared.remove(id) }
             .accessibilityHidden(true)
     }
@@ -219,15 +233,20 @@ struct SearchCapsule: View {
                 .transition(.opacity.animation(.easeInOut(duration: 0.2)))
                 .accessibilityLabel("Search")
                 .accessibilityAddTraits(isButton ? .isButton : .isSearchField)
-                // A list's New note, at the bar's right. In the bar, its glass took its look from
-                // what was under it only as that scrolled: coming back from reader mode's dark,
-                // it stayed dark on a light list.
-                if !isButton, let newNote = shown.newNote, search.windowWidth > 0 {
+                // New note, at the bar's right, the same one on every page: as items of each
+                // page's bar, it blinked going from one to the next, and its glass took its look
+                // from what was under it only as that scrolled (coming back from reader mode's
+                // dark, it stayed dark on a light list).
+                if let newNote = shown.newNote, search.windowWidth > 0 {
                     let size = SearchMotion.barButtonSize
+                    let width = newNote.notes == nil ? size : NewNoteButton.pairWidth
+                    let away = search.isShown || (isButton && place.isNoteBarHidden)
                     NewNoteButton(newNote: newNote)
-                        .frame(width: size, height: size)
-                        .offset(x: search.windowWidth - SearchMotion.barMargin - size, y: frame.midY - size / 2)
-                        .opacity(search.isShown ? 0 : 1)
+                        .frame(width: width, height: size)
+                        .offset(x: search.windowWidth - SearchMotion.barMargin - width, y: frame.midY - size / 2)
+                        .opacity(away ? 0 : 1)
+                        .animation(.easeInOut(duration: 0.2), value: away)
+                        .allowsHitTesting(!away)
                         .transition(.opacity.animation(.easeInOut(duration: 0.2)))
                 }
             }
@@ -238,31 +257,43 @@ struct SearchCapsule: View {
     }
 }
 
-/// A list's New note: a round glass button, as the bar's own; a tap makes a note, and a long
-/// press offers the kinds, if any.
+/// New note: a round glass button, as the bar's own; a tap makes a note, and a long press
+/// offers the kinds, if any. On a note being read, it widens to the left to take in Your notes.
 private struct NewNoteButton: View {
     let newNote: SearchCapsulePlace.NewNote
+    /// The two in one glass, as the bar sets them.
+    static let pairWidth: CGFloat = 110
 
     var body: some View {
-        Group {
-            if let more = newNote.more {
-                Menu { more } label: { face } primaryAction: { newNote.add() }
-                    .menuOrder(.fixed)
-            } else {
-                Button(action: newNote.add) { face }
+        // One glass whatever's in it, so it stays as it is from page to page.
+        HStack(spacing: 0) {
+            if let notes = newNote.notes {
+                Button(action: notes) { face("note.text") }
+                    .accessibilityLabel("Your notes")
+                    .transition(.opacity)
             }
+            Spacer(minLength: 0)
+            Group {
+                if let more = newNote.more {
+                    Menu { more } label: { face("square.and.pencil") } primaryAction: { newNote.add() }
+                        .menuOrder(.fixed)
+                } else {
+                    Button(action: newNote.add) { face("square.and.pencil") }
+                }
+            }
+            .accessibilityLabel("New note")
         }
+        .padding(.horizontal, newNote.notes == nil ? 0 : 6)
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("New note")
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    private var face: some View {
-        Image(systemName: "square.and.pencil")
+    private func face(_ symbol: String) -> some View {
+        Image(systemName: symbol)
             .font(.system(size: 19, weight: .medium))
             .foregroundStyle(Color(.label))
             .frame(width: SearchMotion.barButtonSize, height: SearchMotion.barButtonSize)
-            .contentShape(Circle())
+            .contentShape(Rectangle())
     }
 }
 

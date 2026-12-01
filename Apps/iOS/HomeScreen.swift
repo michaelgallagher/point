@@ -826,26 +826,13 @@ private struct PageBar<Actions: View>: ViewModifier {
             content
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { menu(symbol: symbol("text.menu", or: "line.3.horizontal")) }
-                    // Room for search's round button, drawn over the bars (`SearchCapsule`), so the
-                    // lists' field shrinks into it.
+                    // Room for search's round button, and New note (with Your notes, reading), all
+                    // drawn over the bars (`SearchCapsule`): the lists' field shrinks into the
+                    // button, and New note stays as it is.
                     ToolbarItem(placement: .bottomBar) {
-                        SearchCapsuleRoom(kind: .button)
+                        SearchCapsuleRoom(kind: .button, newNote: new.map { .init(add: $0, notes: notes) })
                     }
                     .sharedBackgroundVisibility(.hidden)
-                    ToolbarSpacer(.flexible, placement: .bottomBar)
-                    // Beside New note with no spacer between: the system sets them in one glass.
-                    if let notes {
-                        ToolbarItem(placement: .bottomBar) {
-                            Button("Your notes", systemImage: "note.text", action: notes)
-                        }
-                    }
-                    // At the right, where a list has it, so it stays put going from one to the
-                    // other.
-                    if let new {
-                        ToolbarItem(placement: .bottomBar) {
-                            Button("New note", systemImage: "square.and.pencil", action: new)
-                        }
-                    }
                 }
         case .none, .add:
             content
