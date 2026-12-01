@@ -305,6 +305,7 @@ struct SettingsView: View {
             Section("Images") {
                 Toggle("Show images from the web", isOn: $store.showsWebImages)
             }
+            ReaderFormatsSettings()
             ClipperKeySettings()
         }
     }

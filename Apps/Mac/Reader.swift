@@ -49,10 +49,17 @@ final class Reader: ObservableObject {
         didSet { UserDefaults.standard.set(showsNotes, forKey: Self.notesKey) }
     }
 
-    /// Notes that open for reading (clips), learned as each is opened.
+    /// Notes that can be read (clips), learned as each is opened.
     @Published private(set) var readable: Set<Note.ID> = []
-    /// Readable notes switched to editing, until switched back (or the app quits).
-    @Published private(set) var editing: Set<Note.ID> = []
+    /// Of those, the ones that open for reading: of a format chosen in Settings (Article, at
+    /// first: see `ReaderFormats`). The rest open for editing, with Read in the top bar.
+    @Published private(set) var opensReading: Set<Note.ID> = []
+    /// Readable notes switched from how they open (to editing, or to reading), until switched
+    /// back (or the app quits).
+    @Published private(set) var switched: Set<Note.ID> = []
+    /// Each clip opened, by its format, lowercased ("" for none): for choosing again which
+    /// open for reading when the formats chosen change.
+    private var clipFormats: [Note.ID: String] = [:]
 
     private static let settingsKey = "readerSettings"
     private static let notesKey = "readerShowsNotes"
@@ -60,6 +67,16 @@ final class Reader: ObservableObject {
     private init() {
         settings = UserDefaults.standard.data(forKey: Self.settingsKey).flatMap { try? JSONDecoder().decode(Settings.self, from: $0) } ?? Settings()
         showsNotes = UserDefaults.standard.bool(forKey: Self.notesKey)
+        // The formats chosen in Settings: clips already opened open for reading or not by them.
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Reader.shared.formatsMayHaveChanged() }
+        }
+    }
+
+    private func formatsMayHaveChanged() {
+        let chosen = ReaderFormats.chosen
+        let opens = Set(clipFormats.filter { chosen.contains($0.value) }.keys)
+        if opens != opensReading { opensReading = opens }
     }
 
     private func save(_ value: some Encodable, as key: String) {
@@ -71,13 +88,19 @@ final class Reader: ObservableObject {
 
     func minutes(of id: Note.ID) -> Int { minutes[id] ?? 1 }
 
-    /// A note's text read: whether it opens for reading (a clip, not new).
+    /// A note's text read: whether it can be read (a clip, not new), and whether it opens for
+    /// reading (of a format chosen).
     func noteLoaded(_ id: Note.ID, text: String, kinds: NoteKinds) {
         if !loaded.contains(id) { loaded.insert(id) }
-        let opens = !text.isEmpty && Reading.opensForReading(text, kinds: kinds)
-        if opens { minutes[id] = Reading.minutes(toRead: text) }
-        if opens != readable.contains(id) {
-            if opens { readable.insert(id) } else { readable.remove(id) }
+        let format = text.isEmpty ? nil : Reading.clipFormat(text, kinds: kinds)
+        clipFormats[id] = format
+        if format != nil { minutes[id] = Reading.minutes(toRead: text) }
+        if (format != nil) != readable.contains(id) {
+            if format != nil { readable.insert(id) } else { readable.remove(id) }
+        }
+        let opens = format.map(ReaderFormats.chosen.contains) ?? false
+        if opens != opensReading.contains(id) {
+            if opens { opensReading.insert(id) } else { opensReading.remove(id) }
         }
     }
 
@@ -90,7 +113,7 @@ final class Reader: ObservableObject {
     /// Whether the note shows for reading, in a side that shows the Markdown or doesn't.
     func isReading(_ id: Note.ID?, showsMarkdown: Bool) -> Bool {
         guard let id, readable.contains(id), !showsMarkdown else { return false }
-        return !editing.contains(id)
+        return opensReading.contains(id) != switched.contains(id)
     }
 
     /// Notes being read whose end is in sight: Mark read shows there.
@@ -101,9 +124,9 @@ final class Reader: ObservableObject {
         if isAtEnd { atEnd.insert(id) } else { atEnd.remove(id) }
     }
 
-    /// Edit, or Done: back to reading.
+    /// Edit, or Read: the note switched from how it opens, or back.
     func toggleEditing(_ id: Note.ID) {
-        if editing.contains(id) { editing.remove(id) } else { editing.insert(id) }
+        if switched.contains(id) { switched.remove(id) } else { switched.insert(id) }
     }
 
     // MARK: Where each note was read to
@@ -417,5 +440,35 @@ struct MarkReadButton: View {
         } else {
             button.buttonStyle(.borderedProminent)
         }
+    }
+}
+
+extension VaultStore {
+    /// The formats the vault's clips use, most used first, for Settings.
+    func clipFormats() async -> [String] {
+        guard let index, let values = try? await index.propertyValues(named: [kinds.property, ReaderFormats.property]) else { return [] }
+        return ReaderFormats.used(in: values, kinds: kinds)
+    }
+}
+
+/// Settings › Notes: which formats of clip open in reader mode (Article, at first). The others
+/// open for editing, with Read in the top bar.
+struct ReaderFormatsSettings: View {
+    @EnvironmentObject private var store: VaultStore
+    @AppStorage(ReaderFormats.key) private var stored = ReaderFormats.defaultValue
+    @State private var choices = ReaderFormats.offered
+
+    var body: some View {
+        Section {
+            ForEach(choices, id: \.self) { format in
+                Toggle(format, isOn: Binding(get: { ReaderFormats.parse(stored).contains(format.lowercased()) },
+                                             set: { stored = ReaderFormats.setting(format, on: $0, in: stored) }))
+            }
+        } header: {
+            Text("Open in reader mode")
+        } footer: {
+            Text("Clips of these formats open for reading. Others open for editing, with Read in the top bar.")
+        }
+        .task { choices = ReaderFormats.choices(inVault: await store.clipFormats()) }
     }
 }

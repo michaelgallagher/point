@@ -7,6 +7,7 @@ Part of [the plan](../PLAN.md). Builds on [the clipper](clipper.md).
 ## Decided
 
 - **Media notes only, for now:** reader mode is for notes of the clip kind, the one `Clipping.kind(in:)` finds (Media in Mike's vault). Whether a note opens in reader mode is decided in one place, so it can later take a `source` property, or a setting, instead.
+- **Articles only, by default (1 December):** a clip opens in reader mode only if its `format` (which the clipper sets: Article, Video) is one chosen in Settings, on each device: Article alone at first (`ReaderFormats`, ClipKit). Settings offers Article and Video, and the other formats the vault's clips use. A clip of another format, or with none, opens for editing, with Read in the top bar (the Mac's book button; on the iPhone, Read where Done would be).
 - **Reader mode is the default** for those notes. **Edit** switches to the editor, and **Done** switches back.
 - **The marker** between your notes and the saved text is a line of its own:
 
@@ -135,4 +136,4 @@ Each step has tests in the packages: finding the marker, splicing your notes int
 - **Your notes in reader mode:** a tinted block or smaller type? Decide on the phone.
 - **Old Web Clipper notes** may have notes of yours above the marker already. They'll show as your notes, which is right.
 - **Search and related notes** treat the whole note alike. Your notes could later count for more than the article.
-- **Later:** a read date set by a button or on reaching the end, a list of what's unread, and reader mode for notes beyond Media.
+- **Later:** reader mode for notes beyond Media. No separate list of unread clips: the clippings folder is that list, and Mark read files a clip out of it.
