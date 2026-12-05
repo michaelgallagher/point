@@ -1401,12 +1401,18 @@ private struct GlassPullDown: NSViewRepresentable {
         button.makeMenu = menu
         button.toolTip = help
         button.preferredEdge = opensUpward ? .maxY : .minY
-        button.refreshMenu()
+        // Not while it's open: SwiftUI updates the view then (the hover ends as the menu
+        // opens), and a menu swapped under an open pull-down shows its empty first row.
+        if !button.isMenuOpen { button.refreshMenu() }
     }
 
-    final class Button: NSPopUpButton {
+    final class Button: NSPopUpButton, NSMenuDelegate {
         var makeMenu: () -> NSMenu = { NSMenu() }
         private let moveGuard = WindowMoveGuard.Tracker()
+        private(set) var isMenuOpen = false
+
+        func menuWillOpen(_ menu: NSMenu) { isMenuOpen = true }
+        func menuDidClose(_ menu: NSMenu) { isMenuOpen = false }
 
         // In the title bar's area the window would take the click and move itself.
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1428,6 +1434,7 @@ private struct GlassPullDown: NSViewRepresentable {
             let menu = makeMenu()
             let face = NSMenuItem(title: "", action: nil, keyEquivalent: "")
             menu.insertItem(face, at: 0)
+            menu.delegate = self
             self.menu = menu
         }
 

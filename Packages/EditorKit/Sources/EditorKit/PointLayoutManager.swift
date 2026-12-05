@@ -525,6 +525,12 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
+    /// Where the list item's marker on the line at `index` is drawn, in the view.
+    func listMarkerRect(at index: Int, decoration: ListMarkerDecoration, storage: NSTextStorage,
+                        container: NSTextContainer, origin: CGPoint) -> CGRect {
+        markerRect(for: (index, decoration), storage: storage, container: container, origin: origin)
+    }
+
     /// Where an item's marker is drawn, in the view.
     private func markerRect(for item: (index: Int, decoration: ListMarkerDecoration), storage: NSTextStorage,
                             container: NSTextContainer, origin: CGPoint) -> CGRect {
