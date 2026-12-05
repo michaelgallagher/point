@@ -14,10 +14,24 @@ struct PointPhoneApp: App {
 
     var body: some Scene {
         WindowGroup {
-            VaultRoot(store: vault.store)
+            Group {
+                if let store = vault.store {
+                    VaultRoot(store: store)
+                        // Another vault chosen: everything shown is made again, from its store.
+                        .id(ObjectIdentifier(store))
+                } else {
+                    // The vault being found, at launch.
+                    LaunchCover()
+                }
+            }
                 .environmentObject(vault)
-                // Another vault chosen: everything shown is made again, from its store.
-                .id(ObjectIdentifier(vault.store))
+                // `point://clip?url=…`, from the share sheet's Clip to Point shortcut. Any page or
+                // app can open such an address (Safari asks first), so only the address is taken:
+                // a title, selection or page sent with it could say anything. Heard here, not on
+                // home, which isn't there yet while the vault's being found.
+                .onOpenURL { url in
+                    if let request = ClipRequest(url) { vault.clip(request.addressOnly) }
+                }
                 .alert("Couldn’t open your vault", isPresented: Binding(get: { vault.problem != nil }, set: { if !$0 { vault.problem = nil } })) {
                     Button("OK") { vault.problem = nil }
                 } message: {
@@ -55,12 +69,6 @@ private struct VaultRoot: View {
                 Button("OK") { store.conflictNotice = nil }
             } message: {
                 Text(store.conflictNotice ?? "")
-            }
-            // `point://clip?url=…`, from the share sheet's Clip to Point shortcut. Any page or
-            // app can open such an address (Safari asks first), so only the address is taken:
-            // a title, selection or page sent with it could say anything.
-            .onOpenURL { url in
-                if let request = ClipRequest(url) { store.clip(request.addressOnly) }
             }
     }
 }

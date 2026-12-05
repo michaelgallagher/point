@@ -1,3 +1,4 @@
+import ClipKit
 import CryptoKit
 import Foundation
 import SwiftUI
@@ -8,41 +9,70 @@ import VaultKit
 /// makes a new `PhoneStore` for it, so nothing read from one vault is used on another.
 @MainActor
 final class VaultChoice: ObservableObject {
-    @Published private(set) var store: PhoneStore
+    /// The vault's store, once the vault's been opened: nil at launch, until the chosen folder's
+    /// been found (the launch cover shows meanwhile).
+    @Published private(set) var store: PhoneStore?
     /// Why the chosen vault couldn't be opened at launch (Point's own folder is used instead).
     @Published var problem: String?
     /// The chosen folder, while Point has access to it.
     private var accessed: URL?
+    /// A clip asked for before the store was made, for it to make.
+    private var pendingClip: ClipRequest?
 
-    private static let bookmarkKey = "vaultBookmark"
+    nonisolated private static let bookmarkKey = "vaultBookmark"
 
     init() {
-        var problem: String?
-        var accessed: URL?
-        if let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) {
-            do {
-                let (url, isStale) = try VaultLocation.resolve(bookmark)
-                guard url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path) else {
-                    throw CocoaError(.fileReadNoPermission)
-                }
-                var isFolder: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else {
-                    url.stopAccessingSecurityScopedResource()
-                    throw CocoaError(.fileReadNoSuchFile)
-                }
-                if isStale, let fresh = try? VaultLocation.bookmark(for: url) {
-                    UserDefaults.standard.set(fresh, forKey: Self.bookmarkKey)
-                }
-                accessed = url
-                PhoneVault.use(url, key: Self.key(for: url))
-            } catch {
-                // Kept, to try again next launch; Settings can choose it again.
-                problem = "Point couldn’t open your vault (\(error.localizedDescription)), so it’s showing its own folder. Choose the vault again in Settings."
-            }
+        guard let bookmark = UserDefaults.standard.data(forKey: Self.bookmarkKey) else {
+            store = PhoneStore()
+            return
         }
-        self.accessed = accessed
-        self.problem = problem
+        // Found off the main thread: in iCloud Drive, finding the folder waits as long as iCloud
+        // does, and iOS stops an app that takes 20 seconds to show its first screen.
+        Task { await open(bookmark) }
+    }
+
+    private func open(_ bookmark: Data) async {
+        let start = CACurrentMediaTime()
+        let opened = await Task.detached(priority: .userInitiated) { Self.resolve(bookmark) }.value
+        switch opened {
+        case .success(let (url, key)):
+            accessed = url
+            PhoneVault.use(url, key: key)
+        case .failure(let error):
+            // Kept, to try again next launch; Settings can choose it again.
+            problem = "Point couldn’t open your vault (\(error.localizedDescription)), so it’s showing its own folder. Choose the vault again in Settings."
+        }
+        let ms = Int((CACurrentMediaTime() - start) * 1000)
         store = PhoneStore()
+        PhoneVault.log("opened the vault in \(ms) ms, \(Int((CACurrentMediaTime() - PhoneVault.launched) * 1000)) ms after launch")
+        if let pendingClip {
+            self.pendingClip = nil
+            store?.clip(pendingClip)
+        }
+    }
+
+    /// The chosen folder from its bookmark, with access to it, and its key.
+    nonisolated private static func resolve(_ bookmark: Data) -> Result<(URL, String), Error> {
+        Result {
+            let (url, isStale) = try VaultLocation.resolve(bookmark)
+            guard url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            var isFolder: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), isFolder.boolValue else {
+                url.stopAccessingSecurityScopedResource()
+                throw CocoaError(.fileReadNoSuchFile)
+            }
+            if isStale, let fresh = try? VaultLocation.bookmark(for: url) {
+                UserDefaults.standard.set(fresh, forKey: bookmarkKey)
+            }
+            return (url, key(for: url))
+        }
+    }
+
+    /// Clips the page at `request`'s address, now or once the vault's open.
+    func clip(_ request: ClipRequest) {
+        if let store { store.clip(request) } else { pendingClip = request }
     }
 
     /// The vault's name, as Files shows it.
@@ -72,7 +102,7 @@ final class VaultChoice: ObservableObject {
     private func switchTo(_ root: URL, key: String, accessing url: URL?) {
         // The open note's edits saved first, into the vault they belong to.
         NotificationCenter.default.post(name: .phoneSaveNow, object: nil)
-        store.stopWatching()
+        store?.stopWatching()
         if let accessed, accessed != url { accessed.stopAccessingSecurityScopedResource() }
         accessed = url
         problem = nil
@@ -81,7 +111,7 @@ final class VaultChoice: ObservableObject {
     }
 
     /// A short, stable key for a chosen folder, from where it is.
-    private static func key(for url: URL) -> String {
+    nonisolated private static func key(for url: URL) -> String {
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
         let digest = SHA256.hash(data: Data(path.utf8))
         return "vault-" + digest.prefix(6).map { String(format: "%02x", $0) }.joined()

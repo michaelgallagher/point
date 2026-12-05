@@ -131,9 +131,14 @@ public actor SearchIndex {
         }
         let current = Set(notes.map(\.id))
         let removed = stored.filter { !current.contains($0.key) }.map(\.value.row)
-        // Evicted iCloud notes are indexed by title only, with no date, so they are
-        // indexed fully once downloaded.
-        let changed = notes.filter { stored[$0.id]?.modified != ($0.isDownloaded ? $0.modified.timeIntervalSince1970 : 0) }
+        // A note iCloud has taken off the device keeps what was indexed for it (its kind, when
+        // it was read, its text): emptied to its title, home lost its clips and kinds until each
+        // came back. Indexed again once it's back, if it changed meanwhile. One never indexed is
+        // indexed by title only, with no date, so it's indexed fully once downloaded.
+        let changed = notes.filter { note in
+            guard let known = stored[note.id] else { return true }
+            return note.isDownloaded ? known.modified != note.modified.timeIntervalSince1970 : false
+        }
 
         if !removed.isEmpty {
             try db.transaction {

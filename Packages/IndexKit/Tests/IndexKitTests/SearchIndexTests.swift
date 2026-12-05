@@ -207,6 +207,48 @@ struct SearchTests {
         #expect(try await vault.titles("potatoes") == ["Garden"])
     }
 
+    /// From the iPhone, 5 December: iCloud took half the vault off the phone, and each note it
+    /// took was emptied to its title, so home lost clips' kinds and read dates until they came
+    /// back. A note taken off keeps its entry; back unchanged, it isn't indexed again; back
+    /// changed, it is.
+    @Test func aNoteTakenOffTheDeviceKeepsItsEntry() async throws {
+        let vault = try await Fixture(files)
+        defer { vault.cleanUp() }
+        func evicted(_ notes: [Note], _ id: Note.ID) -> [Note] {
+            notes.map { $0.id == id ? Note(id: $0.id, url: $0.url, title: $0.title, modified: $0.modified,
+                                           created: $0.created, isDownloaded: false) : $0 }
+        }
+        #expect(try await vault.index.update(notes: evicted(vault.notes, "Projects/Imprint.md")) == 0)
+        #expect(try await vault.titles("excellent") == ["Imprint"])
+        #expect(try await vault.index.tagsByNote()["Projects/Imprint.md"] == ["work/imprint", "ideas"])
+        #expect(try await vault.index.update(notes: vault.notes) == 0) // Back as it was.
+        let imprint = vault.root.appendingPathComponent("Projects/Imprint.md")
+        try Data("A text editor, now with *superb* search.".utf8).write(to: imprint)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: imprint.path)
+        let changed = try VaultScanner.scan(vault.root)
+        #expect(try await vault.index.update(notes: evicted(changed, "Projects/Imprint.md")) == 0) // Changed, not here yet.
+        #expect(try await vault.titles("excellent") == ["Imprint"])
+        #expect(try await vault.index.update(notes: changed) == 1) // Arrived.
+        #expect(try await vault.titles("superb") == ["Imprint"])
+        #expect(try await vault.titles("excellent").isEmpty)
+    }
+
+    /// A note never indexed that isn't on the device is found by its title, and indexed fully
+    /// once it arrives.
+    @Test func aNewNoteNotOnTheDeviceIsFoundByTitle() async throws {
+        var vault = try await Fixture(files)
+        defer { vault.cleanUp() }
+        try Data("Rhubarb by the shed.".utf8).write(to: vault.root.appendingPathComponent("Allotment plan.md"))
+        vault.notes = try VaultScanner.scan(vault.root)
+        let away = vault.notes.map { $0.id == "Allotment plan.md" ? Note(id: $0.id, url: $0.url, title: $0.title, modified: $0.modified,
+                                                                         created: $0.created, isDownloaded: false) : $0 }
+        try await vault.index.update(notes: away)
+        #expect(try await vault.titles("allotment plan").first == "Allotment plan")
+        #expect(try await vault.titles("rhubarb").isEmpty)
+        #expect(try await vault.index.update(notes: vault.notes) == 1)
+        #expect(try await vault.titles("rhubarb") == ["Allotment plan"])
+    }
+
     /// A new note that can't be read is found by its title, and indexed fully once it can be.
     @Test func aNewNoteThatCantBeReadIsFoundByTitle() async throws {
         var vault = try await Fixture(files)

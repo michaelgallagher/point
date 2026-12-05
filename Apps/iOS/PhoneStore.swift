@@ -79,6 +79,11 @@ final class PhoneStore: ObservableObject {
     let versions = NoteVersions(storage: PhoneVault.storage("Versions"), vaultKey: PhoneVault.key)
 
     init() {
+        let start = CACurrentMediaTime()
+        defer {
+            let ms = Int((CACurrentMediaTime() - start) * 1000)
+            if ms > 200 { PhoneVault.log("made the store in \(ms) ms, on the main thread") }
+        }
         history = Self.loadHistory(from: historyFile)
         embeds.store = self
         PhoneVault.makeSampleNotes()
@@ -254,6 +259,9 @@ final class PhoneStore: ObservableObject {
         let early: Task<([Note.ID: [String]]?, [(name: String, count: Int)]?), Never>? = isReady ? nil : index.map { index in
             Task { (try? await index.tagsByNote(), try? await index.propertyNames()) }
         }
+        // The vault's settings files, read beside the scan, off the main thread: in iCloud Drive
+        // a read waits for iCloud, which froze the app and got it stopped at launch.
+        let settingsRead = Task.detached(priority: .userInitiated) { VaultSettingsRead(root) }
         let notesAtStart = notes
         let listed: [Note]
         var result: VaultScanner.Scan?
@@ -269,6 +277,7 @@ final class PhoneStore: ObservableObject {
             result = try? await Task.detached(priority: .userInitiated) { try VaultScanner.quickScan(root) }.value
             listed = result?.notes ?? []
         }
+        let read = await settingsRead.value
         // A note made, renamed or moved here while the folder was being read: read it again,
         // rather than put back the list from before (a new note's screen went blank as it was
         // named, its new name not in the list).
@@ -348,13 +357,15 @@ final class PhoneStore: ObservableObject {
         }
         if let images = result?.images, images != embeds.images { embeds.images = images }
         if let result { folders = result.folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
-        bookmarks = ObsidianBookmarks.load(vault: root)
-        propertyTypes = PropertyTypes.load(vault: root)
-        pointTypes = PointTypes.load(vault: root)
-        settings = ObsidianSettings.load(vault: root)
-        templates = Templates.available(in: root, settings: settings)
-        kinds = NoteKinds.load(vault: root)
+        if read.milliseconds > 500 { PhoneVault.log("read the vault's settings in \(read.milliseconds) ms") }
+        if read.bookmarks != bookmarks { bookmarks = read.bookmarks }
+        if read.propertyTypes != propertyTypes { propertyTypes = read.propertyTypes }
+        if read.settings != settings { settings = read.settings }
+        templates = read.templates
+        if read.kinds != kinds { kinds = read.kinds }
+        var pointTypes = read.pointTypes
         pointTypes.implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
+        if pointTypes != self.pointTypes { self.pointTypes = pointTypes }
         refreshTrash()
         // Notes left untitled when the app last stopped (none is open yet): named, or removed.
         if !isLaunched {
@@ -1032,8 +1043,8 @@ final class PhoneStore: ObservableObject {
         guard let note = note(id) else { return }
         do {
             let name = try VaultTrash.move(note.url, vault: root)
-            trashRecords[name] = VaultTrash.Record(deleted: Date(), folder: FolderTree.folder(of: note.id), deletedByPoint: true)
-            refreshTrash()
+            let record = VaultTrash.Record(deleted: Date(), folder: FolderTree.folder(of: note.id), deletedByPoint: true)
+            refreshTrash { $0[name] = record }
         } catch {
             trashProblem = "“\(note.title)” is still in your notes (\(error.localizedDescription))."
             return
@@ -1060,34 +1071,63 @@ final class PhoneStore: ObservableObject {
     /// Why a deleted note couldn't be put back or deleted for good.
     @Published var deletedNotesProblem: String?
     /// How long the notes Point deletes are kept, as on the Mac by default.
-    static let keepsDeletedNotesDays = 30
+    nonisolated static let keepsDeletedNotesDays = 30
+
+    /// The trash's work, one piece at a time and off the main thread: its records are small files
+    /// in the vault, and in iCloud Drive reading one can wait as long as iCloud does (it froze
+    /// the app). Each piece waits for the one before, so changes land in order.
+    private var trashWork: Task<Void, Never>?
+
+    private func onTrashQueue(_ work: @escaping @MainActor (_ root: URL, _ recordsKey: String) async -> Void) {
+        let previous = trashWork, root = root, key = PhoneVault.defaultsKey("trashRecords")
+        trashWork = Task {
+            await previous?.value
+            await work(root, key)
+        }
+    }
 
     /// When each note in the trash was deleted, and where from, by its name there: in the
     /// vault for those Point deleted, so the Mac puts them back where they were too.
-    private var trashRecords: [String: VaultTrash.Record] {
-        get { trashBook.all }
-        set {
+    nonisolated private static func trashBook(root: URL, key: String) -> TrashRecords {
+        TrashRecords(root: root, loadLocal: { UserDefaults.standard.data(forKey: key) },
+                     saveLocal: { UserDefaults.standard.set($0, forKey: key) })
+    }
+
+    /// Lists the trash, removing for good the notes Point deleted more than 30 days ago, as the
+    /// Mac does. Notes found there (put there by Obsidian, say) stay until it's emptied. `change`,
+    /// if given, is made to the records first (a note just deleted or put back).
+    func refreshTrash(changing change: (@Sendable (inout [String: VaultTrash.Record]) -> Void)? = nil) {
+        onTrashQueue { [weak self] root, key in
+            let start = CACurrentMediaTime()
+            let items = await Task.detached(priority: .userInitiated) {
+                Self.tidyTrash(Self.trashBook(root: root, key: key), root: root, changing: change)
+            }.value
+            let ms = Int((CACurrentMediaTime() - start) * 1000)
+            if ms > 500 { PhoneVault.log("read the trash in \(ms) ms") }
+            guard let self else { return }
+            if items != deletedNotes { deletedNotes = items }
+        }
+    }
+
+    nonisolated private static func tidyTrash(_ book: TrashRecords, root: URL,
+                                              changing change: (@Sendable (inout [String: VaultTrash.Record]) -> Void)?) -> [VaultTrash.Item] {
+        func save(_ records: [String: VaultTrash.Record]) {
             do {
-                try trashBook.set(newValue)
+                try book.set(records)
             } catch {
                 PhoneVault.log("couldn't keep the trash's records: \(error.localizedDescription)")
             }
         }
-    }
-
-    private var trashBook: TrashRecords {
-        let key = PhoneVault.defaultsKey("trashRecords")
-        return TrashRecords(root: root, loadLocal: { UserDefaults.standard.data(forKey: key) },
-                            saveLocal: { UserDefaults.standard.set($0, forKey: key) })
-    }
-
-    /// Lists the trash, removing for good the notes Point deleted more than 30 days ago, as the
-    /// Mac does. Notes found there (put there by Obsidian, say) stay until it's emptied.
-    func refreshTrash() {
-        trashBook.shareOwn()
-        var records = trashRecords
+        if let change {
+            var records = book.all
+            change(&records)
+            save(records)
+        }
+        book.shareOwn()
+        let kept = book.all
+        var records = kept
         let now = Date()
-        let cutoff = now.addingTimeInterval(-Double(Self.keepsDeletedNotesDays) * 86_400)
+        let cutoff = now.addingTimeInterval(-Double(keepsDeletedNotesDays) * 86_400)
         let all = VaultTrash.items(in: root, records: records, now: now)
         var expired: Set<String> = []
         for item in VaultTrash.expired(all, before: cutoff) {
@@ -1106,16 +1146,16 @@ final class PhoneStore: ObservableObject {
         // device in the last week once they've had time to arrive.
         let names = Set(items.map(\.name))
         records = records.filter { names.contains($0.key) || ($0.value.deletedByPoint && $0.value.deleted > now.addingTimeInterval(-7 * 86_400)) }
-        if records != trashRecords { trashRecords = records }
-        if items != deletedNotes { deletedNotes = items }
+        if records != kept { save(records) }
+        return items
     }
 
     /// Puts a note back where it was (or at the top level, if its folder is gone).
     func restore(_ item: VaultTrash.Item) {
         do {
             _ = try VaultTrash.restore(item, vault: root)
-            trashRecords[item.name] = nil
-            refreshTrash()
+            let name = item.name
+            refreshTrash { $0[name] = nil }
             Task { await reload() }
         } catch {
             deletedNotesProblem = "“\(item.title)” couldn’t be put back (\(error.localizedDescription))."
@@ -1133,14 +1173,19 @@ final class PhoneStore: ObservableObject {
     }
 
     /// Keeps earlier versions only of these notes and those in Deleted Notes (which can be put
-    /// back, versions and all), read afresh: the list may not be loaded yet. Off the main thread.
+    /// back, versions and all), read afresh: the list may not be loaded yet. Off the main thread,
+    /// after the trash's work before it.
     private func pruneVersions(keeping noteIDs: Set<Note.ID>) {
-        let trashed = VaultTrash.items(in: root, records: trashRecords, now: Date()).map { item in
-            guard let folder = item.folder, !folder.isEmpty else { return item.name }
-            return folder + "/" + item.name
+        let versions = self.versions
+        onTrashQueue { root, key in
+            await Task.detached(priority: .utility) {
+                let trashed = VaultTrash.items(in: root, records: Self.trashBook(root: root, key: key).all, now: Date()).map { item in
+                    guard let folder = item.folder, !folder.isEmpty else { return item.name }
+                    return folder + "/" + item.name
+                }
+                versions.keepOnly(noteIDs.union(trashed))
+            }.value
         }
-        let keep = noteIDs.union(trashed), versions = self.versions
-        Task.detached(priority: .utility) { versions.keepOnly(keep) }
     }
 
     /// Settings › Clear earlier versions.
@@ -1757,5 +1802,28 @@ extension PhoneStore {
     func clipFormats() async -> [String] {
         guard let index, let values = try? await index.propertyValues(named: [kinds.property, ReaderFormats.property]) else { return [] }
         return ReaderFormats.used(in: values, kinds: kinds)
+    }
+}
+
+/// The vault's settings files, read together off the main thread (see `PhoneStore.scan`).
+private struct VaultSettingsRead: Sendable {
+    let bookmarks: [ObsidianBookmarks.Bookmark]
+    let propertyTypes: PropertyTypes
+    let pointTypes: PointTypes
+    let settings: ObsidianSettings
+    let templates: [(name: String, url: URL)]
+    let kinds: NoteKinds
+    /// How long reading them took, to log if iCloud kept them waiting.
+    let milliseconds: Int
+
+    init(_ root: URL) {
+        let start = CACurrentMediaTime()
+        bookmarks = ObsidianBookmarks.load(vault: root)
+        propertyTypes = PropertyTypes.load(vault: root)
+        pointTypes = PointTypes.load(vault: root)
+        settings = ObsidianSettings.load(vault: root)
+        templates = Templates.available(in: root, settings: settings)
+        kinds = NoteKinds.load(vault: root)
+        milliseconds = Int((CACurrentMediaTime() - start) * 1000)
     }
 }
