@@ -893,32 +893,38 @@ struct SidebarTable: NSViewRepresentable {
             return extra
         }
 
-        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
+        /// Whether a click (or the keyboard) may pick a row. (Called from the proposed
+        /// selection below: with that method, AppKit never asks `shouldSelectRow`.)
+        private func canSelect(_ row: Int, in tableView: NSTableView) -> Bool {
+            guard rows.indices.contains(row) else { return false }
             if parent.content == .places {
-                // A folder or tag, unless the click is on its unfold arrow. (The rows can be
-                // dragged, so the table picks a row as the button comes up, not as it goes down.)
+                // A folder or tag, unless the press is on its unfold arrow, which only unfolds
+                // it (see `clicked`): judged from where the button went down.
                 guard case .place(let place, let depth, let inTree) = rows[row] else { return false }
-                // (A press that moves a little on the way is still a click on the arrow: counting
-                // only down and up, it picked the folder, showing it in the list.)
-                let isClick = [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains(NSApp.currentEvent?.type)
-                return !(hasArrow(place, inTree: inTree) && isClick && clickedArrow(row: row, depth: depth, in: tableView))
+                guard let press = (tableView as? SidebarTableView)?.pressLocation else { return true }
+                return !(hasArrow(place, inTree: inTree) && clickedArrow(row: row, depth: depth, in: tableView, at: press))
             }
-            guard let id = rows[row].noteID else { return false }
-            // ⌥⌘-click opens the note beside this one. (⌘- and ⇧-click pick several, as in Finder.)
-            let modifiers = NSApp.currentEvent?.modifierFlags.intersection([.command, .option, .shift, .control]) ?? []
-            if modifiers == [.command, .option] {
-                model.openToTheSide(id)
-                return false
-            }
-            return true
+            guard rows[row].noteID != nil else { return false }
+            // ⌥⌘-click opens the note beside this one instead (see `clicked`).
+            return !Self.opensToTheSide
         }
 
-        /// Several rows only ever notes: a ⇧-click across a date's label or a section's
+        /// A ⌥⌘-click on a note: it opens beside this one. (⌘- and ⇧-click pick several, as in
+        /// Finder.)
+        static var opensToTheSide: Bool {
+            guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp, .leftMouseDragged].contains(event.type) else { return false }
+            return event.modifierFlags.intersection([.command, .option, .shift, .control]) == [.command, .option]
+        }
+
+        /// Only rows that may be picked (see `canSelect`); if none, the selection stays as it
+        /// is. Several rows only ever notes: a ⇧-click across a date's label or a section's
         /// heading leaves them out.
         func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
-            guard proposed.count > 1 else { return proposed }
-            let notes = proposed.filteredIndexSet { rows.indices.contains($0) && rows[$0].noteID != nil }
-            return notes.isEmpty ? proposed : notes
+            let allowed = proposed.filteredIndexSet { canSelect($0, in: tableView) }
+            if allowed.isEmpty { return proposed.isEmpty ? proposed : tableView.selectedRowIndexes }
+            guard allowed.count > 1 else { return allowed }
+            let notes = allowed.filteredIndexSet { rows[$0].noteID != nil }
+            return notes.isEmpty ? allowed : notes
         }
 
         func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool { false }
@@ -1039,6 +1045,8 @@ struct SidebarTable: NSViewRepresentable {
             case .place(let place, _, _):
                 // The tree browses as its selection changes (by click or arrow key).
                 if parent.content != .places { model.browse(place) }
+            case .note(let id) where Self.opensToTheSide:
+                model.openToTheSide(id)
             case .filters:
                 model.setFilterTools(shown: true)
             case .treeSwitch:
@@ -1087,9 +1095,10 @@ struct SidebarTable: NSViewRepresentable {
         /// Whether the click was on a folder's or tag's unfold arrow, before its icon: anywhere
         /// from a little before the arrow up to the icon, so it's easy to hit. Measured in the
         /// row's cell, which the source list style insets from the row.
-        private func clickedArrow(row: Int, depth: Int, in table: NSTableView) -> Bool {
-            guard let event = NSApp.currentEvent, let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
-            let x = cell.convert(event.locationInWindow, from: nil).x
+        private func clickedArrow(row: Int, depth: Int, in table: NSTableView, at location: NSPoint? = nil) -> Bool {
+            guard let location = location ?? (table as? SidebarTableView)?.pressLocation ?? NSApp.currentEvent?.locationInWindow,
+                  let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
+            let x = cell.convert(location, from: nil).x
             return x >= SidebarRowView.arrowStart(depth: depth) - 6 && x < SidebarRowView.placeStart(depth: depth)
         }
 
@@ -1253,6 +1262,17 @@ final class SidebarTableView: NSTableView {
 
     /// Called for → (true) and ← (false), with the row selected; true if it was used.
     var onUnfoldKey: ((Bool) -> Bool)?
+
+    /// Where the mouse button went down, in the window, while it's held (the table tracks the
+    /// press until it comes up): what a click picks is judged from this, not from the event
+    /// of the moment, which mid-press can be another kind (a trackpad's pressure).
+    private(set) var pressLocation: NSPoint?
+
+    override func mouseDown(with event: NSEvent) {
+        pressLocation = event.locationInWindow
+        defer { pressLocation = nil }
+        super.mouseDown(with: event)
+    }
 
     /// Its one column always as wide as it is. (Columns only follow a table that resizes, from
     /// the width they start at: in the two-column view's narrow tree, the rows were drawn in
@@ -1436,7 +1456,7 @@ struct SidebarRowView: View {
     static func placeStart(depth: Int) -> CGFloat { arrowStart(depth: depth) + arrowWidth + arrowGap }
     static let iconWidth: CGFloat = 16
     static let arrowWidth: CGFloat = 12
-    static let arrowGap: CGFloat = 4
+    static let arrowGap: CGFloat = 0
 
     /// Whether a place unfolds from its arrow: a folder with folders in it, or a tag with tags
     /// under it, in a tree (in a list of places, the top of the sidebar or pins, its

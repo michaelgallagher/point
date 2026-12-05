@@ -176,30 +176,38 @@ extension MarkdownTextView {
 
     // MARK: Arrows
 
-    /// Where a line's fold arrow goes: in the margin, just before its heading text or its
-    /// list marker.
+    /// Where a line's fold arrow goes: in the margin, just before its heading text, or close
+    /// before its list marker (measured from the bullet or checkbox itself, so it stays clear
+    /// of the guide line of the item it's nested under).
     func foldArrowRect(forLine line: Int) -> NSRect? {
         guard let layoutManager = pointLayoutManager, let storage = textStorage, let container = textContainer,
               line < storage.length else { return nil }
         let lineRect = layoutManager.lineRect(containing: line, storage: storage)
-        var x = container.lineFragmentPadding
-        if let decoration = storage.attribute(.pointListMarker, at: line, effectiveRange: nil) as? ListMarkerDecoration {
-            x += styler.theme.indentPerLevel * CGFloat(decoration.level)
-        }
         let size: CGFloat = 14
         let origin = textContainerOrigin
         let font = layoutManager.textFont(near: line, storage: storage)
         let visible = layoutManager.firstVisibleCharacter(onLineOf: line, storage: storage) ?? line
         let baseline = lineRect.minY + layoutManager.location(forGlyphAt: layoutManager.glyphIndexForCharacter(at: visible)).y
         let middle = baseline - font.xHeight / 2
-        return NSRect(x: origin.x + x - size - 4, y: origin.y + middle - size / 2, width: size, height: size)
+        if let decoration = storage.attribute(.pointListMarker, at: line, effectiveRange: nil) as? ListMarkerDecoration {
+            // Narrower, so the chevron (drawn 2pt in from each side) fits between the marker
+            // and the guide to its left: its right edge 2pt before the marker.
+            let marker = layoutManager.listMarkerRect(at: line, decoration: decoration, storage: storage, container: container, origin: origin)
+            let width: CGFloat = 12
+            return NSRect(x: marker.minX - width, y: origin.y + middle - size / 2, width: width, height: size)
+        }
+        let right = origin.x + container.lineFragmentPadding - 4
+        return NSRect(x: right - size, y: origin.y + middle - size / 2, width: size, height: size)
     }
 
-    /// The foldable line whose arrow is at `point`, if any.
+    /// The foldable line whose arrow is at `point`, if any. Its click area reaches out from
+    /// the arrow, but not over the marker after it (a checkbox takes its own clicks).
     func foldArrowLine(at point: NSPoint) -> Int? {
         guard let line = line(at: point), isFoldable(line) || folds.contains(line),
-              let rect = foldArrowRect(forLine: line), rect.insetBy(dx: -6, dy: -4).contains(point) else { return nil }
-        return line
+              let rect = foldArrowRect(forLine: line) else { return nil }
+        var area = rect.insetBy(dx: -6, dy: -4)
+        area.size.width = rect.maxX - area.minX
+        return area.contains(point) ? line : nil
     }
 
     /// The start of the line at a point in the view.
