@@ -136,9 +136,26 @@ extension MarkdownTextView {
             for range in foldedLines(under: line) {
                 var contentsEnd = 0, start = 0, end = 0
                 text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: range.location, length: 0))
+                // A line still hidden is left alone: setting its attributes again, even to the
+                // same, throws away the layout from there on, and with it far above the cursor,
+                // each keystroke had the view scroll by a guess at the new height and back.
+                guard !isStillHidden(range, storage: storage) else { continue }
                 styler.hideLine(NSRange(location: start, length: contentsEnd - start), storage: storage, text: text)
             }
         }
+    }
+
+    /// Whether all of a line (with its line break) is still collapsed, as `hideLine` left it:
+    /// not restyled since, which puts its look back. (A code fence is collapsed too, but to a
+    /// sliver, not to nothing: under a fold it's still hidden again.)
+    private func isStillHidden(_ line: NSRange, storage: NSTextStorage) -> Bool {
+        guard line.length > 0 else { return false }
+        var collapsed = NSRange()
+        guard storage.attribute(.pointCollapsed, at: line.location, longestEffectiveRange: &collapsed, in: line) != nil,
+              NSEqualRanges(collapsed, line) else { return false }
+        var styled = NSRange()
+        let style = storage.attribute(.paragraphStyle, at: line.location, longestEffectiveRange: &styled, in: line) as? NSParagraphStyle
+        return NSEqualRanges(styled, line) && (style?.maximumLineHeight ?? .infinity) < 1
     }
 
     /// Moves folds along with an edit (`edited` and `delta` as the text storage reports

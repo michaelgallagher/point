@@ -86,4 +86,38 @@ struct FoldingTests {
         // The cursor leaves the hidden lines for the folded one.
         #expect(view.selectedRange().location == 6)
     }
+
+    /// Typing below folded sections leaves the view where it is. Each keystroke used to hide
+    /// the folded lines again, throwing away the layout from the first of them, and the view
+    /// scrolled by a guess at the note's new height and back, so the text jumped as you typed.
+    @Test func typingBelowFoldsDoesNotScroll() throws {
+        let paragraph = "A paragraph of notes for the day, long enough to wrap onto a second line in the editor column.\n\n"
+        let days = ["Monday", "Tuesday", "Wednesday", "Thursday"].map { day in
+            "## \(day)\n- To do\n\t- [ ] one\n\t- [ ] two\n- Headlines\n\n" + String(repeating: paragraph, count: 6)
+        }.joined()
+        let view = EditorTestSupport.makeEditor("# Week\n\n" + days + "## Next week\n\n- \n\n## Reflections\n\n" + String(repeating: paragraph, count: 40),
+                                                width: 760, height: 700)
+        for day in ["Monday", "Tuesday", "Wednesday"] { view.setFolded(true, line: location(of: "## \(day)", in: view)) }
+        let clip = try #require(view.enclosingScrollView?.contentView)
+        let layoutManager = try #require(view.layoutManager)
+        layoutManager.ensureLayout(forCharacterRange: NSRange(location: 0, length: (view.string as NSString).length))
+        let typing = location(of: "- \n\n## Reflections", in: view) + 2
+        let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: typing), effectiveRange: nil)
+        clip.scroll(to: NSPoint(x: 0, y: (line.minY + view.textContainerOrigin.y - 300).rounded()))
+        view.setSelectedRange(NSRange(location: typing, length: 0))
+
+        var scrolledTo: [CGFloat] = []
+        clip.postsBoundsChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: clip, queue: nil) { _ in
+            MainActor.assumeIsolated { scrolledTo.append(clip.bounds.minY) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let start = clip.bounds.minY
+        for key in ["W", "h", "a", "t", "\n", "o", "k"] {
+            if key == "\n" { view.insertNewline(nil) } else { view.insertText(key, replacementRange: NSRange(location: NSNotFound, length: 0)) }
+        }
+        #expect(scrolledTo.allSatisfy { abs($0 - start) < 1 }, "scrolled from \(start) to \(scrolledTo)")
+        #expect(isHidden("Monday", in: view) == false)
+        #expect(isHidden("[ ] one", in: view))
+    }
 }
