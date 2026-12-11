@@ -13,3 +13,4 @@ rm -rf build/Point.app build/Point.zip
 cp -R build/DerivedData/Build/Products/Release/Point.app build/
 ditto -c -k --keepParent build/Point.app build/Point.zip
 echo "Built build/Point.app and build/Point.zip"
+scripts/claim-clip-links.sh
