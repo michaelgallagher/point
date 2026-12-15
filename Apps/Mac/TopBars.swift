@@ -471,6 +471,8 @@ struct PaneTabs: View {
     /// Where the scroll view's to go. The view's own state: kept in `scroll`, published, each
     /// move the scroll view reported back laid the row out again, which moved it again.
     @State private var position = ScrollPosition(x: 0)
+    /// The tab the pointer's over, whose dividers either side are hidden.
+    @State private var hovered: VaultModel.NoteTab.ID?
 
     /// Where each tab starts along the row.
     private static func starts(_ layout: TabLayout) -> [CGFloat] {
@@ -515,12 +517,16 @@ struct PaneTabs: View {
                             help: tab.noteID ?? "",
                             isCurrent: index == pane.current,
                             isActiveSide: paneIndex == model.activePane,
-                            showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current,
+                            showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current
+                                && tab.id != hovered && pane.tabs[index + 1].id != hovered,
                             width: layout.widths[index],
                             shownPart: shownPart,
                             select: { model.selectTab(index, inPane: paneIndex) },
                             close: { model.closeTab(index, inPane: paneIndex) },
-                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) }
+                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) },
+                            hover: { isHovering in
+                                if isHovering { hovered = tab.id } else if hovered == tab.id { hovered = nil }
+                            }
                         )
                         .modifier(TabDropTarget(paneIndex: paneIndex, index: index, shownPart: shownPart))
                         .id(tab.id)
@@ -797,6 +803,8 @@ struct PaneTab: View {
     let select: () -> Void
     let close: () -> Void
     let menu: () -> NSMenu
+    /// Told when the pointer comes onto the tab or leaves it.
+    let hover: (Bool) -> Void
     @State private var isHovering = false
 
     /// As tall as a sidebar row's selection, as measured from the window on macOS 26.
@@ -876,6 +884,7 @@ struct PaneTab: View {
                 }
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .onChange(of: isHovering) { hover($0) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
