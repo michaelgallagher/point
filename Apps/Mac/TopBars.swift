@@ -441,10 +441,11 @@ private struct PathButton: View {
 
 // MARK: The tabs
 
-/// A side's tabs: plain titles, the current one on a soft grey fill. Each tab is as wide as
+/// A side's tabs: plain titles in a light grey rail, the current one raised on white. Each tab is as wide as
 /// its title, up to `TabLayout.widest`; tabs never shrink to fit. When they don't all fit,
 /// the row scrolls sideways, keeping the current tab in view, and fades at an end with tabs
-/// scrolled out of sight beyond it. Each tab's close button is after its title. Right-click a
+/// scrolled out of sight beyond it. A tab's close button shows on hover, over the end of its
+/// title, which fades out beneath it. Right-click a
 /// tab for its menu;
 /// drag it along the row, to the other side's row or page, or to one half of the page to
 /// split the window.
@@ -457,6 +458,8 @@ struct PaneTabs: View {
     /// medium sidebar row) and the filter field.
     static let height: CGFloat = PaneTab.height + inset * 2
     static let cornerRadius: CGFloat = 10
+    /// The rail's fill, under the tabs that aren't current.
+    static let railColor = Color.primary.opacity(0.05)
     /// Between a tab and the rail around it.
     static let inset: CGFloat = 2
     static let spacing: CGFloat = 2
@@ -541,6 +544,8 @@ struct PaneTabs: View {
                 return true
             })
             .frame(width: shown, alignment: .leading)
+            // The rail: a light, see-through grey track the tabs sit in.
+            .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(Self.railColor))
             // While the pointer's anywhere over the row, the window holds still. Tracked here,
             // outside the scroll view: AppKit doesn't move the tracking areas of the views
             // inside as SwiftUI scrolls them, so the row's far end, scrolled into sight, had
@@ -689,11 +694,11 @@ struct TabLayout {
     }
 
     init(titles: [String]) {
-        let padding = PaneTab.leadingPadding + PaneTab.closeWidth
+        let padding = PaneTab.leadingPadding + PaneTab.trailingPadding
         let rooms = titles.map { min(Self.textWidth($0) + padding, Self.widest) }
         labels = TabLabels.fit(titles, rooms: rooms.map { $0 - padding })
         // As wide as what each shows: a title fitted to a tab can come out shorter than the
-        // room it had ("9 Nov" for "Weeknote - 2026-11-09"), which left a gap before the ×.
+        // room it had ("9 Nov" for "Weeknote - 2026-11-09"), which left a gap at its end.
         widths = labels.map { min(Self.textWidth($0) + padding, Self.widest) }
         rowWidth = widths.reduce(0, +) + PaneTabs.spacing * CGFloat(max(titles.count - 1, 0)) + PaneTabs.inset * 2
     }
@@ -800,8 +805,9 @@ struct PaneTab: View {
     static let fontSize: CGFloat = 13
     /// Before the title.
     static let leadingPadding: CGFloat = 10
-    /// The close button's room, after the title, with a little more after it than before. It
-    /// always shows, so nothing moves on hover.
+    /// After the title.
+    static let trailingPadding: CGFloat = 10
+    /// The close button's room at the tab's end, shown on hover over the end of the title.
     static let closeWidth: CGFloat = closeGap + 20 + closeTrailing
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
@@ -809,12 +815,17 @@ struct PaneTab: View {
     /// The title, raised from the middle: centred by its line height, which counts room for
     /// descenders, it looked low.
     static let titleRaise: CGFloat = 1
+    /// How far the title fades out before the close button, on hover.
+    static let titleFade: CGFloat = 14
 
-    /// The current tab: flat, a grey on the bar. Fainter on the side of a split not being
-    /// worked on.
-    private var selectedColor: Color {
-        Color.primary.opacity(isActiveSide ? 0.1 : 0.05)
-    }
+    /// The current tab: white, raised off the rail by a faint shadow. A little sunk into the
+    /// rail on the side of a split not being worked on.
+    private static let selectedColor = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 1, alpha: 0.16) : .white
+    })
+    /// Under a tab that isn't current, on hover: a little darker than the rail.
+    private static let hoverColor = Color.primary.opacity(0.06)
 
     var body: some View {
         Text(title)
@@ -823,16 +834,27 @@ struct PaneTab: View {
             .lineLimit(1)
             .offset(y: -Self.titleRaise)
             .padding(.leading, Self.leadingPadding)
-            .padding(.trailing, Self.closeWidth)
+            .padding(.trailing, Self.trailingPadding)
             .frame(width: width, height: Self.height, alignment: .leading)
+            // On hover, the title fades out before the close button, so the × stands clear.
+            .mask {
+                HStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Self.titleFade)
+                    Color.clear
+                        .frame(width: Self.closeWidth - Self.closeGap)
+                }
+                .padding(.trailing, isHovering ? 0 : -(Self.titleFade + Self.closeWidth - Self.closeGap))
+            }
             .overlay(alignment: .trailing) {
-                // On every tab, darker on hover. Clicked through the tab's mouse area, which
-                // knows where it is.
+                // Only on hover. Clicked through the tab's mouse area, which knows where it is.
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(isHovering ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(.secondary)
                     .frame(width: Self.closeWidth - Self.closeGap - Self.closeTrailing, height: Self.height)
                     .padding(.trailing, Self.closeTrailing)
+                    .opacity(isHovering ? 1 : 0)
             }
             .overlay(alignment: .trailing) {
                 if showsLine {
@@ -843,12 +865,17 @@ struct PaneTab: View {
                 }
             }
             .background {
-                // No rail: the current tab a flat grey on the bar.
+                let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 if isCurrent {
-                    RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                        .fill(selectedColor)
+                    shape
+                        .fill(Self.selectedColor)
+                        .opacity(isActiveSide ? 1 : 0.6)
+                        .shadow(color: .black.opacity(isActiveSide ? 0.12 : 0.06), radius: 1.5, y: 0.5)
+                } else if isHovering {
+                    shape.fill(Self.hoverColor)
                 }
             }
+            .animation(.easeOut(duration: 0.12), value: isHovering)
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
@@ -1664,9 +1691,7 @@ private struct TabMouseArea: NSViewRepresentable {
             return NSImage(size: size, flipped: false) { rect in
                 appearance.performAsCurrentDrawingAppearance {
                     let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: PaneTab.cornerRadius, yRadius: PaneTab.cornerRadius)
-                    NSColor.windowBackgroundColor.setFill()
-                    shape.fill()
-                    NSColor.labelColor.withAlphaComponent(0.1).setFill()
+                    (appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor.windowBackgroundColor : .white).setFill()
                     shape.fill()
                     NSColor.separatorColor.setStroke()
                     shape.lineWidth = 1
@@ -1679,7 +1704,7 @@ private struct TabMouseArea: NSViewRepresentable {
                     let text = NSAttributedString(string: title, attributes: attributes)
                     let height = text.size().height
                     let x = PaneTab.leadingPadding
-                    text.draw(with: NSRect(x: x, y: (rect.height - height) / 2 + PaneTab.titleRaise, width: max(rect.width - x - PaneTab.closeWidth, 0), height: height),
+                    text.draw(with: NSRect(x: x, y: (rect.height - height) / 2 + PaneTab.titleRaise, width: max(rect.width - x - PaneTab.trailingPadding, 0), height: height),
                               options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
                 }
                 return true
