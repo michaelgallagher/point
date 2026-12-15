@@ -386,6 +386,17 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         undoManager?.removeAllActions()
     }
 
+    /// The window's undo manager outlives this view (switching notes builds a new one), so the
+    /// view's own undo steps are dropped as it leaves, or a later undo would message a view
+    /// that is gone.
+    public override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            undoManager?.removeAllActions(withTarget: self)
+            if let textStorage { undoManager?.removeAllActions(withTarget: textStorage) }
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     public override func didChangeText() {
         super.didChangeText()
         noteTableEdit(at: lastEditLocation)
