@@ -60,10 +60,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case newNote, newNoteFromTemplate, newList, newFolder, newTab, newTabOnOtherSide, newWindow, todaysNote, applyTemplate,
          openVault, closeTab, renameNote, moveToFolder, addTag, saveWebImages, toggleRead, toggleBookmark, showInFinder, moveToTrash
     // Edit
-    case explorer, runCommand, searchVault, searchInList, findInNote, findNext, findPrevious
+    case explorer, runCommand, searchVault, searchInList, findInNote, findNext, findPrevious, findInvisible, cleanUpInvisibles
     // View
     case toggleNoteList, biggerText, smallerText, actualSize, split, moveTabToOtherSide, nextTab, previousTab,
-         switchToTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, showMarkdown, readerMode, reloadNotes
+         switchToTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, showMarkdown, showInvisibles, readerMode, reloadNotes
     // Go
     case enclosingFolder, topLevel, back, forward
     // Format
@@ -83,10 +83,10 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         switch self {
         case .newNote, .newNoteFromTemplate, .newList, .newFolder, .newTab, .newTabOnOtherSide, .newWindow, .todaysNote, .applyTemplate,
              .openVault, .closeTab, .renameNote, .moveToFolder, .addTag, .saveWebImages, .toggleRead, .toggleBookmark, .showInFinder, .moveToTrash: "File"
-        case .explorer, .runCommand, .searchVault, .searchInList, .findInNote, .findNext, .findPrevious: "Edit"
+        case .explorer, .runCommand, .searchVault, .searchInList, .findInNote, .findNext, .findPrevious, .findInvisible, .cleanUpInvisibles: "Edit"
         case .toggleNoteList, .biggerText, .smallerText, .actualSize, .split, .moveTabToOtherSide, .nextTab, .previousTab,
              .switchToTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab,
-             .showMarkdown, .readerMode, .reloadNotes: "View"
+             .showMarkdown, .showInvisibles, .readerMode, .reloadNotes: "View"
         case .enclosingFolder, .topLevel, .back, .forward: "Go"
         case .highlightOrange, .highlightRed, .highlightYellow, .highlightGreen, .highlightTeal, .highlightPurple,
              .highlightGrey, .highlightBrown, .removeHighlight: "Highlight List Item"
@@ -125,6 +125,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .findInNote: "Find in Note"
         case .findNext: "Find Next"
         case .findPrevious: "Find Previous"
+        case .findInvisible: "Find Next Invisible Character"
+        case .cleanUpInvisibles: "Clean Up Invisible Characters"
         case .toggleNoteList: "Show or Hide Note List"
         case .biggerText: "Bigger Text"
         case .smallerText: "Smaller Text"
@@ -137,6 +139,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8: "Tab \(tabNumber ?? 0)"
         case .lastTab: "Last Tab"
         case .showMarkdown: "Show Markdown"
+        case .showInvisibles: "Show Invisibles"
         case .readerMode: "Reader Mode"
         case .reloadNotes: "Reload Notes"
         case .enclosingFolder: "Enclosing Folder"
@@ -234,6 +237,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8: Shortcut("\(tabNumber ?? 0)", option: true)
         case .lastTab: Shortcut("9", option: true)
         case .showMarkdown: Shortcut("m", shift: true)
+        // As in TextMate.
+        case .showInvisibles: Shortcut("i", option: true)
         case .readerMode: Shortcut("r", shift: true)
         case .reloadNotes: Shortcut("r")
         case .enclosingFolder: Shortcut("up")

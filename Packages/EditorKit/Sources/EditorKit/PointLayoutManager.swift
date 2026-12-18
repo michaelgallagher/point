@@ -24,6 +24,15 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         onInvalidateLayout?()
     }
 
+    /// Marks spaces, tabs and line breaks faintly, and odd invisible characters loudly (see
+    /// `Invisibles`). Only drawing changes, not layout.
+    var showsInvisibles = false {
+        didSet {
+            guard showsInvisibles != oldValue, let storage = textStorage else { return }
+            invalidateDisplay(forCharacterRange: NSRange(location: 0, length: storage.length))
+        }
+    }
+
     override init() {
         super.init()
         delegate = self
@@ -169,6 +178,115 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
     }
 
     // MARK: Drawing
+
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin)
+        if showsInvisibles { drawInvisibles(forGlyphRange: glyphsToShow, at: origin) }
+    }
+
+    /// Show Invisibles' marks: a dot for a space, an arrow for a tab, ¬ for a line break, all
+    /// faint; and in a stronger colour, a ring for any other space, a diamond under the text
+    /// for a zero-width character, and ¬ for a Unicode line separator. Hidden Markdown, a
+    /// table's text and collapsed lines get none. Drawn as shapes, all in four fills and
+    /// strokes, so a screenful of spaces costs next to nothing.
+    private func drawInvisibles(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        guard let storage = textStorage, storage.length > 0, glyphs.length > 0 else { return }
+        let text = storage.string as NSString
+        let characters = characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        let faintFill = PlatformBezierPath(), faintStroke = PlatformBezierPath()
+        let loudFill = PlatformBezierPath(), loudStroke = PlatformBezierPath()
+        var strokeWidth: CGFloat = 1
+
+        // Run caches, so each attribute is looked up once a run, not once a character.
+        var hiddenUntil = -1, isHidden = false
+        var fontUntil = -1, font = theme.body
+        var lineGlyphs = NSRange(location: NSNotFound, length: 0), line = CGRect.zero
+
+        for index in characters.location..<NSMaxRange(characters) {
+            guard let kind = Invisibles.kind(at: index, in: text) else { continue }
+            if index >= hiddenUntil {
+                var hiddenRange = NSRange(), blockRange = NSRange(), styleRange = NSRange()
+                let hidden = storage.attribute(.pointHidden, at: index, effectiveRange: &hiddenRange) != nil
+                var isTable = false
+                if case .table? = storage.attribute(.pointBlock, at: index, effectiveRange: &blockRange) as? BlockDecoration { isTable = true }
+                // A collapsed line (a code fence, a folded line) keeps only a sliver of height.
+                let style = storage.attribute(.paragraphStyle, at: index, effectiveRange: &styleRange) as? NSParagraphStyle
+                let isCollapsed = (style?.maximumLineHeight ?? 0) > 0
+                isHidden = hidden || isTable || isCollapsed
+                hiddenUntil = min(NSMaxRange(hiddenRange), NSMaxRange(blockRange), NSMaxRange(styleRange))
+            }
+            if isHidden { continue }
+            if index >= fontUntil {
+                var range = NSRange()
+                font = storage.attribute(.font, at: index, effectiveRange: &range) as? PlatformFont ?? theme.body
+                fontUntil = NSMaxRange(range)
+            }
+            let glyph = glyphIndexForCharacter(at: index)
+            guard glyph < numberOfGlyphs else { continue }
+            if !NSLocationInRange(glyph, lineGlyphs) {
+                line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: &lineGlyphs)
+            }
+            let place = location(forGlyphAt: glyph)
+            let x = origin.x + line.minX + place.x
+            let baseline = origin.y + line.minY + place.y
+            let size = font.pointSize
+            let middle = baseline - font.xHeight / 2
+            strokeWidth = max(1, (size * 0.06).rounded())
+            // The room the character takes: to the next glyph on the line.
+            var advance = size * 0.25
+            if glyph + 1 < NSMaxRange(lineGlyphs) {
+                let next = location(forGlyphAt: glyph + 1).x - place.x
+                if next > 0 { advance = next }
+            }
+
+            switch kind {
+            case .space:
+                let d = max(1.5, size * 0.12)
+                faintFill.append(PlatformBezierPath(ovalIn: CGRect(x: x + advance / 2 - d / 2, y: middle - d / 2, width: d, height: d)))
+            case .oddSpace:
+                let d = max(3, size * 0.26)
+                loudStroke.append(PlatformBezierPath(ovalIn: CGRect(x: x + advance / 2 - d / 2, y: middle - d / 2, width: d, height: d)))
+            case .tab:
+                let inset = size * 0.12
+                let left = x + inset, right = x + max(min(advance, size * 1.2) - inset, inset + size * 0.3)
+                let head = size * 0.18
+                faintStroke.move(to: CGPoint(x: left, y: middle))
+                faintStroke.line(to: CGPoint(x: right, y: middle))
+                faintStroke.move(to: CGPoint(x: right - head, y: middle - head))
+                faintStroke.line(to: CGPoint(x: right, y: middle))
+                faintStroke.line(to: CGPoint(x: right - head, y: middle + head))
+            case .lineBreak, .oddBreak:
+                let path = kind == .lineBreak ? faintStroke : loudStroke
+                let left = x + size * 0.12, right = left + size * 0.38
+                let top = baseline - font.xHeight * 0.7
+                path.move(to: CGPoint(x: left, y: top))
+                path.line(to: CGPoint(x: right, y: top))
+                path.line(to: CGPoint(x: right, y: top + font.xHeight * 0.4))
+            case .zeroWidth:
+                // Below the line, between the letters it sits between, so it's never taken
+                // for the cursor.
+                let r = max(2.5, size * 0.16), y = baseline + r * 1.4
+                let diamond = PlatformBezierPath()
+                diamond.move(to: CGPoint(x: x, y: y - r))
+                diamond.line(to: CGPoint(x: x + r, y: y))
+                diamond.line(to: CGPoint(x: x, y: y + r))
+                diamond.line(to: CGPoint(x: x - r, y: y))
+                diamond.close()
+                loudFill.append(diamond)
+            }
+        }
+
+        let faint = PlatformColor.tertiaryLabelColor, loud = PlatformColor.systemOrange
+        faint.setFill(); faintFill.fill()
+        loud.setFill(); loudFill.fill()
+        for (path, color) in [(faintStroke, faint), (loudStroke, loud)] {
+            path.lineWidth = strokeWidth
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            color.setStroke()
+            path.stroke()
+        }
+    }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)

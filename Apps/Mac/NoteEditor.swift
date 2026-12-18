@@ -105,7 +105,7 @@ struct NoteEditor: View {
                 // The header (path, title, properties) is inside the editor, so it scrolls
                 // away with the text instead of taking up room above it.
                 EditorView(session: session, model: model, paneID: paneID, tabID: tabID, offersTemplates: offersTemplates,
-                           showsMarkdown: model.showsMarkdown(inPane: paneID), textScale: model.textScale, typography: model.store.typography,
+                           showsMarkdown: model.showsMarkdown(inPane: paneID), showsInvisibles: model.store.showsInvisibles, textScale: model.textScale, typography: model.store.typography,
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
                            hidesNotes: isReading && reader.showsNotes,
                            barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
@@ -483,6 +483,7 @@ private struct EditorView: NSViewRepresentable {
     let offersTemplates: Bool
     /// Passed as a value, not read from the model, so SwiftUI updates the view when it changes.
     let showsMarkdown: Bool
+    let showsInvisibles: Bool
     let textScale: Double
     let typography: Typography
     let textColumnWidth: Double
@@ -502,6 +503,7 @@ private struct EditorView: NSViewRepresentable {
         let (scrollView, textView) = MarkdownTextView.makeScrollable()
         scrollView.additionalSafeAreaInsets.top = barBelowTitleBar
         textView.textScale = textScale
+        textView.showsInvisibles = showsInvisibles
         textView.readingDivider = ReaderNotes.marker
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
@@ -715,6 +717,7 @@ private struct EditorView: NSViewRepresentable {
         guard let textView = scrollView.documentView as? MarkdownTextView else { return }
         scrollView.additionalSafeAreaInsets.top = barBelowTitleBar
         textView.showsMarkdown = showsMarkdown
+        textView.showsInvisibles = showsInvisibles
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace

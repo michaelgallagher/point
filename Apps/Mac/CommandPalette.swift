@@ -922,6 +922,7 @@ struct PaletteCommand {
             PaletteCommand(name: "Bigger Text", shortcut: ShortcutStore.shared.label(for: .biggerText)) { model.makeTextBigger() },
             PaletteCommand(name: "Smaller Text", shortcut: ShortcutStore.shared.label(for: .smallerText)) { model.makeTextSmaller() },
             PaletteCommand(name: model.showsMarkdown ? "Hide Markdown" : "Show Markdown", shortcut: ShortcutStore.shared.label(for: .showMarkdown), learnedAs: "markdown") { model.showsMarkdown.toggle() },
+            PaletteCommand(name: model.store.showsInvisibles ? "Hide Invisibles" : "Show Invisibles", shortcut: ShortcutStore.shared.label(for: .showInvisibles), learnedAs: "invisibles") { model.store.showsInvisibles.toggle() },
             PaletteCommand(name: model.showsTagsInList ? "Hide Tags in List" : "Show Tags in List", shortcut: nil, learnedAs: "tags in list") { model.showsTagsInList.toggle() },
             PaletteCommand(name: "Sort by Date Edited", shortcut: nil) { model.sort = .modified },
             PaletteCommand(name: "Sort by Date Created", shortcut: nil) { model.sort = .created },
@@ -1047,8 +1048,14 @@ struct PaletteCommand {
                 ("Insert Table", ShortcutStore.shared.label(for: .insertTable), #selector(MarkdownTextView.insertTable(_:))),
                 ("Insert List", ShortcutStore.shared.label(for: .insertList), #selector(MarkdownTextView.insertListBlock(_:))),
             ]
-            for (name, shortcut, action) in formats {
+            let invisibles: [(ShortcutAction, Selector)] = [
+                (.findInvisible, #selector(MarkdownTextView.findNextInvisibleCharacter(_:))),
+                (.cleanUpInvisibles, #selector(MarkdownTextView.cleanUpInvisibleCharacters(_:))),
+            ]
+            for (name, shortcut, action) in formats + invisibles.map({ ($0.title, ShortcutStore.shared.label(for: $0), $1) }) {
                 commands.append(PaletteCommand(name: name, shortcut: shortcut) {
+                    // A found character shows only with the invisibles showing.
+                    if action == #selector(MarkdownTextView.findNextInvisibleCharacter(_:)) { model.store.showsInvisibles = true }
                     NotificationCenter.default.post(name: .pointEditorCommand, object: nil,
                                                     userInfo: ["noteID": note.id, "action": NSStringFromSelector(action)])
                 })

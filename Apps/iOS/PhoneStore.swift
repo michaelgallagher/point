@@ -37,6 +37,11 @@ final class PhoneStore: ObservableObject {
     /// Notes show their raw Markdown, every marker visible, as on the Mac: for every note,
     /// until it's turned off or the app quits.
     @Published var showsMarkdown = false
+    /// Notes mark spaces, tabs, line breaks and odd invisible characters, as on the Mac (see
+    /// `Invisibles`): for every note, kept between launches.
+    @Published var showsInvisibles = UserDefaults.standard.bool(forKey: "showsInvisibles") {
+        didSet { UserDefaults.standard.set(showsInvisibles, forKey: "showsInvisibles") }
+    }
     /// How folders, All notes and tags list their notes, as on the Mac. Recent keeps its own
     /// order, and is the only list that opening a note changes.
     @Published var sort = UserDefaults.standard.string(forKey: "noteSort").flatMap(NoteSort.init) ?? .modified {

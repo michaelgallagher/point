@@ -1171,6 +1171,11 @@ final class VaultStore: ObservableObject {
     @Published var showsWordCount = UserDefaults.standard.bool(forKey: "showsWordCount") {
         didSet { UserDefaults.standard.set(showsWordCount, forKey: "showsWordCount") }
     }
+    /// Whether notes mark spaces, tabs, line breaks and odd invisible characters (View ›
+    /// Show Invisibles; see `Invisibles`). For every note, kept between launches.
+    @Published var showsInvisibles = UserDefaults.standard.bool(forKey: "showsInvisibles") {
+        didSet { UserDefaults.standard.set(showsInvisibles, forKey: "showsInvisibles") }
+    }
     @Published var showsTagsInSidebar = UserDefaults.standard.object(forKey: "showsTagsInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsTagsInSidebar") {
         didSet { UserDefaults.standard.set(showsTagsInSidebar, forKey: "showsTagsInSidebar") }
     }

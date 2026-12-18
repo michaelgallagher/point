@@ -121,6 +121,17 @@ struct NoteScreen: View {
                     .disabled(session.isSavingWebImages)
                 }
                 Toggle("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right", isOn: $store.showsMarkdown)
+                // Non-breaking and zero-width spaces from the web, which the find bar can't
+                // be given: shown, gone through one by one, or cleaned up all at once.
+                Menu("Invisible characters", systemImage: "paragraphsign") {
+                    Toggle("Show invisibles", isOn: $store.showsInvisibles)
+                    Button("Find next", systemImage: "arrow.down") {
+                        store.showsInvisibles = true
+                        session.findNextInvisibleCharacter()
+                    }
+                    Button("Clean up", systemImage: "sparkles") { session.cleanUpInvisibleCharacters() }
+                        .disabled(session.isReading)
+                }
                 // Otherwise in Properties, which the Markdown stands in for while it shows.
                 if store.showsMarkdown {
                     let bookmarked = store.isBookmarked(session.note.id)
@@ -196,6 +207,7 @@ struct NoteScreen: View {
                 store.search.noteShowing = session.note.id
             }
             .onChange(of: store.showsMarkdown) { _, shows in session.showMarkdown(shows) }
+            .onChange(of: store.showsInvisibles) { _, shows in session.textView?.showsInvisibles = shows }
             .onChange(of: store.typography) { _, _ in session.applyReading() }
             .onChange(of: store.reader) { _, _ in session.applyReading() }
             // Bookmarked or not, here or on another device, or the note renamed.
@@ -803,6 +815,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             opensForReading = isReading
         }
         textView.showsMarkdown = store.showsMarkdown
+        textView.showsInvisibles = store.showsInvisibles
         header?.showsProperties = !store.showsMarkdown
         applyReading()
         textView.isEditable = !isReading
@@ -1081,6 +1094,20 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     func redo() {
         textView?.undoManager?.redo()
+        updateUndo()
+    }
+
+    /// Selects the next odd invisible character (see `Invisibles`); a buzz if there's none.
+    func findNextInvisibleCharacter() {
+        guard let textView else { return }
+        if !textView.findNextInvisibleCharacter() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    }
+
+    /// Cleans up the odd invisible characters in the selection or the whole note, as one
+    /// edit to undo; a buzz if there are none.
+    func cleanUpInvisibleCharacters() {
+        guard let textView else { return }
+        if textView.cleanUpInvisibleCharacters() == 0 { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
         updateUndo()
     }
 

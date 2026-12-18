@@ -1,4 +1,5 @@
 import AppKit
+import EditorKit
 import SwiftUI
 import VaultKit
 
@@ -275,6 +276,18 @@ struct AppCommands: Commands {
                 .shortcut(.findNext, in: shortcuts)
             Button("Find Previous") { FindInNote.perform(.previousMatch) }
                 .shortcut(.findPrevious, in: shortcuts)
+            // The odd ones (non-breaking and zero-width spaces, from the web), which the find
+            // bar can't be given; tabs and line breaks are in its Insert Pattern menu. Finding
+            // one shows them all, as the selection alone shows nothing.
+            Button(ShortcutAction.findInvisible.title) {
+                store.showsInvisibles = true
+                NSApp.sendAction(#selector(MarkdownTextView.findNextInvisibleCharacter(_:)), to: nil, from: nil)
+            }
+            .shortcut(.findInvisible, in: shortcuts)
+            Button(ShortcutAction.cleanUpInvisibles.title) {
+                NSApp.sendAction(#selector(MarkdownTextView.cleanUpInvisibleCharacters(_:)), to: nil, from: nil)
+            }
+            .shortcut(.cleanUpInvisibles, in: shortcuts)
         }
         CommandGroup(after: .help) {
             Button("Keyboard Shortcuts") { model?.isShowingShortcuts = true }
@@ -356,6 +369,9 @@ struct AppCommands: Commands {
             Toggle("Show Markdown", isOn: bind(\.showsMarkdown, false))
                 .shortcut(.showMarkdown, in: shortcuts)
                 .disabled(model == nil)
+            // For every note: spaces, tabs and line breaks faintly, odd characters in colour.
+            Toggle("Show Invisibles", isOn: $store.showsInvisibles)
+                .shortcut(.showInvisibles, in: shortcuts)
             // A clip reads, or is edited (see `Reader`).
             Toggle("Reader Mode", isOn: Binding(get: { model?.isReadingActiveNote ?? false }, set: { _ in model?.toggleReaderMode() }))
                 .shortcut(.readerMode, in: shortcuts)
