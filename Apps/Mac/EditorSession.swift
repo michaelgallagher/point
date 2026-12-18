@@ -136,6 +136,8 @@ final class EditorSession: NSObject, ObservableObject {
     private var isReleased = false
     /// Where edits that can't be saved are kept.
     private let drafts: NoteDrafts?
+    /// What's folded in each note, so this one opens folded as it was left.
+    private let folds: FoldMemory?
 
     /// The open sessions, so the vault can have a note's edits saved before it moves the note,
     /// and stop them writing to it after.
@@ -145,9 +147,10 @@ final class EditorSession: NSObject, ObservableObject {
     var debugTextView: MarkdownTextView? { textView }
     #endif
 
-    init(note: Note, drafts: NoteDrafts? = nil) {
+    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil) {
         self.note = note
         self.drafts = drafts
+        self.folds = folds
         super.init()
         Self.live.add(self)
         let center = NotificationCenter.default
@@ -173,6 +176,7 @@ final class EditorSession: NSObject, ObservableObject {
             message = nil
             isLoaded = true
             textView?.load(text)
+            restoreFolds()
             WebImageNotes.shared.note(note.id, in: text)
             applyPendingReveal()
             frontmatter = Frontmatter.parse(text)
@@ -195,6 +199,8 @@ final class EditorSession: NSObject, ObservableObject {
     func attach(_ textView: MarkdownTextView, takesFocus: Bool = true) {
         self.textView = textView
         textView.load(initialText)
+        restoreFolds()
+        textView.onFoldsChange = { [weak self] in self?.keepFolds() }
         if isLoaded { applyPendingReveal() }
         isEmpty = initialText.isEmpty
         textView.onTextChange = { [weak self] _ in self?.textDidChange() }
@@ -293,8 +299,22 @@ final class EditorSession: NSObject, ObservableObject {
         pendingSave = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(Self.saveDelay * 1_000_000_000))
             guard !Task.isCancelled else { return }
+            // A folded line's text may have changed, which is how it's found again.
+            self?.keepFolds()
             self?.save()
         }
+    }
+
+    /// Folds the note as it was left (see `FoldMemory`).
+    private func restoreFolds() {
+        guard let textView, let marks = folds?.marks(for: note.id), !marks.isEmpty else { return }
+        textView.restoreFolds(marks)
+    }
+
+    /// Remembers what's folded now.
+    private func keepFolds() {
+        guard let textView, let folds else { return }
+        folds.keep(textView.foldMarks, for: note.id)
     }
 
     @objc private func appWillResignActive() { save() }
@@ -415,6 +435,7 @@ final class EditorSession: NSObject, ObservableObject {
         guard let draft = recoveredDraft, let textView else { return }
         recoveredDraft = nil
         textView.load(draft.text)
+        restoreFolds()
         textDidChange()
         save()
     }

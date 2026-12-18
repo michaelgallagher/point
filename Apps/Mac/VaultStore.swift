@@ -356,6 +356,7 @@ final class VaultStore: ObservableObject {
         EditorSession.follow(gone.url, to: new)
         if untitled.remove(gone.id) != nil { untitled.insert(new.id) }
         searchHistory.renamed(from: gone.id, to: new.id)
+        foldMemory?.renamed(from: gone.id, to: new.id)
         if pendingOpen?.id == gone.id { pendingOpen?.id = new.id }
         saveSearchHistory()
         NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": gone.id, "new": new.id])
@@ -612,6 +613,7 @@ final class VaultStore: ObservableObject {
         if untitled.remove(note.id) != nil { untitled.insert(newID) }
         // What search has learned about it follows it too.
         searchHistory.renamed(from: note.id, to: newID)
+        foldMemory?.renamed(from: note.id, to: newID)
         if pendingOpen?.id == note.id { pendingOpen?.id = newID }
         saveSearchHistory()
         // A bookmark follows its note.
@@ -999,6 +1001,19 @@ final class VaultStore: ObservableObject {
                          detail: "Point couldn’t save the changes to \(unsaved.count == 1 ? "it" : "them") first. Your changes are kept.")
         return false
     }
+
+    /// The headings and list items folded in each note of the vault open (see `FoldMemory`).
+    var foldMemory: FoldMemory? {
+        guard let root else { return nil }
+        let key = Self.vaultKey(root)
+        if foldMemoryKey != key {
+            foldMemoryStore = FoldMemory(vaultKey: key)
+            foldMemoryKey = key
+        }
+        return foldMemoryStore
+    }
+    private var foldMemoryStore: FoldMemory?
+    private var foldMemoryKey: String?
 
     /// Where edits that can't be saved are kept, outside the vault.
     var drafts: NoteDrafts? {
@@ -1725,6 +1740,7 @@ final class VaultStore: ObservableObject {
         let before = searchHistory
         searchHistory.keepOnly(Set(notes.map(\.id)))
         if searchHistory != before { saveSearchHistory() }
+        foldMemory?.keepOnly(Set(notes.map(\.id)))
     }
 
     private func saveSearchHistory() {

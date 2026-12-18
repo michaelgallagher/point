@@ -48,7 +48,15 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     var styler = MarkdownStyler()
 
     /// Folded headings and list items, by where their lines start (see +Folding).
-    var folds: Set<Int> = []
+    var folds: Set<Int> = [] {
+        didSet { if folds != oldValue, !isSettingFolds { onFoldsChange?() } }
+    }
+    /// Set while folds are cleared or put back for a note being loaded, which isn't a change
+    /// to remember.
+    var isSettingFolds = false
+    /// Called when a heading or list item is folded or unfolded, by hand or by an edit
+    /// reaching into it, so the app can remember the folds (see `foldMarks`).
+    public var onFoldsChange: (() -> Void)?
     /// What each fold hid when last applied, to tell whether an edit reaches into it.
     var appliedFoldRanges: [Int: NSRange] = [:]
     /// The foldable line under the pointer, whose arrow shows.
@@ -288,7 +296,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// Replaces the whole text, for example when opening a note. Not undoable.
     public func load(_ markdown: String) {
         guard let storage = textStorage else { return }
+        isSettingFolds = true
         folds = []
+        isSettingFolds = false
         appliedFoldRanges = [:]
         editedTableStart = nil
         storage.setAttributedString(NSAttributedString(string: markdown, attributes: styler.baseAttributes))
@@ -650,6 +660,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// highlight, as Find does: for opening a note at a link or mention in it.
     public func reveal(_ range: NSRange) {
         guard NSMaxRange(range) <= (string as NSString).length else { return }
+        unfold(toShow: range.location)
         setSelectedRange(range)
         layoutManager?.ensureLayout(forCharacterRange: range)
         if let layoutManager, let textContainer {
