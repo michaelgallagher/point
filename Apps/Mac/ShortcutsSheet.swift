@@ -71,6 +71,7 @@ struct ShortcutsSheet: View {
         ("Editing", [
             (.commands([.indent, .outdent]), "Indent, outdent"),
             (.commands([.moveLineUp, .moveLineDown]), "Move line up, down"),
+            (.commands([.joinLines]), "Join lines: the selection into paragraphs, or this line to the next"),
             (.commands([.fold, .unfold]), "Fold, unfold the list item or heading"),
             (.fixed("⌘X"), "With nothing selected: cut the line"),
             (.fixed("⌥-click"), "Add a cursor"),

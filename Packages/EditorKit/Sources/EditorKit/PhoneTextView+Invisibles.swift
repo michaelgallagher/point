@@ -10,6 +10,13 @@ extension PhoneTextView {
         set { pointLayoutManager.showsInvisibles = newValue }
     }
 
+    /// Joins the selected lines into paragraphs, or the cursor's line to the next, as on the
+    /// Mac, as one step to undo.
+    @objc public func joinLines() {
+        format { $0.joiningLines() }
+        undoManager?.setActionName("Join lines")
+    }
+
     /// Selects the next odd invisible character after the selection, round to the top after
     /// the end. Whether there was one.
     @discardableResult

@@ -10,6 +10,17 @@ extension MarkdownTextView {
         set { pointLayoutManager?.showsInvisibles = newValue }
     }
 
+    /// Joins the selected lines into paragraphs, or the cursor's line to the next (see
+    /// `MarkdownEditing.joiningLines`), as one step to undo; beeps if there's nothing to join.
+    @objc public func joinLines(_ sender: Any?) {
+        guard let edit = MarkdownEditing(text: string, tokens: tokens, selection: selectedRange()).joiningLines() else {
+            NSSound.beep()
+            return
+        }
+        apply(edit)
+        undoManager?.setActionName("Join Lines")
+    }
+
     /// Selects the next odd invisible character after the selection, round to the top after
     /// the end; beeps if there's none.
     @objc public func findNextInvisibleCharacter(_ sender: Any?) {

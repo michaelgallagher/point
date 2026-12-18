@@ -1042,6 +1042,7 @@ struct PaletteCommand {
                 ("Outdent", "⌥⌘←", #selector(MarkdownTextView.outdentLines(_:))),
                 ("Move Line Up", "⌥⌘↑", #selector(MarkdownTextView.moveLinesUp(_:))),
                 ("Move Line Down", "⌥⌘↓", #selector(MarkdownTextView.moveLinesDown(_:))),
+                ("Join Lines", ShortcutStore.shared.label(for: .joinLines), #selector(MarkdownTextView.joinLines(_:))),
                 ("Fold", "⌥⌘[", #selector(MarkdownTextView.foldLine(_:))),
                 ("Unfold", "⌥⌘]", #selector(MarkdownTextView.unfoldLine(_:))),
                 ("Add Link…", "⌘K", #selector(MarkdownTextView.addLink(_:))),

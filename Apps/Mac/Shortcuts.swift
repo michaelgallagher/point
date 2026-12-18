@@ -68,7 +68,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case enclosingFolder, topLevel, back, forward
     // Format
     case formatMenu, bold, italic, highlight, strikethrough, inlineCode, bodyText, heading1, heading2, heading3, heading4,
-         heading5, heading6, bulletList, numberedList, checklist, blockQuote, indent, outdent, moveLineUp, moveLineDown, fold,
+         heading5, heading6, bulletList, numberedList, checklist, blockQuote, indent, outdent, moveLineUp, moveLineDown, joinLines, fold,
          unfold, addCursorAbove, addCursorBelow, addNextMatch, addLink, insertTable, insertList, addProperty
     // Format › Highlight List Item, by colour name (see `MarkdownTextView.colourName`).
     case highlightOrange, highlightRed, highlightYellow, highlightGreen, highlightTeal, highlightPurple,
@@ -166,6 +166,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .indent: "Indent"
         case .outdent: "Outdent"
         case .moveLineUp: "Move Line Up"
+        case .joinLines: "Join Lines"
         case .moveLineDown: "Move Line Down"
         case .fold: "Fold"
         case .unfold: "Unfold"
@@ -267,6 +268,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .outdent: Shortcut("left", option: true)
         case .moveLineUp: Shortcut("up", option: true)
         case .moveLineDown: Shortcut("down", option: true)
+        // ⌘J is the formatting menu.
+        case .joinLines: Shortcut("j", control: true)
         case .fold: Shortcut("[", option: true)
         case .unfold: Shortcut("]", option: true)
         case .addCursorAbove: Shortcut("up", command: false, shift: true, control: true)

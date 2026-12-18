@@ -49,6 +49,8 @@ final class FormatBar: UIView {
             listHighlightButton(),
             button("Move line up", symbol: "arrow.up") { $0.moveLineUp() },
             button("Move line down", symbol: "arrow.down") { $0.moveLineDown() },
+            // Text pasted with a break at the end of every line, back into paragraphs.
+            button("Join lines", symbol: "text.justify.leading") { $0.joinLines() },
         ])
         tools.spacing = 2
         tools.isLayoutMarginsRelativeArrangement = true

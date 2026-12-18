@@ -36,6 +36,8 @@ struct FormatCommands: Commands {
             item(.outdent, #selector(MarkdownTextView.outdentLines(_:)))
             item(.moveLineUp, #selector(MarkdownTextView.moveLinesUp(_:)))
             item(.moveLineDown, #selector(MarkdownTextView.moveLinesDown(_:)))
+            // Text pasted with a break at the end of every line, back into paragraphs.
+            item(.joinLines, #selector(MarkdownTextView.joinLines(_:)))
             item(.fold, #selector(MarkdownTextView.foldLine(_:)))
             item(.unfold, #selector(MarkdownTextView.unfoldLine(_:)))
             // The list item's colour, as the List Callouts plugin for Obsidian marks it (a
