@@ -78,8 +78,8 @@ struct ListTable: NSViewRepresentable {
     /// its ends): its first column's from the left, its last's from the right.
     static let edgeInset: CGFloat = 24
 
-    /// The lines that bound a list note's list (above and below its bar, under its last row):
-    /// a touch darker than the lines between rows.
+    /// The lines that bound a list note's list and its parts (above and below its bar, under
+    /// its headings and its last row): a touch darker than the lines between rows.
     static var boundLineColor: NSColor {
         NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.17)
@@ -534,7 +534,7 @@ final class ListRowView: NSTableRowView {
 
     override func drawBackground(in dirtyRect: NSRect) {
         if isHovered {
-            NSColor.labelColor.withAlphaComponent(0.05).setFill()
+            NSColor.labelColor.withAlphaComponent(0.03).setFill()
             NSRect(x: 0, y: bounds.minY + 1, width: columnsEnd, height: max(bounds.height - 2, 0)).fill()
         }
     }
@@ -638,9 +638,9 @@ final class PassThroughScrollView: NSScrollView {
     }
 }
 
-/// A list note's headings: each in the table's text size, in line with its column's text,
+/// A list note's headings: each the size of the bar's text, in line with its column's text,
 /// with an arrow by the one it's sorted by; no fill and no lines between them, a line under
-/// them as far as the columns go.
+/// them as far as the columns go, as dark as the bar's.
 final class ListHeaderView: NSTableHeaderView {
     override func draw(_ dirtyRect: NSRect) {
         guard let table = tableView else { return }
@@ -649,7 +649,7 @@ final class ListHeaderView: NSTableHeaderView {
             if index == draggedColumn { rect.origin.x += draggedDistance }
             column.headerCell.draw(withFrame: rect, in: self)
         }
-        NSColor.separatorColor.setFill()
+        ListTable.boundLineColor.setFill()
         let line = 1 / (window?.backingScaleFactor ?? 2)
         NSRect(x: 0, y: bounds.maxY - line, width: min(table.columnsWidth, bounds.width), height: line).fill()
     }
