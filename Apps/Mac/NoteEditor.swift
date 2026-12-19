@@ -28,7 +28,7 @@ struct NoteEditor: View {
         self.paneID = paneID
         self.tabID = tabID
         self.offersTemplates = offersTemplates
-        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts))
+        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory))
         connections = model.connections(for: note)
         store = model.store
     }

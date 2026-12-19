@@ -1,3 +1,17 @@
+import Foundation
+
+/// A folded heading or list item, remembered by its line's text and which of the lines reading
+/// the same it is, counting from the top (see `MarkdownTextView.foldMarks`).
+public struct FoldMark: Codable, Equatable, Sendable {
+    public var line: String
+    public var occurrence: Int
+
+    public init(line: String, occurrence: Int) {
+        self.line = line
+        self.occurrence = occurrence
+    }
+}
+
 #if canImport(AppKit)
 import AppKit
 import MarkdownKit
@@ -44,6 +58,70 @@ extension MarkdownTextView {
             }
         }
         needsDisplay = true
+    }
+
+    // MARK: Remembering folds
+
+    /// The folds, as lines of text rather than places, so they're found again after the note
+    /// changes elsewhere (on the iPhone, say): a fold whose line has gone is dropped.
+    public var foldMarks: [FoldMark] {
+        let text = string as NSString
+        return folds.sorted().compactMap { line in
+            guard line < text.length else { return nil }
+            let content = lineText(at: line, in: text)
+            // Which of the lines reading the same it is, counting down from the top.
+            let occurrence = foldableLines(reading: content, in: text).firstIndex(of: line) ?? 0
+            return FoldMark(line: content, occurrence: occurrence)
+        }
+    }
+
+    /// Folds the lines `marks` name, as the note's loaded (without telling `onFoldsChange`).
+    /// A mark whose line is gone is skipped; one whose line now appears fewer times than its
+    /// occurrence takes the last.
+    public func restoreFolds(_ marks: [FoldMark]) {
+        guard let storage = textStorage, !marks.isEmpty, storage.length > 0 else { return }
+        let text = string as NSString
+        var restored = Set<Int>()
+        for mark in marks {
+            let lines = foldableLines(reading: mark.line, in: text)
+            guard let line = lines.indices.contains(mark.occurrence) ? lines[mark.occurrence] : lines.last else { continue }
+            restored.insert(line)
+        }
+        guard !restored.isEmpty else { return }
+        isSettingFolds = true
+        folds = restored
+        isSettingFolds = false
+        storage.beginEditing()
+        applyFolds()
+        storage.endEditing()
+        // The cursor never stays in what's hidden.
+        let selection = selectedRange()
+        for line in folds {
+            if let range = foldRange(under: line), NSLocationInRange(selection.location, range) {
+                setSelectedRange(NSRange(location: lineContentsEnd(of: line), length: 0))
+                break
+            }
+        }
+        needsDisplay = true
+    }
+
+    /// Unfolds whatever hides `location`, folds inside folds included, so it can be shown.
+    func unfold(toShow location: Int) {
+        let hiding = folds.filter { line in foldRange(under: line).map { NSLocationInRange(location, $0) } ?? false }
+        for line in hiding.sorted(by: >) { setFolded(false, line: line) }
+    }
+
+    private func lineText(at line: Int, in text: NSString) -> String {
+        var start = 0, end = 0, contentsEnd = 0
+        text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: line, length: 0))
+        return text.substring(with: NSRange(location: start, length: contentsEnd - start))
+    }
+
+    /// The starts of the foldable lines reading `content`, top to bottom.
+    private func foldableLines(reading content: String, in text: NSString) -> [Int] {
+        blockTokens.keys.sorted().filter { start in
+            start < text.length && lineStart(of: start) == start && lineText(at: start, in: text) == content && isFoldable(start)
+        }
     }
 
     // MARK: What folds
