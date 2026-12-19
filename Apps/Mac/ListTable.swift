@@ -50,8 +50,11 @@ struct ListTable: NSViewRepresentable {
         /// A row's height when it's one line, and the space between rows.
         let rowHeight: CGFloat
         let rowGap: CGFloat
-        /// The room above a row's text.
+        /// The room above and below a row's text.
         let rowPad: CGFloat
+        /// How far a row's text is raised from the middle: a line's room for descenders, below
+        /// its baseline, made it look low.
+        var textLift: CGFloat = 0
         let isPage: Bool
 
         static var fitted: Metrics { Metrics(font: .systemFont(ofSize: NSFont.systemFontSize), headerHeight: ListTable.headerHeight,
@@ -64,7 +67,7 @@ struct ListTable: NSViewRepresentable {
             let line = ceil(font.ascender - font.descender + font.leading)
             let pad = (fontSize * 0.5).rounded()
             return Metrics(font: font, headingFont: .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .semibold),
-                           headerHeight: line + pad * 2 + 4, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, isPage: true)
+                           headerHeight: line + pad * 2 + 4, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, textLift: 1.5, isPage: true)
         }
     }
 
@@ -535,7 +538,9 @@ final class ListRowView: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         if isHovered {
             NSColor.labelColor.withAlphaComponent(0.03).setFill()
-            NSRect(x: 0, y: bounds.minY + 1, width: columnsEnd, height: max(bounds.height - 2, 0)).fill()
+            // Up to the line at its foot (rows are drawn top down), and from the one above.
+            let line = isPage ? 1 / (window?.backingScaleFactor ?? 2) : 1
+            NSRect(x: 0, y: isFlipped ? bounds.minY : bounds.minY + line, width: columnsEnd, height: max(bounds.height - line, 0)).fill()
         }
     }
 
@@ -588,7 +593,8 @@ final class ListCellView: NSTableCellView {
         if labelLeading?.constant != leading { labelLeading?.constant = leading }
         if labelTrailing?.constant != -trailing { labelTrailing?.constant = -trailing }
         if label.font != metrics.font { label.font = metrics.font }
-        if labelTop?.constant != metrics.rowPad { labelTop?.constant = metrics.rowPad }
+        let top = metrics.rowPad - metrics.textLift
+        if labelTop?.constant != top { labelTop?.constant = top }
         label.stringValue = text
         label.maximumNumberOfLines = wraps ? 0 : 1
         label.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
