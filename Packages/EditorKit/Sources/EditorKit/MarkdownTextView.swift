@@ -863,11 +863,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// in the strip above the note, not as text), else 0. Nothing above it can be selected, so
     /// Select All then Delete clears the body and leaves the properties.
     public var bodyStart: Int {
-        guard !styler.showsMarkdown, let token = tokens.first, token.kind == .frontmatter, token.range.length > 0 else { return 0 }
-        let text = string as NSString
-        let last = min(NSMaxRange(token.range) - 1, text.length - 1)
-        guard last >= 0 else { return 0 }
-        return NSMaxRange(text.lineRange(for: NSRange(location: last, length: 0)))
+        styler.showsMarkdown ? 0 : MarkdownStyler.bodyStart(in: string as NSString, tokens: tokens)
     }
 
     /// The body only, while the frontmatter is hidden.

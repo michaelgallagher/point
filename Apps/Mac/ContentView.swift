@@ -72,7 +72,7 @@ struct ContentView: View {
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// Shows or hides the sidebar. Shown or hidden by hand (⌘S, the sidebar button, a swipe),
+    /// Shows or hides the sidebar. Shown or hidden by hand (⌘S, the sidebar button),
     /// the window widens or narrows by the sidebar's width so the notes keep theirs; in focus
     /// mode, when the window's width hid it, or where the window can't resize, the notes take
     /// the space instead.
@@ -111,9 +111,6 @@ struct ContentView: View {
         // Minimal is meant to sit beside other windows, so it can be narrow.
         // With the sidebar hidden, a window is one compact note that can sit beside others.
         .modifier(WindowMinimum(model: model, slide: model.sidebarSlide))
-        .onAppear {
-            model.startSwipeTracking()
-        }
         // After a rename or move: which notes' links were updated, for a moment.
         .overlay(alignment: .bottom) {
             if let update = store.linkUpdate {

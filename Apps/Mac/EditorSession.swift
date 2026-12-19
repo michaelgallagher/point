@@ -412,6 +412,12 @@ final class EditorSession: NSObject, ObservableObject {
         Set(live.allObjects.filter { !$0.isReleased }.map { $0.note.url.resolvingSymlinksInPath().path })
     }
 
+    /// The list a note is, as open in an editor (with edits not yet saved); nil if it isn't
+    /// open, or isn't a list.
+    static func list(of note: Note) -> ListDefinition? {
+        sessions(of: note.url).lazy.compactMap { ListDefinition(frontmatter: $0.frontmatter) }.first
+    }
+
     private static func sessions(of url: URL) -> [EditorSession] {
         let path = url.resolvingSymlinksInPath().path
         return live.allObjects.filter { $0.note.url.resolvingSymlinksInPath().path == path }

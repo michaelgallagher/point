@@ -35,4 +35,47 @@ struct FrontmatterProtectionTests {
         view.selectAll(nil)
         #expect(view.selectedRange() == NSRange(location: 0, length: (note as NSString).length))
     }
+
+    // The blank line under the properties goes with them, so the note keeps its gap.
+
+    private let gapped = "---\ntags: [work]\n---\n\nFirst line\nSecond line"
+
+    @Test func theBodyStartsAfterTheBlankLine() {
+        let view = EditorTestSupport.makeEditor(gapped, height: 400)
+        #expect(view.bodyStart == (gapped as NSString).range(of: "First").location)
+    }
+
+    @Test func typingAtTheBodysStartKeepsTheBlankLine() {
+        let view = EditorTestSupport.makeEditor(gapped, height: 400)
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        view.setSelectedRange(NSRange(location: view.bodyStart, length: 0))
+        view.insertText("New ", replacementRange: view.selectedRange())
+        #expect(view.string == "---\ntags: [work]\n---\n\nNew First line\nSecond line")
+    }
+
+    @Test func backspaceAtTheBodysStartKeepsTheBlankLine() {
+        let view = EditorTestSupport.makeEditor(gapped, height: 400)
+        view.setSelectedRange(NSRange(location: view.bodyStart, length: 0))
+        view.deleteBackward(nil)
+        #expect(view.string == gapped)
+    }
+
+    @Test func selectAllThenDeleteKeepsTheBlankLine() {
+        let view = EditorTestSupport.makeEditor(gapped, height: 400)
+        view.selectAll(nil)
+        view.deleteBackward(nil)
+        #expect(view.string == "---\ntags: [work]\n---\n\n")
+    }
+
+    @Test func typingInAnEmptyBodyGoesUnderTheBlankLine() {
+        let view = EditorTestSupport.makeEditor("---\ntags: [work]\n---\n\n", height: 400)
+        view.setSelectedRange(NSRange(location: view.bodyStart, length: 0))
+        view.insertText("Hello", replacementRange: view.selectedRange())
+        #expect(view.string == "---\ntags: [work]\n---\n\nHello")
+    }
+
+    @Test func aLineWithTextUnderThePropertiesIsTheBody() {
+        let view = EditorTestSupport.makeEditor(note, height: 400)
+        #expect(view.bodyStart == (note as NSString).range(of: "First").location)
+    }
 }

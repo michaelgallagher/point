@@ -178,6 +178,8 @@ struct PhoneListView: View {
     let open: (Note.ID?) -> Void
     /// Says how tall it is, as what it finds changes.
     var onHeight: ((CGFloat) -> Void)?
+    /// A row at its foot that makes a note to be in it ("New book"): a list note's own list.
+    var newNote: (title: String, make: () -> Void)?
     /// Opens the list's filters, from a line at its top saying what it is ("In Reading ·
     /// format is Book · by published"), with a filter button at its end. Without it, no line.
     var edit: (() -> Void)?
@@ -195,10 +197,11 @@ struct PhoneListView: View {
     /// Whether it shows "Show fewer": unfolded, with more than the first 10 to fold away.
     static func canFold(count: Int, limit: Int) -> Bool { limit > embedLimit && count > embedLimit }
 
-    static func height(count: Int, limit: Int, hasDetails: Bool, unfolds: Bool = false, edits: Bool = false) -> CGFloat {
+    static func height(count: Int, limit: Int, hasDetails: Bool, unfolds: Bool = false, edits: Bool = false, makesNotes: Bool = false) -> CGFloat {
         let rows = min(count, limit)
         let buttons = count > limit || unfolds && canFold(count: count, limit: limit)
-        return (edits ? summaryHeight : 0) + countHeight + CGFloat(rows) * (hasDetails ? detailedRowHeight : rowHeight) + (buttons ? moreHeight : 0)
+        return (edits ? summaryHeight : 0) + countHeight + CGFloat(rows) * (hasDetails ? detailedRowHeight : rowHeight)
+            + (makesNotes ? rowHeight : 0) + (buttons ? moreHeight : 0)
     }
 
     var body: some View {
@@ -230,6 +233,17 @@ struct PhoneListView: View {
                 .frame(height: list.columns.isEmpty ? Self.rowHeight : Self.detailedRowHeight)
                 .overlay(alignment: .top) { if index > 0 { Divider() } }
             }
+            if let newNote {
+                Button(action: newNote.make) {
+                    Label(newNote.title, systemImage: "plus")
+                        .foregroundStyle(.tint)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(height: Self.rowHeight)
+                .overlay(alignment: .top) { if !shown.isEmpty { Divider() } }
+            }
             if let ids, let unfold {
                 if ids.count > limit || Self.canFold(count: ids.count, limit: limit) {
                     HStack(spacing: 20) {
@@ -256,7 +270,7 @@ struct PhoneListView: View {
             values = await embeds.propertyValues(names, of: shown.map(\.id))
         }
         .onChange(of: ids?.count, initial: true) { _, count in
-            onHeight?(Self.height(count: count ?? 0, limit: limit, hasDetails: !list.columns.isEmpty, edits: edit != nil))
+            onHeight?(Self.height(count: count ?? 0, limit: limit, hasDetails: !list.columns.isEmpty, edits: edit != nil, makesNotes: newNote != nil))
         }
     }
 

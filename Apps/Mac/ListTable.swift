@@ -8,6 +8,10 @@ import VaultKit
 /// and its edge dragged to resize; titles that turn link blue under the pointer, a click
 /// opening the note. Text too long for its column runs onto more lines, or, where the table
 /// must be a set height (a list embedded in a note), is cut short.
+///
+/// Two forms: a list block's, small and fitted to the width it's given; and a list note's
+/// (`pageFontSize`), at the note's text size, its columns as wide as they're made, scrolling
+/// sideways when they're wider than the room, its text in line with the note's.
 struct ListTable: NSViewRepresentable {
     struct Row: Equatable {
         let id: Note.ID
@@ -32,6 +36,55 @@ struct ListTable: NSViewRepresentable {
     let sortBy: ((String, Bool) -> Void)?
     /// The columns after the title, in a new order; nil if they can't be moved.
     let reorder: (([String]) -> Void)?
+    /// The note's text size, for a list note's own table; nil for a list block's.
+    var pageFontSize: CGFloat? = nil
+    /// How wide its columns are, passed on for a list note's table, which is placed by it.
+    var columnsWidth: Binding<CGFloat>? = nil
+
+    /// Its text, and the heights of its heading row and its rows.
+    struct Metrics: Equatable {
+        let font: NSFont
+        /// The headings': a list note's are the size of the bar's text above them, and the weight of its count.
+        var headingFont: NSFont = .systemFont(ofSize: NSFont.systemFontSize)
+        let headerHeight: CGFloat
+        /// A row's height when it's one line, and the space between rows.
+        let rowHeight: CGFloat
+        let rowGap: CGFloat
+        /// The room above a row's text.
+        let rowPad: CGFloat
+        let isPage: Bool
+
+        static var fitted: Metrics { Metrics(font: .systemFont(ofSize: NSFont.systemFontSize), headerHeight: ListTable.headerHeight,
+                                    rowHeight: ListTable.rowHeight, rowGap: ListTable.rowGap, rowPad: 1, isPage: false) }
+
+        /// A list note's: the note's text size, with room above and below each row's text,
+        /// and the heading row a little taller than a row.
+        static func page(fontSize: CGFloat) -> Metrics {
+            let font = NSFont.systemFont(ofSize: fontSize)
+            let line = ceil(font.ascender - font.descender + font.leading)
+            let pad = (fontSize * 0.5).rounded()
+            return Metrics(font: font, headingFont: .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .semibold),
+                           headerHeight: line + pad * 2 + 4, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, isPage: true)
+        }
+    }
+
+    var metrics: Metrics { pageFontSize.map(Metrics.page) ?? .fitted }
+
+    /// The room between columns, and how far a column's text is in from its edge: where a list
+    /// note's table starts, to the left of the note's text, so its text lines up with it.
+    static let columnGap: CGFloat = 12
+    static var textInset: CGFloat { columnGap / 2 + ListCellView.inset }
+    /// How far in a list note's table's text is from the ends of its rows (and its bar's from
+    /// its ends): its first column's from the left, its last's from the right.
+    static let edgeInset: CGFloat = 24
+
+    /// The lines that bound a list note's list (above and below its bar, under its last row):
+    /// a touch darker than the lines between rows.
+    static var boundLineColor: NSColor {
+        NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.17)
+        }
+    }
 
     static let titleID = "title"
     static let headerHeight: CGFloat = 28
@@ -47,14 +100,17 @@ struct ListTable: NSViewRepresentable {
         table.usesAlternatingRowBackgroundColors = false
         table.selectionHighlightStyle = .none
         table.gridStyleMask = []
-        table.intercellSpacing = NSSize(width: 12, height: Self.rowGap)
-        table.rowHeight = Self.rowHeight
-        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        let metrics = metrics
+        table.intercellSpacing = NSSize(width: Self.columnGap, height: metrics.rowGap)
+        table.rowHeight = metrics.rowHeight
+        // A list note's columns keep the widths they're made; a list block's share its width.
+        table.columnAutoresizingStyle = metrics.isPage ? .noColumnAutoresizing : .uniformColumnAutoresizingStyle
         table.allowsColumnReordering = reorder != nil
         table.allowsColumnResizing = true
         table.allowsColumnSelection = false
         table.focusRingType = .none
-        let header = NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: Self.headerHeight))
+        let header = metrics.isPage ? ListHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: metrics.headerHeight))
+            : NSTableHeaderView(frame: NSRect(x: 0, y: 0, width: 100, height: metrics.headerHeight))
         table.headerView = header
         table.dataSource = context.coordinator
         table.delegate = context.coordinator
@@ -64,7 +120,9 @@ struct ListTable: NSViewRepresentable {
         let scroll = PassThroughScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = false
-        scroll.hasHorizontalScroller = false
+        scroll.hasHorizontalScroller = metrics.isPage
+        scroll.autohidesScrollers = true
+        scroll.scrollsSideways = metrics.isPage
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
         scroll.verticalScrollElasticity = .none
@@ -121,10 +179,16 @@ struct ListTable: NSViewRepresentable {
         private var shownRows: [Row] = []
         private var shownColumns: [String] = []
         private var shownWraps = false
+        private var shownMetrics: Metrics?
+        /// Its text and heights, as last shown (asked for every row).
+        private var metrics: Metrics { shownMetrics ?? parent.metrics }
         /// Set while the table is changed to match the list, so its changes aren't taken
         /// as the person's.
         private var isSyncing = false
         private var lastWidth: CGFloat = 0
+        /// A list note's columns' widths as made (saved, or the first ones): its last is
+        /// widened past its own to fill the table, when they don't.
+        private var naturalWidths: [String: CGFloat] = [:]
 
         init(parent: ListTable) {
             self.parent = parent
@@ -136,8 +200,16 @@ struct ListTable: NSViewRepresentable {
             isSyncing = true
             defer { isSyncing = false }
             let wanted = [ListTable.titleID] + parent.columns
-            let columnsChanged = table.tableColumns.map(\.identifier.rawValue) != wanted
+            let metrics = parent.metrics
+            // A new text size remakes the columns too.
+            let columnsChanged = table.tableColumns.map(\.identifier.rawValue) != wanted || metrics != shownMetrics
             if columnsChanged {
+                shownMetrics = metrics
+                table.rowHeight = metrics.rowHeight
+                if let header = table.headerView, header.frame.height != metrics.headerHeight {
+                    header.setFrameSize(NSSize(width: header.frame.width, height: metrics.headerHeight))
+                    table.enclosingScrollView?.tile()
+                }
                 let widths = ListTable.savedWidths(for: parent.listID)
                 for column in table.tableColumns { table.removeTableColumn(column) }
                 for name in wanted {
@@ -145,12 +217,15 @@ struct ListTable: NSViewRepresentable {
                     column.title = name == ListTable.titleID ? "Title" : ListTable.heading(name)
                     column.headerToolTip = column.title
                     column.minWidth = name == ListTable.titleID ? 120 : 50
-                    column.width = widths[name] ?? (name == ListTable.titleID ? 240 : 120)
+                    if metrics.isPage { column.headerCell = ListHeaderCell(textCell: column.title, font: metrics.headingFont) }
+                    column.width = widths[name] ?? (name == ListTable.titleID ? (metrics.isPage ? 300 : 240) : (metrics.isPage ? 160 : 120))
+                    naturalWidths[name] = column.width
                     column.resizingMask = [.autoresizingMask, .userResizingMask]
                     column.sortDescriptorPrototype = parent.sortBy == nil ? nil : NSSortDescriptor(key: name, ascending: true)
                     table.addTableColumn(column)
                 }
-                table.sizeToFit()
+                if metrics.isPage { fitColumns() } else { table.sizeToFit() }
+                table.headerView?.needsDisplay = true
                 shownColumns = parent.columns
             }
             // The heading's arrow: the list's order.
@@ -158,9 +233,14 @@ struct ListTable: NSViewRepresentable {
             let descriptors = parent.sortBy == nil ? [] : [NSSortDescriptor(key: key, ascending: !parent.sort.descending)]
             if table.sortDescriptors != descriptors { table.sortDescriptors = descriptors }
             for column in table.tableColumns {
-                let isSorted = column.identifier.rawValue.lowercased() == key.lowercased()
-                table.setIndicatorImage(isSorted ? NSImage(named: parent.sort.descending ? "NSDescendingSortIndicator" : "NSAscendingSortIndicator") : nil,
-                                        in: column)
+                let isSorted = column.identifier.rawValue.lowercased() == key.lowercased() && parent.sortBy != nil
+                if let cell = column.headerCell as? ListHeaderCell {
+                    let descending = isSorted ? parent.sort.descending : nil
+                    if cell.sortedDescending != descending { cell.sortedDescending = descending; table.headerView?.needsDisplay = true }
+                } else {
+                    table.setIndicatorImage(isSorted ? NSImage(named: parent.sort.descending ? "NSDescendingSortIndicator" : "NSAscendingSortIndicator") : nil,
+                                            in: column)
+                }
             }
             if parent.rows != shownRows || parent.wraps != shownWraps {
                 let before = shownRows
@@ -205,11 +285,50 @@ struct ListTable: NSViewRepresentable {
             }
         }
 
+        /// A list note's table: each column at its width as made, its last widened to fill the
+        /// table if they don't; the first and last with room at the row's ends.
+        private func fitColumns() {
+            guard metrics.isPage, let table, let scroll = table.enclosingScrollView else { return }
+            let wasSyncing = isSyncing
+            isSyncing = true
+            defer { isSyncing = wasSyncing }
+            let columns = table.tableColumns
+            for (index, column) in columns.enumerated() {
+                let name = column.identifier.rawValue
+                let natural = naturalWidths[name] ?? column.width
+                if column.width != natural { column.width = natural }
+                if let cell = column.headerCell as? ListHeaderCell {
+                    cell.leadingInset = index == 0 ? ListTable.edgeInset : ListTable.textInset
+                    cell.trailingInset = index == columns.count - 1 ? ListTable.edgeInset : ListTable.textInset
+                }
+            }
+            if let last = columns.last {
+                let room = scroll.roomForColumns - table.columnsWidth
+                if room > 0.5 { last.width += room }
+            }
+            table.headerView?.needsDisplay = true
+        }
+
+        /// How wide its columns are as made, before the last is widened.
+        private var naturalColumnsWidth: CGFloat {
+            table?.tableColumns.reduce(0) { $0 + (naturalWidths[$1.identifier.rawValue] ?? $1.width) + ListTable.columnGap } ?? 0
+        }
+
         /// Works out the table's height, laid out at its width, and passes it on.
         func measure() {
             guard let table else { return }
             let rowsHeight = shownRows.isEmpty ? 0 : table.rect(ofRow: shownRows.count - 1).maxY
-            let height = ListTable.headerHeight + rowsHeight
+            var height = metrics.headerHeight + rowsHeight
+            // Room for a scroll bar that takes room (a mouse's, not a trackpad's), when it's
+            // wider than the room it has.
+            if let scroll = table.enclosingScrollView, scroll.hasHorizontalScroller, scroll.scrollerStyle == .legacy,
+               table.columnsWidth > scroll.roomForColumns + 0.5 {
+                height += NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+            }
+            if let binding = parent.columnsWidth, abs(naturalColumnsWidth - binding.wrappedValue) > 0.5 {
+                let width = naturalColumnsWidth
+                DispatchQueue.main.async { binding.wrappedValue = width }
+            }
             if abs(height - parent.height) > 0.5 {
                 DispatchQueue.main.async { [weak self] in self?.parent.height = height }
             }
@@ -220,6 +339,10 @@ struct ListTable: NSViewRepresentable {
         func widthChanged() {
             guard let table, let width = table.enclosingScrollView?.contentSize.width, abs(width - lastWidth) > 0.5 else { return }
             lastWidth = width
+            guard !metrics.isPage else {
+                fitColumns()
+                return measure()
+            }
             // The columns share the width, keeping their proportions.
             isSyncing = true
             table.sizeToFit()
@@ -239,9 +362,18 @@ struct ListTable: NSViewRepresentable {
             let id = NSUserInterfaceItemIdentifier("cell")
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ListCellView ?? ListCellView(identifier: id)
             let isTitle = tableColumn.identifier.rawValue == ListTable.titleID
+            let (leading, trailing) = cellInsets(of: tableColumn, in: tableView)
             cell.show(text(at: row, in: tableColumn), isTitle: isTitle, isHovered: isTitle && (tableView as? ListNSTableView)?.hoveredRow == row,
-                      wraps: shownWraps)
+                      wraps: shownWraps, metrics: metrics, leading: leading, trailing: trailing)
             return cell
+        }
+
+        /// The room each side of a cell's text: more at the row's ends, in a list note's table.
+        private func cellInsets(of column: NSTableColumn, in tableView: NSTableView) -> (CGFloat, CGFloat) {
+            guard metrics.isPage else { return (ListCellView.inset, ListCellView.inset) }
+            let extra = ListTable.edgeInset - ListTable.textInset
+            return (ListCellView.inset + (column === tableView.tableColumns.first ? extra : 0),
+                    ListCellView.inset + (column === tableView.tableColumns.last ? extra : 0))
         }
 
         private func text(at row: Int, in column: NSTableColumn) -> String {
@@ -252,17 +384,19 @@ struct ListTable: NSViewRepresentable {
         }
 
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-            guard shownWraps, shownRows.indices.contains(row) else { return ListTable.rowHeight }
+            let metrics = metrics
+            guard shownWraps, shownRows.indices.contains(row) else { return metrics.rowHeight }
             // As tall as its longest text, wrapped in its column.
-            var height = ListTable.rowHeight
+            var height = metrics.rowHeight
             for column in tableView.tableColumns {
                 let text = text(at: row, in: column)
                 guard !text.isEmpty else { continue }
-                let width = max(column.width - ListCellView.inset * 2, 20)
+                let insets = cellInsets(of: column, in: tableView)
+                let width = max(column.width - insets.0 - insets.1, 20)
                 let rect = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
                                                            options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                           attributes: [.font: ListTable.font])
-                height = max(height, ceil(rect.height) + 3)
+                                                           attributes: [.font: metrics.font])
+                height = max(height, ceil(rect.height) + (metrics.isPage ? metrics.rowPad * 2 : 3))
             }
             return height
         }
@@ -271,6 +405,7 @@ struct ListTable: NSViewRepresentable {
             let view = ListRowView()
             view.isHovered = (tableView as? ListNSTableView)?.hoveredRow == row
             view.isLast = row == shownRows.count - 1
+            view.isPage = metrics.isPage
             return view
         }
 
@@ -301,13 +436,25 @@ struct ListTable: NSViewRepresentable {
             guard !isSyncing, let table else { return }
             let order = table.tableColumns.map(\.identifier.rawValue).filter { $0 != ListTable.titleID }
             shownColumns = order
+            // Another column may be last now: its room at the row's end, and the widening.
+            if metrics.isPage {
+                fitColumns()
+                table.reloadData()
+            }
             if order != parent.columns { parent.reorder?(order) }
         }
 
         func tableViewColumnDidResize(_ notification: Notification) {
             guard !isSyncing, let table else { return }
-            // Remembered only when a column's edge is dragged, not as the table fits its width.
-            if (table.headerView?.resizedColumn ?? -1) >= 0 {
+            // A list note's: the column dragged takes its new width as made, and the last
+            // widens or narrows to fill.
+            if metrics.isPage, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
+               (table.headerView?.resizedColumn ?? -1) >= 0 {
+                naturalWidths[column.identifier.rawValue] = column.width
+                ListTable.saveWidths(naturalWidths, for: parent.listID)
+                fitColumns()
+            } else if !metrics.isPage, (table.headerView?.resizedColumn ?? -1) >= 0 {
+                // Remembered only when a column's edge is dragged, not as the table fits its width.
                 var widths = ListTable.savedWidths(for: parent.listID)
                 for column in table.tableColumns { widths[column.identifier.rawValue] = column.width }
                 ListTable.saveWidths(widths, for: parent.listID)
@@ -370,6 +517,17 @@ final class ListNSTableView: NSTableView {
 /// A row: a faint line between it and the next, and a faint fill under the pointer.
 final class ListRowView: NSTableRowView {
     var isLast = false
+    /// A list note's: lines and fill reach only as far as its columns, and the last row has a
+    /// line under it too, a little darker, the list's foot.
+    var isPage = false
+
+    /// Where the columns end, in the row.
+    private var columnsEnd: CGFloat {
+        guard isPage else { return bounds.width }
+        var view = superview
+        while let current = view, !(current is NSTableView) { view = current.superview }
+        return min((view as? NSTableView)?.columnsWidth ?? bounds.width, bounds.width)
+    }
     var isHovered = false {
         didSet { if isHovered != oldValue { needsDisplay = true } }
     }
@@ -377,7 +535,7 @@ final class ListRowView: NSTableRowView {
     override func drawBackground(in dirtyRect: NSRect) {
         if isHovered {
             NSColor.labelColor.withAlphaComponent(0.05).setFill()
-            bounds.insetBy(dx: 0, dy: 1).fill()
+            NSRect(x: 0, y: bounds.minY + 1, width: columnsEnd, height: max(bounds.height - 2, 0)).fill()
         }
     }
 
@@ -385,11 +543,12 @@ final class ListRowView: NSTableRowView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard !isLast else { return }
+        guard !isLast || isPage else { return }
         // The line, at the row's foot (rows are drawn top down).
-        NSColor.separatorColor.withAlphaComponent(0.3).setFill()
+        // (The separator colour is mostly see-through already: its alpha is replaced, not scaled.)
+        (isLast ? ListTable.boundLineColor : isPage ? NSColor.separatorColor : NSColor.separatorColor.withAlphaComponent(0.3)).setFill()
         let line = 1 / (window?.backingScaleFactor ?? 2)
-        NSRect(x: 0, y: isFlipped ? bounds.maxY - line : 0, width: bounds.width, height: line).fill()
+        NSRect(x: 0, y: isFlipped ? bounds.maxY - line : 0, width: columnsEnd, height: line).fill()
     }
 }
 
@@ -397,6 +556,9 @@ final class ListRowView: NSTableRowView {
 final class ListCellView: NSTableCellView {
     static let inset: CGFloat = 2
     private let label = NSTextField(wrappingLabelWithString: "")
+    private var labelTop: NSLayoutConstraint?
+    private var labelLeading: NSLayoutConstraint?
+    private var labelTrailing: NSLayoutConstraint?
     private var isTitle = false
     var isHovered = false {
         didSet { if isTitle { label.textColor = isHovered ? .linkColor : .labelColor } }
@@ -405,23 +567,28 @@ final class ListCellView: NSTableCellView {
     init(identifier: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
         self.identifier = identifier
-        label.font = ListTable.font
+        label.font = ListTable.Metrics.fitted.font
         label.isSelectable = false
         label.drawsBackground = false
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         textField = label
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.inset),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.inset),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 1),
-        ])
+        let top = label.topAnchor.constraint(equalTo: topAnchor, constant: 1)
+        let leading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.inset)
+        let trailing = label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.inset)
+        (labelTop, labelLeading, labelTrailing) = (top, leading, trailing)
+        NSLayoutConstraint.activate([leading, trailing, top])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func show(_ text: String, isTitle: Bool, isHovered: Bool, wraps: Bool) {
+    func show(_ text: String, isTitle: Bool, isHovered: Bool, wraps: Bool, metrics: ListTable.Metrics,
+              leading: CGFloat = inset, trailing: CGFloat = inset) {
         self.isTitle = isTitle
+        if labelLeading?.constant != leading { labelLeading?.constant = leading }
+        if labelTrailing?.constant != -trailing { labelTrailing?.constant = -trailing }
+        if label.font != metrics.font { label.font = metrics.font }
+        if labelTop?.constant != metrics.rowPad { labelTop?.constant = metrics.rowPad }
         label.stringValue = text
         label.maximumNumberOfLines = wraps ? 0 : 1
         label.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
@@ -439,11 +606,27 @@ final class ListCellView: NSTableCellView {
 /// when the pointer is over it.
 final class PassThroughScrollView: NSScrollView {
     var onLayout: (() -> Void)?
+    /// Whether it scrolls sideways itself, when what it holds is wider than it (a list note's
+    /// table): a scroll that's more sideways than up or down, it keeps; the rest go to the note.
+    var scrollsSideways = false
+    /// For the scroll under way: whether it's sideways, once known.
+    private var isSideways: Bool?
 
     /// Straight to the note's own scroll view, the next one out. Through the responder chain,
     /// each event went by way of SwiftUI's view that holds the list, which handled it as its
     /// own on the way.
     override func scrollWheel(with event: NSEvent) {
+        if scrollsSideways {
+            // A trackpad's scroll is decided by its first movement, and stays so through its
+            // momentum; a mouse wheel's, a step at a time.
+            let isGesture = !event.phase.isEmpty || !event.momentumPhase.isEmpty
+            if !isGesture || event.phase.contains(.began) || event.phase.contains(.mayBegin) { isSideways = nil }
+            if isSideways == nil, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
+                let wider = ((documentView as? NSTableView)?.columnsWidth ?? 0) > roomForColumns + 0.5
+                isSideways = wider && abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+            }
+            if isSideways == true { return super.scrollWheel(with: event) }
+        }
         var view = superview
         while let current = view, !(current is NSScrollView) { view = current.superview }
         if let outer = view { outer.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
@@ -452,5 +635,70 @@ final class PassThroughScrollView: NSScrollView {
     override func layout() {
         super.layout()
         onLayout?()
+    }
+}
+
+/// A list note's headings: each in the table's text size, in line with its column's text,
+/// with an arrow by the one it's sorted by; no fill and no lines between them, a line under
+/// them as far as the columns go.
+final class ListHeaderView: NSTableHeaderView {
+    override func draw(_ dirtyRect: NSRect) {
+        guard let table = tableView else { return }
+        for (index, column) in table.tableColumns.enumerated() {
+            var rect = headerRect(ofColumn: index)
+            if index == draggedColumn { rect.origin.x += draggedDistance }
+            column.headerCell.draw(withFrame: rect, in: self)
+        }
+        NSColor.separatorColor.setFill()
+        let line = 1 / (window?.backingScaleFactor ?? 2)
+        NSRect(x: 0, y: bounds.maxY - line, width: min(table.columnsWidth, bounds.width), height: line).fill()
+    }
+}
+
+/// A heading, drawn by `ListHeaderView`.
+final class ListHeaderCell: NSTableHeaderCell {
+    /// Its column's order, when the list is sorted by it: whether it's descending.
+    var sortedDescending: Bool?
+    /// How far its text is in from the column's edges: more at the row's ends.
+    var leadingInset = ListTable.textInset, trailingInset = ListTable.textInset
+    private var headingFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+
+    convenience init(textCell text: String, font: NSFont) {
+        self.init(textCell: text)
+        headingFont = font
+    }
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let attributes: [NSAttributedString.Key: Any] = [.font: headingFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph]
+        let text = stringValue as NSString
+        let size = text.size(withAttributes: attributes)
+        let arrow = sortedDescending.flatMap { descending in
+            NSImage(systemSymbolName: descending ? "arrow.down" : "arrow.up", accessibilityDescription: descending ? "Descending" : "Ascending")?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: headingFont.pointSize * 0.75, weight: .semibold)
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor])))
+        }
+        let x = cellFrame.minX + leadingInset
+        let room = max(cellFrame.maxX - trailingInset - x - (arrow.map { $0.size.width + 5 } ?? 0), 0)
+        let textWidth = min(ceil(size.width), room)
+        text.draw(with: NSRect(x: x, y: cellFrame.midY - size.height / 2, width: textWidth, height: ceil(size.height)),
+                  options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
+        if let arrow {
+            let rect = NSRect(x: x + textWidth + 5, y: cellFrame.midY - arrow.size.height / 2, width: arrow.size.width, height: arrow.size.height)
+            arrow.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+}
+
+extension NSScrollView {
+    /// The width it shows its content in.
+    var roomForColumns: CGFloat { contentSize.width }
+}
+
+extension NSTableView {
+    /// Where its last column ends.
+    var columnsWidth: CGFloat {
+        numberOfColumns > 0 ? rect(ofColumn: numberOfColumns - 1).maxX : 0
     }
 }

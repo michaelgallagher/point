@@ -125,6 +125,13 @@ struct HomeScreen: View {
         }
         .sheet(isPresented: $showsSettings) { SettingsScreen().environmentObject(store) }
         .onChange(of: quickActions.newNoteRequests) { _, _ in if quickActions.takeNewNote() { quickNote() } }
+        // A note made from a list's "New book": opened as a new note is, its title to type.
+        .onChange(of: store.openNewNote) { _, id in
+            guard let id else { return }
+            store.openNewNote = nil
+            newNote = id
+            path.append(.note(id))
+        }
         .onChange(of: store.linkedRoute) { _, route in
             guard let route else { return }
             store.linkedRoute = nil

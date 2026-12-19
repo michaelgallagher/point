@@ -1189,11 +1189,6 @@ final class VaultStore: ObservableObject {
     @Published var sidebarAutoHideWidth: Double = UserDefaults.standard.object(forKey: "sidebarAutoHideWidth") == nil ? 760 : UserDefaults.standard.double(forKey: "sidebarAutoHideWidth") {
         didSet { UserDefaults.standard.set(sidebarAutoHideWidth, forKey: "sidebarAutoHideWidth") }
     }
-    /// A two-finger swipe shows and hides the sidebar. Off unless turned on: it's easily
-    /// set off by accident.
-    @Published var swipesSidebar = UserDefaults.standard.bool(forKey: "swipesSidebar") {
-        didSet { UserDefaults.standard.set(swipesSidebar, forKey: "swipesSidebar") }
-    }
     /// In groups unless chosen otherwise, or unless dates were turned off (when they were on
     /// or off, before they could be grouped).
     @Published var listDateStyle = VaultModel.ListDateStyle(rawValue: UserDefaults.standard.string(forKey: "listDateStyle") ?? "")
@@ -2513,31 +2508,10 @@ final class VaultStore: ObservableObject {
         return nodes(under: nil) ?? []
     }
 
-    // MARK: Swipes
+    // MARK: Windows
 
-    /// The window in front, which swipes act on.
+    /// The window in front.
     weak var activeWindow: VaultModel?
-
-    /// Two-finger swipes, when turned on: left hides the front window's note list, right
-    /// shows it.
-    private lazy var swipe = SwipeToToggleNoteList(
-        acceptsSwipe: { [weak self] event in
-            guard let self, swipesSidebar, let model = activeWindow, let window = event.window, window === model.window else { return false }
-            // Not over the top bars, where the tabs scroll sideways.
-            return event.locationInWindow.y < window.frame.height - model.topBarHeight
-        },
-        isNoteListShowing: { [weak self] in self?.activeWindow?.showsNoteList ?? true },
-        onSwipe: { [weak self] toTheLeft in
-            guard let window = self?.activeWindow, window.showsNoteList == toTheLeft else { return }
-            window.showsNoteList = !toTheLeft
-        }
-    )
-
-    /// Starts listening for swipes. Called when a window appears: AppKit doesn't deliver
-    /// events to monitors added while the app is still starting up.
-    func startSwipeTracking() {
-        _ = swipe
-    }
 }
 
 extension SidebarPlace {

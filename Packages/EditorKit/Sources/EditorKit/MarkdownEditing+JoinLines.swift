@@ -16,7 +16,7 @@ extension MarkdownEditing {
     public func joiningLines() -> MarkdownEdit? {
         let length = text.length
         guard length > 0 else { return nil }
-        let bodyStart = tokens.first { $0.kind == .frontmatter }.map { NSMaxRange(text.lineRange(for: NSRange(location: max(NSMaxRange($0.range) - 1, 0), length: 0))) } ?? 0
+        let bodyStart = MarkdownStyler.bodyStart(in: text, tokens: tokens)
         guard selection.location >= bodyStart else { return nil }
         return selection.length == 0 ? joiningNextLine() : joiningSelectedLines()
     }

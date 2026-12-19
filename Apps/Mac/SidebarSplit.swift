@@ -438,7 +438,7 @@ final class SidebarSplitController: NSSplitViewController {
         return !fillsWidth || frameAfterResize.map { Self.same($0, window.frame) } == true
     }
 
-    /// Shows or hides the sidebar. By hand (⌘S, the button, a swipe), the window widens or
+    /// Shows or hides the sidebar. By hand (⌘S, the button), the window widens or
     /// narrows by the sidebar's width so the notes keep theirs; otherwise, or where the window
     /// can't resize, the notes take the space.
     func setSidebar(shown: Bool, resizingWindow: Bool) {

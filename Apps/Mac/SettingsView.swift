@@ -188,7 +188,6 @@ struct SettingsView: View {
             }
 
             Section("Showing and hiding") {
-                Toggle("Swipe sideways with two fingers to show and hide", isOn: $store.swipesSidebar)
                 Toggle("Hide when the window is narrow", isOn: $store.autoHidesSidebar)
                 LabeledContent("Narrower than") {
                     HStack(spacing: 6) {

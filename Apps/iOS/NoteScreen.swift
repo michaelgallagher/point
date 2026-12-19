@@ -654,13 +654,18 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             return textView?.setNeedsLayout() ?? ()
         }
         let store = store
-        let view = PhoneListView(embeds: store.embeds, list: changed, limit: 200, open: { opened in
+        var view = PhoneListView(embeds: store.embeds, list: changed, limit: 200, open: { opened in
             if let opened { store.linkedRoute = .note(opened) }
         }, onHeight: { [weak self] height in
             guard let self, let header = self.header, header.listHeight != height else { return }
             header.listHeight = height
             self.textView?.setNeedsLayout()
         }, edit: { [weak self] in self?.editList(block: nil) })
+        // "New book": a note made to be in the list.
+        view.newNote = (ListNewNote(list: changed, kinds: store.kinds).buttonTitle, { [weak self] in
+            self?.commitTitle()
+            store.createNote(for: self?.list ?? changed)
+        })
         header.list = host(view)
         textView?.setNeedsLayout()
     }
@@ -856,6 +861,8 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         onDisk = text
         noteWebImages(in: text)
         noteFrontmatter(of: text)
+        // Made from a list it isn't in yet: what it needs.
+        if firstOpen, let needs = store.takeListNotice(for: note.id) { notice = needs }
         #if DEBUG
         if firstOpen, let step = UserDefaults.standard.string(forKey: "PhoneEditList") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.debugEditList(step) }
