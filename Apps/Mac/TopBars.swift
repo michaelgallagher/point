@@ -29,7 +29,7 @@ enum TopBar {
     /// button (see `SidebarSplitController`), then the gap.
     static let sidebarButtonWidth: CGFloat = iconSize + buttonSpacing
     /// A side narrower than this can't spare the room for its bar's buttons. The sidebar
-    /// button goes while the sidebar's hidden (⌘S, the View menu and a swipe still show it),
+    /// button goes while the sidebar's hidden (⌘S and the View menu still show it),
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580

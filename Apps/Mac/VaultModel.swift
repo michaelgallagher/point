@@ -1331,8 +1331,7 @@ final class VaultModel: ObservableObject {
 
     // MARK: Window
 
-    /// Whether the sidebar is showing (⌘S, or a two-finger swipe if turned on in Settings,
-    /// hides and shows it).
+    /// Whether the sidebar is showing (⌘S hides and shows it).
     /// Remembered, so new windows open the way the last one was left: hiding the sidebar
     /// is how Point becomes a single, compact note.
     @Published var showsNoteList = UserDefaults.standard.object(forKey: "showsNoteList") == nil || UserDefaults.standard.bool(forKey: "showsNoteList") {
@@ -1355,8 +1354,6 @@ final class VaultModel: ObservableObject {
             }
         }
     }
-
-    func startSwipeTracking() { store.startSwipeTracking() }
 
     // MARK: Search
 
