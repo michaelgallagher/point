@@ -177,6 +177,16 @@ enum PhoneVault {
     nonisolated(unsafe) private(set) static var key = ownKey
     /// Point's own folder's key: what's kept about it stays where it always was.
     static let ownKey = "phone"
+    /// Debug builds, `-PointPretendOffline YES`: the vault's settings files (kinds, types,
+    /// bookmarks, Obsidian's settings, templates) read as if iCloud had taken them off the phone
+    /// and there were no signal, as on the underground.
+    static var pretendsOffline: Bool {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "PointPretendOffline")
+        #else
+        false
+        #endif
+    }
     static var isOwnFolder: Bool { key == ownKey }
 
     static func use(_ root: URL, key: String) {

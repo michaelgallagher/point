@@ -3,6 +3,7 @@ import EditorKit
 import Foundation
 import IndexKit
 import MarkdownKit
+import Network
 import SwiftUI
 import VaultKit
 
@@ -63,6 +64,14 @@ final class PhoneStore: ObservableObject {
     let places = ReadingPlaces(file: PhoneVault.storage("Reading/places.json"))
 
     let root = PhoneVault.root
+    /// The vault's settings files as last read, for when they can't be read now (see
+    /// `SettingsFileCache`): with no signal, home kept its kinds, bookmarks and clips.
+    /// A copy of each note's text, for a note iCloud has taken off the phone to be read with
+    /// no signal (see `NoteCopies`). Kept up behind each read of the vault.
+    let noteCopies = NoteCopies(folder: PhoneVault.storage("Copies"))
+    private var copying: Task<Void, Never>?
+    let settingsCache = SettingsFileCache(folder: PhoneVault.storage("Settings"), root: PhoneVault.root,
+                                          pretendsNotDownloaded: PhoneVault.pretendsOffline)
     private var index: SearchIndex?
     /// How a clip is going, if one is (see `clip`).
     @Published var clipStatus: ClipStatus?
@@ -107,6 +116,11 @@ final class PhoneStore: ObservableObject {
                                                               queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+        network.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            MainActor.assumeIsolated { self?.networkChanged(online: online) }
+        }
+        network.start(queue: .main)
     }
 
     func note(_ id: Note.ID) -> Note? { notes.first { $0.id == id } }
@@ -146,6 +160,20 @@ final class PhoneStore: ObservableObject {
     /// Hears of changes to the vault's folder.
     private var presenter: VaultPresenter?
     private var becameActive: NSObjectProtocol?
+    /// Whether the phone has a connection: when one comes back, the vault is read again and
+    /// what's still to come from iCloud asked for again, rather than waiting for the app to come
+    /// back to the front (or be opened again).
+    private let network = NWPathMonitor()
+    @Published private(set) var isOnline = true
+
+    private func networkChanged(online: Bool) {
+        guard online != isOnline else { return }
+        isOnline = online
+        PhoneVault.log(online ? "connection back" : "connection lost")
+        guard online else { return }
+        askedToDownload.removeAll()
+        refresh()
+    }
     /// How many notes iCloud hasn't brought to the phone yet. Each is asked for, and read
     /// (and indexed) as it arrives.
     @Published private(set) var downloadingCount = 0
@@ -158,6 +186,7 @@ final class PhoneStore: ObservableObject {
         presenter = nil
         if let becameActive { NotificationCenter.default.removeObserver(becameActive) }
         becameActive = nil
+        network.cancel()
         downloadCheck?.cancel()
     }
 
@@ -184,6 +213,18 @@ final class PhoneStore: ObservableObject {
                 for url in urls { NoteReader.fetch(url) }
             }.value
             refresh(urls)
+        }
+    }
+
+    /// Copies the notes changed since they were last copied, in the background (the first time,
+    /// every note: a few seconds). A newer read of the vault takes over from one under way.
+    private func keepCopies(of notes: [Note], all: Bool) {
+        copying?.cancel()
+        let copies = noteCopies
+        copying = Task.detached(priority: .utility) {
+            let start = CACurrentMediaTime()
+            let copied = copies.update(notes: notes, all: all, isCancelled: { Task.isCancelled })
+            if copied > 0 { PhoneVault.log("copied \(copied) notes for reading offline in \(Int((CACurrentMediaTime() - start) * 1000)) ms") }
         }
     }
 
@@ -266,7 +307,8 @@ final class PhoneStore: ObservableObject {
         }
         // The vault's settings files, read beside the scan, off the main thread: in iCloud Drive
         // a read waits for iCloud, which froze the app and got it stopped at launch.
-        let settingsRead = Task.detached(priority: .userInitiated) { VaultSettingsRead(root) }
+        let reading = settingsCache.reading
+        let settingsRead = Task.detached(priority: .userInitiated) { VaultSettingsRead(root, reading: reading) }
         let notesAtStart = notes
         let listed: [Note]
         var result: VaultScanner.Scan?
@@ -363,7 +405,13 @@ final class PhoneStore: ObservableObject {
         if let images = result?.images, images != embeds.images { embeds.images = images }
         if let result { folders = result.folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending } }
         if read.milliseconds > 500 { PhoneVault.log("read the vault's settings in \(read.milliseconds) ms") }
-        if read.bookmarks != bookmarks { bookmarks = read.bookmarks }
+        // Bookmark changes made with no signal go into the vault's file once it can take them.
+        if !pendingBookmarks.isEmpty, pendingBookmarks.flush(vault: root, pretendsNotDownloaded: PhoneVault.pretendsOffline) > 0 {
+            PhoneVault.log("wrote bookmark changes kept from earlier")
+            showBookmarks(ObsidianBookmarks.load(vault: root, reading: settingsCache.reading))
+        } else {
+            showBookmarks(read.bookmarks)
+        }
         if read.propertyTypes != propertyTypes { propertyTypes = read.propertyTypes }
         if read.settings != settings { settings = read.settings }
         templates = read.templates
@@ -383,19 +431,20 @@ final class PhoneStore: ObservableObject {
         }
         PhoneVault.log((files.map { "read \($0.count) changed files" } ?? "scanned \(scanned.count) notes")
                        + " in \(Int((CACurrentMediaTime() - start) * 1000)) ms")
+        keepCopies(of: scanned, all: files == nil)
         guard let index else { return }
         let indexStart = CACurrentMediaTime()
         let changed = (try? await index.update(notes: scanned)) ?? 0
         if changed > 0 || tagsByNote.isEmpty, let tags = try? await index.tagsByNote() { tagsByNote = tags }
         if changed > 0 || propertyNames.isEmpty, let names = try? await index.propertyNames() { propertyNames = names }
-        if changed > 0 || !hasNoteDetails, let values = try? await index.firstValues(of: [kinds.property, "format", "read"]) {
+        if changed > 0 || noteDetailsKinds != kinds, let values = try? await index.firstValues(of: [kinds.property, "format", "read"]) {
             var details = values.mapValues { NoteDetail(values: $0, typeProperty: kinds.property.lowercased()) }
             // Clips say how long they take to read, in lists.
             if let clips = Clipping.kind(in: kinds), let counts = try? await index.wordCounts(whereProperty: kinds.property, is: clips.name) {
                 for (id, words) in counts { details[id, default: NoteDetail()].minutesToRead = Reading.minutes(toReadWords: words) }
             }
             noteDetails = details
-            hasNoteDetails = true
+            noteDetailsKinds = kinds
         }
         // How notes look by their kind: again after a change, or when the kinds file has.
         if changed > 0 || listLooksKinds != kinds {
@@ -616,6 +665,12 @@ final class PhoneStore: ObservableObject {
         Dictionary((propertyValues[kinds.property.lowercased()] ?? []).map { ($0.value.lowercased(), $0.count) }, uniquingKeysWith: +)
     }
 
+    /// A template's text, as last read if it can't be read now: a template iCloud has taken
+    /// off the phone waited on iCloud (on the main thread), or with no signal, was empty.
+    func templateText(_ url: URL) -> String? {
+        settingsCache.data(at: url).map { String(decoding: $0, as: UTF8.self) }
+    }
+
     /// A kind's templates in the templates folder, each with a short label.
     func templates(of kind: NoteKinds.Kind) -> [(label: String, url: URL)] {
         NoteKinds.templates(of: kind, among: templates)
@@ -625,7 +680,7 @@ final class PhoneStore: ObservableObject {
     /// kind's folder (the vault root, if it has none), with `type` set to the kind.
     func createNote(kind: NoteKinds.Kind, template url: URL? = nil) -> Note.ID? {
         let url = url ?? templates(of: kind).first?.url
-        let template = url.flatMap { try? NoteReader.read(contentsOf: $0) } ?? ""
+        let template = url.flatMap(templateText) ?? ""
         return createNote(in: kind.folder ?? "", text: kinds.text(for: kind, from: Templates.render(template, title: "", settings: settings)))
     }
 
@@ -664,7 +719,9 @@ final class PhoneStore: ObservableObject {
     @Published var listProblem: String?
     /// Each note's type, format and read date, for lists of notes to show under its title.
     @Published private(set) var noteDetails: [Note.ID: NoteDetail] = [:]
-    private var hasNoteDetails = false
+    /// The kinds `noteDetails` were worked out with: worked out again when they change (read
+    /// with no signal, they could be none, and clips lost their kind until the next launch).
+    private var noteDetailsKinds: NoteKinds?
 
     /// What a list shows under a note's title: its format, minutes to read and where it is for a
     /// clip ("Article · 12 min · Sources"), its type for another typed note ("Meeting"), else its folder. `inFolder`:
@@ -1060,8 +1117,7 @@ final class PhoneStore: ObservableObject {
         historyFile.save(history)
         if UserDefaults.standard.string(forKey: PhoneVault.defaultsKey("workingOn")) == id { stopWorking() }
         if isBookmarked(id) {
-            try? ObsidianBookmarks.remove(id, vault: root)
-            bookmarks = ObsidianBookmarks.load(vault: root)
+            changeBookmarks(.remove(id))
         }
         Task { await reload() }
     }
@@ -1261,8 +1317,7 @@ final class PhoneStore: ObservableObject {
         versions.move(from: note.id, to: newID)
         if UserDefaults.standard.string(forKey: PhoneVault.defaultsKey("workingOn")) == note.id { UserDefaults.standard.set(newID, forKey: PhoneVault.defaultsKey("workingOn")) }
         if isBookmarked(note.id) {
-            try? ObsidianBookmarks.rename(note.id, to: newID, vault: root)
-            bookmarks = ObsidianBookmarks.load(vault: root)
+            changeBookmarks(.rename(note.id, to: newID))
         }
         return renamed
     }
@@ -1529,19 +1584,32 @@ final class PhoneStore: ObservableObject {
 
     func toggleBookmark(_ id: Note.ID) {
         UISelectionFeedbackGenerator().selectionChanged()
-        do {
-            if isBookmarked(id) { try ObsidianBookmarks.remove(id, vault: root) } else { try ObsidianBookmarks.add(id, vault: root) }
-        } catch {
-            PhoneVault.log("couldn't change bookmarks: \(error.localizedDescription)")
-        }
-        bookmarks = ObsidianBookmarks.load(vault: root)
+        changeBookmarks(isBookmarked(id) ? .remove(id) : .add(id))
     }
 
     func moveBookmarks(from offsets: IndexSet, to destination: Int) {
         var paths = bookmarks.map(\.path)
         paths.move(fromOffsets: offsets, toOffset: destination)
-        try? ObsidianBookmarks.reorder(paths, vault: root)
-        bookmarks = ObsidianBookmarks.load(vault: root)
+        changeBookmarks(.reorder(paths))
+    }
+
+    /// Bookmark changes the vault's file couldn't take yet (with no signal, iCloud couldn't
+    /// bring it back to the phone): shown, and written once it can be (see `PendingBookmarks`).
+    private var pendingBookmarks = PendingBookmarks(file: PhoneVault.storage("Pending/bookmarks.json"))
+
+    /// Changes the bookmarks in the vault's file, or, if it can't be changed now, keeps the
+    /// change to make later. Shown at once either way.
+    private func changeBookmarks(_ change: PendingBookmarks.Change) {
+        if !pendingBookmarks.make(change, vault: root, pretendsNotDownloaded: PhoneVault.pretendsOffline) {
+            PhoneVault.log("bookmarks file can't be changed now: \(pendingBookmarks.changes.count) changes kept for later")
+        }
+        showBookmarks(ObsidianBookmarks.load(vault: root, reading: settingsCache.reading))
+    }
+
+    /// The bookmarks read from the vault, with any changes still waiting to go into it.
+    private func showBookmarks(_ read: [ObsidianBookmarks.Bookmark]) {
+        let shown = pendingBookmarks.applied(to: read)
+        if shown != bookmarks { bookmarks = shown }
     }
 
     // MARK: Favourites
@@ -1713,7 +1781,7 @@ extension PhoneStore {
             }
             let kind = Clipping.kind(in: kinds)
             let folder = kind?.folder ?? Clipping.defaultFolder
-            let template = kind.flatMap { templates(of: $0).first?.url }.flatMap { try? NoteReader.read(contentsOf: $0) }
+            let template = kind.flatMap { templates(of: $0).first?.url }.flatMap(templateText)
             let (title, text) = Clipping.note(for: clip, request: request, kind: kind, template: template,
                                               typeProperty: kinds.property, settings: settings)
             try? FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
@@ -1821,14 +1889,18 @@ private struct VaultSettingsRead: Sendable {
     /// How long reading them took, to log if iCloud kept them waiting.
     let milliseconds: Int
 
-    init(_ root: URL) {
+    /// `reading`: through the store's `settingsCache`, so a file iCloud has taken off the
+    /// phone reads, with no signal, as it last was rather than as missing.
+    init(_ root: URL, reading: SettingsReading) {
         let start = CACurrentMediaTime()
-        bookmarks = ObsidianBookmarks.load(vault: root)
-        propertyTypes = PropertyTypes.load(vault: root)
-        pointTypes = PointTypes.load(vault: root)
-        settings = ObsidianSettings.load(vault: root)
+        bookmarks = ObsidianBookmarks.load(vault: root, reading: reading)
+        propertyTypes = PropertyTypes.load(vault: root, reading: reading)
+        pointTypes = PointTypes.load(vault: root, reading: reading)
+        settings = ObsidianSettings.load(vault: root, reading: reading)
         templates = Templates.available(in: root, settings: settings)
-        kinds = NoteKinds.load(vault: root)
+        // Each template read now, so it's kept, for a new note made with no signal.
+        for template in templates { _ = reading(template.url) }
+        kinds = NoteKinds.load(vault: root, reading: reading)
         milliseconds = Int((CACurrentMediaTime() - start) * 1000)
     }
 }

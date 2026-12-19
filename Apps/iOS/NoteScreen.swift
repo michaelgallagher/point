@@ -235,7 +235,9 @@ struct NoteScreen: View {
             }
         } else if let problem = session.saveProblem {
             Banner(text: problem) {
-                if session.fileIsMissing {
+                if session.isShowingCopy {
+                    Button("Try again") { session.open() }
+                } else if session.fileIsMissing {
                     Button("Save it again") { session.recreateFile() }
                 } else {
                     Button("Try again") { session.save() }
@@ -410,7 +412,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // Read now, not once the editor's made: a clip is set for reading before the screen
         // first draws, so its bars are right from the start (an item added to them later
         // wasn't grouped with the others).
-        if !isNew, let text = try? NoteReader.read(note) {
+        if !isNew, !Self.pretendsNotDownloaded(note), let text = try? NoteReader.read(note) {
             firstRead = text
             // Any clip can be read; one of a format chosen in Settings opens for reading.
             canRead = !store.showsMarkdown && Reading.clipFormat(text, kinds: store.kinds) != nil
@@ -777,6 +779,18 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     private var isDownloading = false
     /// The note couldn't be read, so it isn't editable, until it can.
     private var couldntRead = false
+    /// Debug builds, `-PointPretendNotDownloaded "<note's path>"`: the note read as if iCloud had
+    /// taken it off the phone, with no signal to bring it back.
+    private static func pretendsNotDownloaded(_ note: Note) -> Bool {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "PointPretendNotDownloaded") == note.id
+        #else
+        false
+        #endif
+    }
+
+    /// Showing the note's copy (`NoteCopies`), not the note: it isn't on the phone yet.
+    @Published private(set) var isShowingCopy = false
 
     func open() {
         guard let textView else { return }
@@ -788,6 +802,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                 text = firstRead
                 self.firstRead = nil
             } else {
+                if Self.pretendsNotDownloaded(note) { throw NoteReader.ReadError.notDownloaded }
                 text = try NoteReader.read(note)
             }
         } catch {
@@ -796,13 +811,30 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             isDownloading = (error as? NoteReader.ReadError) == .notDownloaded && !isGone
             couldntRead = true
             textView.isEditable = false
-            saveProblem = isDownloading ? "This note is still downloading from iCloud."
-                : isGone ? "This note was deleted, renamed or moved on another device." : "Point couldn’t read this note."
+            // Not on the phone, and copied before: its copy, to read (with no signal, it may
+            // be a while coming). Not edited: the note itself is, once it's here.
+            if isDownloading, !isShowingCopy, let copy = store.noteCopies.copy(of: note.id) {
+                isShowingCopy = true
+                textView.showsMarkdown = store.showsMarkdown
+                textView.showsInvisibles = store.showsInvisibles
+                header?.showsProperties = !store.showsMarkdown
+                textView.load(copy.text)
+                titleField?.text = note.title
+                PhoneVault.log("opened \(note.title) from its copy: not on the phone")
+            }
+            if isShowingCopy, let copy = store.noteCopies.copy(of: note.id) {
+                let when = copy.modified.formatted(date: .abbreviated, time: .shortened)
+                saveProblem = "This note isn’t on your phone yet, so this is a copy of it from \(when), to read. It can be edited once it’s downloaded."
+            } else {
+                saveProblem = isDownloading ? "This note is still downloading from iCloud."
+                    : isGone ? "This note was deleted, renamed or moved on another device." : "Point couldn’t read this note."
+            }
             return
         }
         if isDownloading || couldntRead {
             isDownloading = false
             couldntRead = false
+            isShowingCopy = false
             saveProblem = nil
         }
         let read = (CACurrentMediaTime() - readStart) * 1000
@@ -1588,7 +1620,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// to undo.
     func applyTemplate(at url: URL) {
         commitTitle()
-        guard let textView, let template = try? NoteReader.read(contentsOf: url) else { return }
+        guard let textView, let template = store.templateText(url) else { return }
         let title = store.isUntitled(note.id) ? "" : note.title
         let application = Templates.merge(Templates.render(template, title: title, settings: store.settings), into: textView.text)
         let text = textView.text as NSString
@@ -1763,6 +1795,12 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// line when it's left).
     func commitTitle() {
         guard let field = titleField else { return }
+        // Not readable yet (still downloading, or only its copy here): renaming reads the note,
+        // which would wait on iCloud. Put back.
+        guard !couldntRead else {
+            field.text = note.title
+            return
+        }
         // A note Point named keeps its title as typed (it's in `title:`, not the file name).
         let raw = field.text ?? ""
         let typed = NoteNames.isDated(note.name)
