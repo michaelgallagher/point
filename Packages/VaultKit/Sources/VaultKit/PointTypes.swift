@@ -106,8 +106,8 @@ public struct PointTypes: Sendable, Equatable {
         root.appendingPathComponent(".point").appendingPathComponent("types.json")
     }
 
-    public static func load(vault root: URL) -> PointTypes {
-        guard let data = try? Data(contentsOf: file(in: root)), let file = try? JSONDecoder().decode(File.self, from: data) else {
+    public static func load(vault root: URL, reading: SettingsReading = SettingsFileCache.direct) -> PointTypes {
+        guard let data = reading(file(in: root)), let file = try? JSONDecoder().decode(File.self, from: data) else {
             return PointTypes()
         }
         return PointTypes(properties: file.properties ?? [:], people: file.people ?? People())

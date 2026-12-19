@@ -111,8 +111,8 @@ public struct PropertyTypes: Sendable, Equatable {
         root.appendingPathComponent(".obsidian").appendingPathComponent("types.json")
     }
 
-    public static func load(vault root: URL) -> PropertyTypes {
-        guard let data = try? Data(contentsOf: file(in: root)),
+    public static func load(vault root: URL, reading: SettingsReading = SettingsFileCache.direct) -> PropertyTypes {
+        guard let data = reading(file(in: root)),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let types = object["types"] as? [String: Any] else { return PropertyTypes() }
         return PropertyTypes(raw: types.compactMapValues { $0 as? String })

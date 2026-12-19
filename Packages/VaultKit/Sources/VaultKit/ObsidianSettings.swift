@@ -67,11 +67,11 @@ public struct ObsidianSettings: Sendable, Equatable {
         }
     }
 
-    public static func load(vault root: URL) -> ObsidianSettings {
+    public static func load(vault root: URL, reading: SettingsReading = SettingsFileCache.direct) -> ObsidianSettings {
         var settings = ObsidianSettings()
         let folder = root.appendingPathComponent(".obsidian")
         func json(_ name: String) -> [String: Any] {
-            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)),
+            guard let data = reading(folder.appendingPathComponent(name)),
                   let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
             return object
         }
@@ -96,7 +96,7 @@ public struct ObsidianSettings: Sendable, Equatable {
         settings.templatesDateFormat = string(templates["dateFormat"]) ?? "YYYY-MM-DD"
         settings.templatesTimeFormat = string(templates["timeFormat"]) ?? "HH:mm"
 
-        if let data = try? Data(contentsOf: folder.appendingPathComponent("plugins/obsidian-list-callouts/data.json")),
+        if let data = reading(folder.appendingPathComponent("plugins/obsidian-list-callouts/data.json")),
            let callouts = ListCallout.load(from: data) {
             settings.listCallouts = callouts
         }

@@ -18,8 +18,9 @@ public enum ObsidianBookmarks {
     }
 
     /// The bookmarked notes, in Obsidian's order (those in groups where the group is).
-    public static func load(vault root: URL) -> [Bookmark] {
-        guard let object = try? ObsidianJSON.object(at: file(in: root)) else { return [] }
+    public static func load(vault root: URL, reading: SettingsReading = SettingsFileCache.direct) -> [Bookmark] {
+        guard let data = reading(file(in: root)),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [] }
         func notes(in items: [[String: Any]]) -> [Bookmark] {
             items.flatMap { item -> [Bookmark] in
                 switch item["type"] as? String {

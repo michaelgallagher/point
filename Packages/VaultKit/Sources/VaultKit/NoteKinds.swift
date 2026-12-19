@@ -76,8 +76,8 @@ public struct NoteKinds: Sendable, Equatable {
     }
 
     /// The vault's kinds, or none if it has no file (or one that can't be read).
-    public static func load(vault root: URL) -> NoteKinds {
-        guard let data = try? Data(contentsOf: file(in: root)), let file = try? JSONDecoder().decode(File.self, from: data) else {
+    public static func load(vault root: URL, reading: SettingsReading = SettingsFileCache.direct) -> NoteKinds {
+        guard let data = reading(file(in: root)), let file = try? JSONDecoder().decode(File.self, from: data) else {
             return NoteKinds()
         }
         let property = file.property?.trimmingCharacters(in: .whitespaces) ?? ""
