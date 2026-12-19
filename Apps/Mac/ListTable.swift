@@ -38,6 +38,8 @@ struct ListTable: NSViewRepresentable {
     let reorder: (([String]) -> Void)?
     /// The note's text size, for a list note's own table; nil for a list block's.
     var pageFontSize: CGFloat? = nil
+    /// Its headings' size: the bar's text's, scaled as the note's text is.
+    var pageHeadingSize: CGFloat? = nil
     /// How wide its columns are, passed on for a list note's table, which is placed by it.
     var columnsWidth: Binding<CGFloat>? = nil
 
@@ -55,23 +57,29 @@ struct ListTable: NSViewRepresentable {
         /// How far a row's text is raised from the middle: a line's room for descenders, below
         /// its baseline, made it look low.
         var textLift: CGFloat = 0
+        /// How much wider a list note's columns are than at 15pt text, so they keep their
+        /// words a line as ⌘+ and ⌘− scale the text; widths are saved at 15pt.
+        var widthScale: CGFloat { isPage ? font.pointSize / 15 : 1 }
         let isPage: Bool
 
         static var fitted: Metrics { Metrics(font: .systemFont(ofSize: NSFont.systemFontSize), headerHeight: ListTable.headerHeight,
                                     rowHeight: ListTable.rowHeight, rowGap: ListTable.rowGap, rowPad: 1, isPage: false) }
 
         /// A list note's: the note's text size, with room above and below each row's text,
-        /// and the heading row a little taller than a row.
-        static func page(fontSize: CGFloat) -> Metrics {
+        /// and the heading row as tall as a row (as the bar above it is), line to line.
+        /// Everything comes from the text size, so the rows grow and shrink with ⌘+ and ⌘−.
+        static func page(fontSize: CGFloat, headingSize: CGFloat) -> Metrics {
             let font = NSFont.systemFont(ofSize: fontSize)
             let line = ceil(font.ascender - font.descender + font.leading)
             let pad = (fontSize * 0.5).rounded()
-            return Metrics(font: font, headingFont: .systemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .semibold),
-                           headerHeight: line + pad * 2 + 4, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, textLift: 1.5, isPage: true)
+            return Metrics(font: font, headingFont: .systemFont(ofSize: headingSize, weight: .semibold),
+                           headerHeight: line + pad * 2, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, textLift: 1.5, isPage: true)
         }
     }
 
-    var metrics: Metrics { pageFontSize.map(Metrics.page) ?? .fitted }
+    var metrics: Metrics {
+        pageFontSize.map { Metrics.page(fontSize: $0, headingSize: pageHeadingSize ?? ListPanel.barFontSize(scale: 1)) } ?? .fitted
+    }
 
     /// The room between columns, and how far a column's text is in from its edge: where a list
     /// note's table starts, to the left of the note's text, so its text lines up with it.
@@ -221,7 +229,8 @@ struct ListTable: NSViewRepresentable {
                     column.headerToolTip = column.title
                     column.minWidth = name == ListTable.titleID ? 120 : 50
                     if metrics.isPage { column.headerCell = ListHeaderCell(textCell: column.title, font: metrics.headingFont) }
-                    column.width = widths[name] ?? (name == ListTable.titleID ? (metrics.isPage ? 300 : 240) : (metrics.isPage ? 160 : 120))
+                    column.width = ((widths[name] ?? (name == ListTable.titleID ? (metrics.isPage ? 300 : 240) : (metrics.isPage ? 160 : 120)))
+                                    * metrics.widthScale).rounded()
                     naturalWidths[name] = column.width
                     column.resizingMask = [.autoresizingMask, .userResizingMask]
                     column.sortDescriptorPrototype = parent.sortBy == nil ? nil : NSSortDescriptor(key: name, ascending: true)
@@ -454,7 +463,7 @@ struct ListTable: NSViewRepresentable {
             if metrics.isPage, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                (table.headerView?.resizedColumn ?? -1) >= 0 {
                 naturalWidths[column.identifier.rawValue] = column.width
-                ListTable.saveWidths(naturalWidths, for: parent.listID)
+                ListTable.saveWidths(naturalWidths.mapValues { $0 / metrics.widthScale }, for: parent.listID)
                 fitColumns()
             } else if !metrics.isPage, (table.headerView?.resizedColumn ?? -1) >= 0 {
                 // Remembered only when a column's edge is dragged, not as the table fits its width.
@@ -677,13 +686,15 @@ final class ListHeaderCell: NSTableHeaderCell {
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let attributes: [NSAttributedString.Key: Any] = [.font: headingFont, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph]
+        // The column it's sorted by is in the text's colour; the rest are greyed.
+        let colour: NSColor = sortedDescending == nil ? .secondaryLabelColor : .labelColor
+        let attributes: [NSAttributedString.Key: Any] = [.font: headingFont, .foregroundColor: colour, .paragraphStyle: paragraph]
         let text = stringValue as NSString
         let size = text.size(withAttributes: attributes)
         let arrow = sortedDescending.flatMap { descending in
             NSImage(systemSymbolName: descending ? "arrow.down" : "arrow.up", accessibilityDescription: descending ? "Descending" : "Ascending")?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: headingFont.pointSize * 0.75, weight: .semibold)
-                    .applying(NSImage.SymbolConfiguration(paletteColors: [.secondaryLabelColor])))
+                    .applying(NSImage.SymbolConfiguration(paletteColors: [colour])))
         }
         let x = cellFrame.minX + leadingInset
         let room = max(cellFrame.maxX - trailingInset - x - (arrow.map { $0.size.width + 5 } ?? 0), 0)

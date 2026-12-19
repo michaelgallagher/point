@@ -23,11 +23,18 @@ struct ListPanel: View {
     /// How wide the table's columns are, as made: where it goes.
     @State private var columnsWidth: CGFloat = 0
 
+    /// The size of the bar's text and the table's headings: the callout size, scaled with the
+    /// note's text by ⌘+ and ⌘−.
+    static func barFontSize(scale: Double) -> CGFloat {
+        (NSFont.preferredFont(forTextStyle: .callout).pointSize * CGFloat(scale)).rounded()
+    }
+
     var body: some View {
         let found = store.noteIDs(matching: list.query)
         let ids = found ?? lastIDs
         let fontSize = (CGFloat(store.typography.bodySize) * CGFloat(model.textScale)).rounded()
-        let metrics = ListTable.Metrics.page(fontSize: fontSize)
+        let barFontSize = Self.barFontSize(scale: model.textScale)
+        let metrics = ListTable.Metrics.page(fontSize: fontSize, headingSize: barFontSize)
         VStack(alignment: .leading, spacing: 0) {
             // What it lists, in line with the title and the text.
             ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write, page: .init(part: .summary))
@@ -38,12 +45,12 @@ struct ListPanel: View {
             // Its bar (count, order, columns, New), then the table, both where `Placement` puts them.
             PlacedTable(textWidth: store.textColumnWidth, tableWidth: columnsWidth) {
                 ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
-                            page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight,
+                            page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight, fontSize: barFontSize,
                                         newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
                 if let ids {
                     ListResults(list: list, listID: session.note.id, ids: ids, limit: shownCount, moreLabel: "Show \(min(ids.count - shownCount, 200)) more",
                                 more: { shownCount += 200 }, model: model, store: store, paneID: paneID, write: write,
-                                showsCount: false, pageFontSize: fontSize, columnsWidth: $columnsWidth)
+                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize, columnsWidth: $columnsWidth)
                 } else {
                     Text("Finding notes…")
                         .foregroundStyle(.secondary)
@@ -147,6 +154,8 @@ struct ListFilters: View {
         var count: Int? = nil
         /// The bar's height: the table's heading row's, to match it.
         var barHeight: CGFloat = 0
+        /// The bar's text size, scaled with the note's text (see `ListPanel.barFontSize`).
+        var fontSize: CGFloat = 12
         /// The New button's name ("New book") and what it does.
         var newNote: (title: String, make: () -> Void) = ("New note", {})
     }
@@ -207,10 +216,12 @@ struct ListFilters: View {
                 Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
                 Spacer(minLength: 12)
                 sortMenu(short: true)
                 columnsMenu
-                Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16)
+                Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: (page.fontSize * 4 / 3).rounded())
                     .padding(.horizontal, 6)
                 Button(action: page.newNote.make) {
                     Label(page.newNote.title, systemImage: "plus")
@@ -220,8 +231,10 @@ struct ListFilters: View {
                 .fixedSize()
                 .help("Make a note that's in this list: in its folder, of its type, with the values it asks for")
             }
+            .font(.system(size: page.fontSize))
             .padding(.horizontal, ListTable.edgeInset)
-            .frame(height: page.barHeight)
+            // A row's height takes in the line at its foot; so does the bar's.
+            .frame(height: page.barHeight - pixelLength)
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
         }
     }
@@ -377,11 +390,22 @@ struct ListFilters: View {
         } label: {
             Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))",
                   systemImage: current.descending ? "arrow.down" : "arrow.up")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .modifier(MenuLook(inBar: page?.part == .bar))
+    }
+
+    /// The order and columns menus: in a list note's bar, drawn as SwiftUI draws them, in the
+    /// bar's text size (which an AppKit borderless menu ignores); elsewhere, borderless.
+    private struct MenuLook: ViewModifier {
+        let inBar: Bool
+        func body(content: Content) -> some View {
+            if inBar {
+                content.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            } else {
+                content.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            }
+        }
     }
 
     private func sortChoice(_ name: String, current: NoteQuery.Sort) -> some View {
@@ -462,11 +486,9 @@ struct ListFilters: View {
             }
         } label: {
             Label("Columns", systemImage: "tablecells")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
+        .modifier(MenuLook(inBar: page?.part == .bar))
     }
 }
 
@@ -686,6 +708,8 @@ struct ListResults: View {
     var showsCount = true
     /// The note's text size, for a list note's own table (see `ListTable`).
     var pageFontSize: CGFloat? = nil
+    /// Its headings' size, for a list note's own table.
+    var pageHeadingSize: CGFloat? = nil
     /// For a list note's table: where its columns' width (as made) goes, by which it's placed
     /// (see `ListPanel.Placement`).
     var columnsWidth: Binding<CGFloat>? = nil
@@ -715,7 +739,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, columnsWidth: columnsWidth)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, columnsWidth: columnsWidth)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))
