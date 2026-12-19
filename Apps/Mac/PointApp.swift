@@ -246,7 +246,7 @@ struct AppCommands: Commands {
             Button("Show in Finder") { if let model, let note = model.selectedNote { model.showInFinder(note) } }
                 .shortcut(.showInFinder, in: shortcuts)
                 .disabled(model?.selectedNote == nil)
-            Button("Move to Trash") { if let model { model.moveToTrash(model.actedOn) } }
+            Button("Move to Trash") { model?.moveToTrashCommand() }
                 .shortcut(.moveToTrash, in: shortcuts)
                 .disabled(model?.actedOn.isEmpty != false)
         }

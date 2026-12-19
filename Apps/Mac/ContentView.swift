@@ -1384,7 +1384,10 @@ private struct VaultChangeNoticeView: View {
             } else {
                 Label(notice.text, systemImage: notice.symbol)
             }
-            if notice.canUndo, store.lastVaultChange != nil {
+            if notice.undoesTrash, notice.canUndo, let undo = store.undoTrash {
+                Button("Undo") { undo() }
+                    .buttonStyle(.link)
+            } else if !notice.undoesTrash, notice.canUndo, store.lastVaultChange != nil {
                 Button("Undo") { store.undoLastVaultChange() }
                     .buttonStyle(.link)
             }

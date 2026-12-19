@@ -161,9 +161,88 @@ final class VaultModel: ObservableObject {
         for id in ids where isBookmarked(id) != adding { store.toggleBookmark(id) }
     }
 
+    /// Moves notes to the trash, says so with Undo for a moment, and lets ⌘Z (Edit › Undo Move
+    /// to Trash) put them back, each in the tabs it was showing in.
     func moveToTrash(_ notes: [Note]) {
-        for note in notes { moveToTrash(note) }
+        var trashed: [TrashedNote] = []
+        for note in notes {
+            let tabs = panes.flatMap(\.tabs).filter { $0.noteID == note.id }.map(\.id)
+            // Only once it's gone: if it couldn't be moved, it stays open where it is.
+            guard let name = store.moveToTrash(note) else { continue }
+            // Tabs showing it go blank; histories forget it.
+            for p in panes.indices {
+                for t in panes[p].tabs.indices {
+                    if panes[p].tabs[t].noteID == note.id { panes[p].tabs[t].noteID = nil }
+                    panes[p].tabs[t].backStack.removeAll { $0 == note.id }
+                    panes[p].tabs[t].forwardStack.removeAll { $0 == note.id }
+                }
+            }
+            trashed.append(TrashedNote(name: name, title: note.title, tabs: tabs))
+        }
         listSelection = []
+        guard !trashed.isEmpty else { return }
+        // One undo for all of them, from the notice or ⌘Z, whichever comes first.
+        let token = TrashUndoToken()
+        let undoManager = NSApp.keyWindow?.undoManager
+        let undo = { [weak self, weak undoManager] in
+            undoManager?.removeAllActions(withTarget: token)
+            self?.putBack(trashed)
+        }
+        undoManager?.registerUndo(withTarget: token) { _ in undo() }
+        undoManager?.setActionName("Move to Trash")
+        store.undoTrash = undo
+        let text = trashed.count == 1 ? "Moved “\(trashed[0].title)” to the trash"
+            : "Moved \(trashed.count) notes to the trash"
+        store.vaultChangeNotice = .init(text: text, canUndo: true, symbol: "trash", undoesTrash: true)
+    }
+
+    func moveToTrash(_ note: Note) { moveToTrash([note]) }
+
+    /// A note moved to the trash: its name there, and the tabs it was showing in.
+    private struct TrashedNote {
+        let name: String
+        let title: String
+        let tabs: [NoteTab.ID]
+    }
+
+    /// What an undo of one move to the trash is registered with, to take it back off the undo
+    /// stack once the notice's Undo has been used instead.
+    private final class TrashUndoToken {}
+
+    /// Puts notes back from the trash, each into the tabs it showed in if they're still blank.
+    private func putBack(_ trashed: [TrashedNote]) {
+        store.undoTrash = nil
+        if store.vaultChangeNotice?.undoesTrash == true { store.vaultChangeNotice = nil }
+        Task {
+            let ids = await store.putBack(trashed: trashed.map(\.name))
+            guard ids.count == trashed.count else { return }
+            for (note, id) in zip(trashed, ids) {
+                for p in panes.indices {
+                    for t in panes[p].tabs.indices where note.tabs.contains(panes[p].tabs[t].id) && panes[p].tabs[t].noteID == nil {
+                        panes[p].tabs[t].noteID = id
+                    }
+                }
+            }
+        }
+    }
+
+    /// Move to Trash from the File menu, or its shortcut (⌘⌫ unless changed): with the sidebar
+    /// or note list in use, the notes picked there. Typed in a note or a field, ⌘⌫ stays the
+    /// text's own (delete to the start of the line), and nowhere else does it trash anything:
+    /// only the list's selection, never the note that happens to be open.
+    func moveToTrashCommand() {
+        let responder = NSApp.keyWindow?.firstResponder
+        if let event = NSApp.currentEvent, event.type == .keyDown {
+            let isCommandDelete = event.keyCode == 51 && event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command
+            if let table = responder as? SidebarTableView {
+                let ids = table.selectedNoteIDs?() ?? []
+                guard !ids.isEmpty else { return NSSound.beep() }
+                return moveToTrash(ids.compactMap { note($0) })
+            }
+            // In text, `TextKeepsCommandDelete` gave it to the text before the menu saw it.
+            if isCommandDelete { return NSSound.beep() }
+        }
+        moveToTrash(actedOn)
     }
 
     func move(_ notes: [Note], toFolder folder: String) {
@@ -171,18 +250,6 @@ final class VaultModel: ObservableObject {
         listSelection = []
     }
 
-    func moveToTrash(_ note: Note) {
-        // Only once it's gone: if it couldn't be moved, it stays open where it is.
-        guard store.moveToTrash(note) else { return }
-        // Tabs showing it go blank; histories forget it.
-        for p in panes.indices {
-            for t in panes[p].tabs.indices {
-                if panes[p].tabs[t].noteID == note.id { panes[p].tabs[t].noteID = nil }
-                panes[p].tabs[t].backStack.removeAll { $0 == note.id }
-                panes[p].tabs[t].forwardStack.removeAll { $0 == note.id }
-            }
-        }
-    }
 
     /// Asks before opening a link that isn't a web page or email, naming the app it opens in.
     private static func confirmOpening(_ url: URL) -> Bool {
@@ -1860,4 +1927,22 @@ final class SidebarSlide: ObservableObject {
     @Published var isShown = false
     @Published var text = ""
     @Published var tokens: [String] = []
+}
+
+/// ⌘⌫ typed in a note, a title or a field deletes to the start of the line, as it always has,
+/// though it's also Move to Trash's shortcut: the text has it before the menu does (a menu's
+/// key equivalent comes first otherwise), so it never trashes the note being typed in.
+@MainActor
+enum TextKeepsCommandDelete {
+    private static var monitor: Any?
+
+    static func start() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 51, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                  let text = event.window?.firstResponder as? NSTextView, text.isEditable else { return event }
+            text.keyDown(with: event)
+            return nil
+        }
+    }
 }

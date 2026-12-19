@@ -61,6 +61,10 @@ enum ClipperKey {
 
 /// Receives `point://` addresses. With this, SwiftUI doesn't open a window for each one.
 final class PointAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        MainActor.assumeIsolated { TextKeepsCommandDelete.start() }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         MainActor.assumeIsolated { ClipInbox.shared.open(urls) }
     }

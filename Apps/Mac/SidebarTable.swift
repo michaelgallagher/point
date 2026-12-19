@@ -364,6 +364,10 @@ struct SidebarTable: NSViewRepresentable {
         context.coordinator.table = table
         table.onWidthChange = { [weak coordinator = context.coordinator] in coordinator?.widthChanged() }
         table.onUnfoldKey = { [weak coordinator = context.coordinator] open in coordinator?.unfoldKey(open) ?? false }
+        table.selectedNoteIDs = { [weak coordinator = context.coordinator, weak table] in
+            guard let coordinator, let table else { return [] }
+            return coordinator.noteIDs(atRows: table.selectedRowIndexes)
+        }
         context.coordinator.update(animated: false)
         return scrollView
     }
@@ -975,6 +979,11 @@ struct SidebarTable: NSViewRepresentable {
         /// The room above a date's label taken by its line.
         static let groupLineRoom: CGFloat = 8
 
+        /// The notes at these rows (rows for folders and tags left out).
+        func noteIDs(atRows indexes: IndexSet) -> [Note.ID] {
+            indexes.compactMap { rows.indices.contains($0) ? rows[$0].noteID : nil }
+        }
+
         func tableViewSelectionDidChange(_ notification: Notification) {
             guard !isSyncingSelection, let table, table.selectedRow >= 0 else { return }
             if parent.content != .places, table.selectedRowIndexes.count > 1 {
@@ -1262,6 +1271,9 @@ final class SidebarTableView: NSTableView {
 
     /// Called for → (true) and ← (false), with the row selected; true if it was used.
     var onUnfoldKey: ((Bool) -> Bool)?
+
+    /// The notes selected in it (not folders or tags), for Move to Trash's ⌘⌫.
+    var selectedNoteIDs: (() -> [Note.ID])?
 
     /// Where the mouse button went down, in the window, while it's held (the table tracks the
     /// press until it comes up): what a click picks is judged from this, not from the event

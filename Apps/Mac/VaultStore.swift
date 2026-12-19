@@ -628,10 +628,10 @@ final class VaultStore: ObservableObject {
 
     /// Moves a note to the vault's trash (its `.trash` folder, whatever Obsidian is set to:
     /// only notes there can be listed and put back), remembering when, and where from.
-    /// Returns whether it was moved.
+    /// Returns its name in the trash (to put it back by), or nil if it wasn't moved.
     @discardableResult
-    func moveToTrash(_ note: Note) -> Bool {
-        guard let root, saveBeforeMoving([note], "moved to the trash") else { return false }
+    func moveToTrash(_ note: Note) -> String? {
+        guard let root, saveBeforeMoving([note], "moved to the trash") else { return nil }
         do {
             let shown = imagesShown(by: note)
             let name = try VaultTrash.move(note.url, vault: root)
@@ -641,12 +641,36 @@ final class VaultStore: ObservableObject {
             trashImages(shown, withNote: note, trashedAs: name)
             notes.removeAll { $0.id == note.id }
             refreshTrash()
-            return true
+            return name
         } catch {
             Self.showProblem("Couldn’t move “\(note.title)” to the trash", error)
-            return false
+            return nil
         }
     }
+
+    /// Puts back notes just moved to the trash (Undo), by their names there, as `restore`
+    /// does, and reads the vault again: the IDs they're back under.
+    func putBack(trashed names: [String]) async -> [Note.ID] {
+        guard let root else { return [] }
+        var urls: [URL] = []
+        for name in names {
+            guard let item = trashedNotes.first(where: { $0.name == name }) else { continue }
+            do {
+                urls.append(try VaultTrash.restore(item, vault: root).standardizedFileURL)
+                VaultTrash.restore(trashRecords[item.name]?.images ?? [], vault: root)
+                trashRecords[item.name] = nil
+            } catch {
+                errorMessage = "Couldn't put back “\(item.title)”: \(error.localizedDescription)"
+            }
+        }
+        refreshTrash()
+        await reload()
+        return urls.compactMap { url in notes.first { $0.url.standardizedFileURL == url }?.id }
+    }
+
+    /// Undoes the last move to the trash, for the notice's Undo (set by the window that moved
+    /// the notes, which puts them back in their tabs).
+    var undoTrash: (() -> Void)?
 
     // MARK: Trash
 
@@ -881,6 +905,8 @@ final class VaultStore: ObservableObject {
         /// Whether it can still be undone.
         var canUndo: Bool
         var symbol = "checkmark.circle"
+        /// Its Undo puts back notes moved to the trash (`undoTrash`), not a change across the vault.
+        var undoesTrash = false
         /// Still under way (clipping a page): shown with a spinner until replaced.
         var isWorking = false
         /// Shown longer, to be read (a note changed on two devices).

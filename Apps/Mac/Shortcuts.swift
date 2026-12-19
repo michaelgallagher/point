@@ -220,6 +220,9 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .closeTab: Shortcut("w")
         case .toggleRead: Shortcut("u", shift: true) // As in Mail.
         case .showInFinder: Shortcut("r", option: true)
+        // As in Finder. Only the sidebar's or list's notes: in a note, ⌘⌫ deletes to the start
+        // of the line, as ever (see `VaultModel.moveToTrashCommand`).
+        case .moveToTrash: Shortcut("delete")
         // One palette, on ⌘E, finds and does everything (commands too, after ">"), so ⌘F,
         // the easier key, finds in the note (22 November 2026).
         case .explorer: Shortcut("e")
