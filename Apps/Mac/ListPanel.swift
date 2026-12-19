@@ -20,56 +20,99 @@ struct ListPanel: View {
     private static let firstRows = 50
     /// What it found before its list changed, shown until what the changed one finds is known.
     @State private var lastIDs: [Note.ID]?
+    /// How wide the table's columns are, as made: where it goes.
+    @State private var columnsWidth: CGFloat = 0
 
     var body: some View {
         let found = store.noteIDs(matching: list.query)
         let ids = found ?? lastIDs
-        // No room between the count and the table, as where the count is drawn with the table.
+        let fontSize = (CGFloat(store.typography.bodySize) * CGFloat(model.textScale)).rounded()
+        let metrics = ListTable.Metrics.page(fontSize: fontSize)
         VStack(alignment: .leading, spacing: 0) {
-            // Its filters, menus and count at the text's width, in line with the title and the text.
-            VStack(alignment: .leading, spacing: 10) {
-                ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write)
-                if let ids {
-                    ListResults.countLine(ids.count)
-                }
-            }
-                .padding(.leading, 5) // Lines up with the title and the text, which are inset a little.
+            // What it lists, in line with the title and the text.
+            ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write, page: .init(part: .summary))
+                .padding(.leading, Self.textInset)
                 .frame(maxWidth: store.textColumnWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
-            // What it finds, wider than the text, reaching out evenly on both sides where the pane
-            // has the room: a table needs more width than a line of prose. Narrower panes, it
-            // fits them.
-            VStack(alignment: .leading, spacing: 10) {
+                .padding(.horizontal, Self.margin)
+            // Its bar (count, order, columns, New), then the table, both where `Placement` puts them.
+            PlacedTable(textWidth: store.textColumnWidth, tableWidth: columnsWidth) {
+                ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
+                            page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight,
+                                        newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
                 if let ids {
                     ListResults(list: list, listID: session.note.id, ids: ids, limit: shownCount, moreLabel: "Show \(min(ids.count - shownCount, 200)) more",
                                 more: { shownCount += 200 }, model: model, store: store, paneID: paneID, write: write,
-                                showsCount: false)
+                                showsCount: false, pageFontSize: fontSize, columnsWidth: $columnsWidth)
                 } else {
                     Text("Finding notes…")
                         .foregroundStyle(.secondary)
                         .frame(minHeight: 24)
+                        .padding(.leading, ListTable.edgeInset)
                 }
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(height: 1)
-                    .padding(.top, 2)
             }
-            .padding(.leading, 5)
-            .frame(maxWidth: store.textColumnWidth + Self.extraWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
+
         }
         .font(.callout)
         .padding(.top, 4)
         .padding(.bottom, 10)
-        .padding(.horizontal, 28)
         .onChange(of: list.query) { _ in shownCount = Self.firstRows }
         .onChange(of: found) { found in
             if let found { lastIDs = found }
         }
     }
 
-    /// How much wider than the text column the list may be, shared between its two sides.
-    static let extraWidth: CGFloat = 640
+    /// The room at the pane's sides, and how far the note's text is in from its column.
+    static let margin: CGFloat = 28, textInset: CGFloat = 5
+
+    /// Where the table and its bar go, across the pane. While the table's columns fit the
+    /// note's text, over the text, reaching past it by the room at the table's row ends, so
+    /// its text lines up with the note's; wider, the pane's whole width, scrolling sideways
+    /// when it's wider still. Either way, the table fills it, its last column widened.
+    struct Placement {
+        let paneWidth: CGFloat
+        let textWidth: CGFloat
+        let tableWidth: CGFloat
+
+        /// Where the note's text column starts, and where its text starts and ends.
+        private var column: CGFloat { margin + max(0, (paneWidth - margin * 2 - textWidth) / 2) }
+        private var textStart: CGFloat { column + textInset }
+        private var textEnd: CGFloat { column + min(textWidth, paneWidth - margin * 2) }
+        private var overText: CGFloat { textEnd - textStart + ListTable.edgeInset * 2 }
+
+        var isWide: Bool { tableWidth > overText + 0.5 }
+        var leading: CGFloat { isWide ? 0 : textStart - ListTable.edgeInset }
+        var width: CGFloat { isWide ? paneWidth : overText }
+    }
+
+    /// Lays out its content (the bar and the table, stacked) where `Placement` puts it, in
+    /// the width it's offered, the pane's.
+    private struct PlacedTable: Layout {
+        let textWidth: CGFloat
+        let tableWidth: CGFloat
+
+        private func placement(in width: CGFloat) -> Placement {
+            Placement(paneWidth: width, textWidth: textWidth, tableWidth: tableWidth)
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let width = proposal.width ?? textWidth + margin * 2
+            let place = placement(in: width)
+            var height: CGFloat = 0
+            for subview in subviews { height += subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil)).height }
+            return CGSize(width: width, height: height)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            let place = placement(in: bounds.width)
+            var y = bounds.minY
+            for subview in subviews {
+                let size = subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil))
+                subview.place(at: CGPoint(x: bounds.minX + place.leading, y: y), proposal: ProposedViewSize(width: place.width, height: size.height))
+                y += size.height
+            }
+        }
+    }
 
     private func write(_ changed: ListDefinition) {
         session.writeList(changed)
@@ -90,6 +133,23 @@ struct ListFilters: View {
     let write: (ListDefinition) -> Void
     /// Writes the list's notes into the note as a table, in its place: a `list` block's.
     var convertToTable: (() -> Void)? = nil
+    /// A list note's own list: what it lists on one line, then a bar with its count, order,
+    /// columns and a New button, set off by rules. Without it, as in a `list` block: its
+    /// filters as tokens that wrap, and its menus under them.
+    var page: Page? = nil
+    @Environment(\.pixelLength) private var pixelLength
+
+    struct Page {
+        /// Which part it draws: what it lists, or the bar over the table.
+        enum Part { case summary, bar }
+        var part: Part
+        /// How many notes it finds, once known.
+        var count: Int? = nil
+        /// The bar's height: the table's heading row's, to match it.
+        var barHeight: CGFloat = 0
+        /// The New button's name ("New book") and what it does.
+        var newNote: (title: String, make: () -> Void) = ("New note", {})
+    }
     /// The filters window, while it's open: with a new condition to fill in, or not.
     @State private var sheet: SheetTarget?
     /// The properties the list's notes use, most used first, once the index has said: what its
@@ -102,6 +162,125 @@ struct ListFilters: View {
     }
 
     var body: some View {
+        Group {
+            switch page?.part {
+            case .summary: summaryLine
+            case .bar: page.map(bar)
+            case nil: flowHeader
+            }
+        }
+        .task(id: UsedPropertiesKey(query: list.query, generation: store.indexGeneration)) {
+            // For the sort and columns menus: not in what it lists.
+            guard page?.part != .summary else { return }
+            usedProperties = await store.propertyNames(matching: list.query)
+        }
+        // A list just made opens its filters, to say what it lists.
+        .onAppear {
+            guard page?.part != .bar, model.listOpeningFilters == listID else { return }
+            model.listOpeningFilters = nil
+            DispatchQueue.main.async { sheet = .add }
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .pointOpenListFilter)) { notification in
+            guard page?.part != .bar else { return }
+            sheet = (notification.userInfo?["target"] as? String) == "new" ? .add : .edit
+        }
+        #endif
+        .sheet(item: $sheet) { _ in
+            ListFiltersSheet(store: store, list: list) { changed in
+                sheet = nil
+                if let changed { write(changed) }
+            }
+        }
+    }
+
+    // MARK: A list note's header
+
+    /// The bar: the count, then the order, columns and New, in from its ends as the table's
+    /// text is from its rows', between lines across it a touch darker than the table's; a
+    /// fixed height, matching the table's heading row.
+    private func bar(_ page: Page) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
+                .padding(.top, Self.barGap)
+            HStack(spacing: 4) {
+                Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 12)
+                sortMenu(short: true)
+                columnsMenu
+                Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 16)
+                    .padding(.horizontal, 6)
+                Button(action: page.newNote.make) {
+                    Label(page.newNote.title, systemImage: "plus")
+                        .fontWeight(.semibold)
+                }
+                .buttonStyle(.link)
+                .fixedSize()
+                .help("Make a note that's in this list: in its folder, of its type, with the values it asks for")
+            }
+            .padding(.horizontal, ListTable.edgeInset)
+            .frame(height: page.barHeight)
+            Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
+        }
+    }
+
+    /// What it lists: "All of" (click for any), then its folders, tags and conditions as
+    /// tokens, then Edit filters as the last of them, all onto more lines when there are many.
+    private var summaryLine: some View {
+        let tokens = list.folders.count + list.tags.count + list.conditions.count
+        return ListFlow(spacing: 6) {
+            if tokens == 0 {
+                Text("Every note in the vault")
+                    .foregroundStyle(.secondary)
+                    .frame(height: Self.tokenHeight)
+            } else if tokens > 1 {
+                Button(list.matchesAny ? "Any of" : "All of") {
+                    var changed = list; changed.matchesAny.toggle(); write(changed)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .pointingHand()
+                .frame(height: Self.tokenHeight)
+                .help(list.matchesAny ? "Notes meeting any of these: click for all" : "Notes meeting all of these: click for any")
+            }
+            tokenChips
+            AddFilterButton(title: tokens == 0 ? "Add filter" : "Edit filters",
+                            systemImage: tokens == 0 ? "plus" : "line.3.horizontal.decrease") {
+                sheet = tokens == 0 ? .add : .edit
+            }
+            .frame(height: Self.tokenHeight)
+        }
+    }
+
+    /// The list's folders, tags and conditions, each a token: a click opens the filters, its ×
+    /// takes it away.
+    @ViewBuilder private var tokenChips: some View {
+        ForEach(Array(list.folders.enumerated()), id: \.offset) { index, folder in
+            ChipLabel(text: "In \(folder.isEmpty ? "the vault" : folder)", systemImage: "folder", open: { sheet = .edit }) {
+                var changed = list; changed.folders.remove(at: index); write(changed)
+            }
+        }
+        ForEach(Array(list.tags.enumerated()), id: \.offset) { index, tag in
+            ChipLabel(text: "Tagged #\(tag)", systemImage: "number", open: { sheet = .edit }) {
+                var changed = list; changed.tags.remove(at: index); write(changed)
+            }
+        }
+        ForEach(Array(list.conditions.enumerated()), id: \.offset) { index, condition in
+            ChipLabel(text: shown(condition), systemImage: store.listSymbol(of: subject(of: condition)), open: { sheet = .edit }) {
+                var changed = list; changed.conditions.remove(at: index); write(changed)
+            }
+        }
+    }
+
+    /// A token's height, near enough (Edit filters is centred on the first line's), and the
+    /// room between the tokens and the bar.
+    static let tokenHeight: CGFloat = 22, barGap: CGFloat = 18
+
+    // MARK: A `list` block's header
+
+    private var flowHeader: some View {
         VStack(alignment: .leading, spacing: Self.lineGap) {
             ListFlow(spacing: 6) {
                 ForEach(Array(list.folders.enumerated()), id: \.offset) { index, folder in
@@ -133,7 +312,7 @@ struct ListFilters: View {
                 AddFilterButton { sheet = .add }
             }
             HStack(spacing: 14) {
-                sortMenu
+                sortMenu(short: false)
                 columnsMenu
                 if let convertToTable {
                     Button(action: convertToTable) {
@@ -145,26 +324,6 @@ struct ListFilters: View {
                 }
             }
             .frame(height: Self.menusHeight)
-        }
-        .task(id: UsedPropertiesKey(query: list.query, generation: store.indexGeneration)) {
-            usedProperties = await store.propertyNames(matching: list.query)
-        }
-        // A list just made opens its filters, to say what it lists.
-        .onAppear {
-            guard model.listOpeningFilters == listID else { return }
-            model.listOpeningFilters = nil
-            DispatchQueue.main.async { sheet = .add }
-        }
-        #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: .pointOpenListFilter)) { notification in
-            sheet = (notification.userInfo?["target"] as? String) == "new" ? .add : .edit
-        }
-        #endif
-        .sheet(item: $sheet) { _ in
-            ListFiltersSheet(store: store, list: list) { changed in
-                sheet = nil
-                if let changed { write(changed) }
-            }
         }
     }
 
@@ -188,7 +347,9 @@ struct ListFilters: View {
     /// The order: the note facts, then the properties worth sorting by (see
     /// `propertyChoices`), with the rest of the list's notes' properties under More
     /// properties, then which way.
-    private var sortMenu: some View {
+    /// `short`: labelled with what it's sorted by alone ("Date edited", its arrow saying which
+    /// way), as in a list note's bar; else "Sorted by date edited".
+    private func sortMenu(short: Bool) -> some View {
         let current = list.sort.first ?? NoteQuery.Sort(.modified, descending: true)
         // The property it's sorted by stays in sight, though no column shows it.
         let sortedBy: [String] = if case .property(let name) = current.key { [name] } else { [] }
@@ -214,7 +375,8 @@ struct ListFilters: View {
                 }
             }
         } label: {
-            Label("Sorted by \(Self.name(of: current.key))", systemImage: current.descending ? "arrow.down" : "arrow.up")
+            Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))",
+                  systemImage: current.descending ? "arrow.down" : "arrow.up")
                 .foregroundStyle(.secondary)
         }
         .menuStyle(.borderlessButton)
@@ -348,18 +510,21 @@ private struct ChipLabel: View {
     }
 }
 
-/// Add filter: an outline the shape of a token, with no fill, so it reads as a way to add
-/// one rather than one of them. Outline and text darken under the pointer.
+/// Add filter (or Edit filters): an outline the shape of a token, with no fill, so it reads
+/// as a way to add or change them rather than one of them. Outline and text darken under the
+/// pointer.
 private struct AddFilterButton: View {
+    var title = "Add filter"
+    var systemImage = "plus"
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Image(systemName: "plus")
+                Image(systemName: systemImage)
                     .font(.caption)
-                Text("Add filter")
+                Text(title)
             }
                 .foregroundStyle(isHovered ? .primary : .secondary)
                 .padding(.horizontal, 8)
@@ -519,6 +684,11 @@ struct ListResults: View {
     var wrapsRows: Bool? = nil
     /// Whether the count of notes shows above the table; a list note shows it with its filters.
     var showsCount = true
+    /// The note's text size, for a list note's own table (see `ListTable`).
+    var pageFontSize: CGFloat? = nil
+    /// For a list note's table: where its columns' width (as made) goes, by which it's placed
+    /// (see `ListPanel.Placement`).
+    var columnsWidth: Binding<CGFloat>? = nil
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
@@ -544,7 +714,8 @@ struct ListResults: View {
                               var changed = list
                               changed.columns = columns
                               write(changed)
-                          } })
+                          } },
+                          pageFontSize: pageFontSize, columnsWidth: columnsWidth)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))
@@ -556,6 +727,7 @@ struct ListResults: View {
                 }
                 .buttonStyle(.link)
                 .frame(height: Self.moreHeight)
+                .padding(.leading, pageFontSize == nil ? 0 : ListTable.edgeInset)
             }
         }
         .task(id: ValuesKey(columns: list.columns, ids: Array(ids.prefix(limit)), generation: store.indexGeneration)) {
