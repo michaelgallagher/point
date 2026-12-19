@@ -13,7 +13,7 @@ extension MarkdownEditing {
         var end = NSMaxRange(selection)
         if selection.length > 0, end > 0, text.character(at: end - 1) == 10 { end -= 1 }
         let block = text.lineRange(for: NSRange(location: selection.location, length: max(0, end - selection.location)))
-        let bodyStart = tokens.first { $0.kind == .frontmatter }.map { NSMaxRange(text.lineRange(for: NSRange(location: max(NSMaxRange($0.range) - 1, 0), length: 0))) } ?? 0
+        let bodyStart = MarkdownStyler.bodyStart(in: text, tokens: tokens)
         guard block.location >= bodyStart else { return nil }
         let offset = selection.location - block.location
 

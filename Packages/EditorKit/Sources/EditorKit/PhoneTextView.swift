@@ -318,11 +318,7 @@ public final class PhoneTextView: UITextView {
     /// properties, so nothing above this can be selected, typed in or deleted. While the
     /// Markdown shows, the frontmatter is text like the rest, and this is 0.
     public var bodyStart: Int {
-        guard !styler.showsMarkdown, let token = tokens.first, token.kind == .frontmatter, token.range.length > 0 else { return 0 }
-        let text = textStorage.string as NSString
-        let last = min(NSMaxRange(token.range) - 1, text.length - 1)
-        guard last >= 0 else { return 0 }
-        return NSMaxRange(text.lineRange(for: NSRange(location: last, length: 0)))
+        styler.showsMarkdown ? 0 : MarkdownStyler.bodyStart(in: textStorage.string as NSString, tokens: tokens)
     }
 
     /// Puts the cursor at the start of the note's body, after any markers there.

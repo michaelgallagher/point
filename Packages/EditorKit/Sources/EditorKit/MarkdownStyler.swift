@@ -97,6 +97,10 @@ struct MarkdownStyler {
         for token in tokens where intersects(token.range, range) {
             apply(token, to: storage, text: text)
         }
+        // The blank line under the properties goes with them: hidden, and skipped.
+        if let blank = Self.blankLineAfterFrontmatter(in: text, tokens: tokens), intersects(blank, range) {
+            collapseLine(blank, storage: storage, text: text, height: 0.1)
+        }
         if let divider = theme.dividerLine {
             styleDividers(divider, in: range, storage: storage, text: text)
             styleNotes(above: divider, in: range, storage: storage, text: text, tokens: tokens)
@@ -797,6 +801,32 @@ struct MarkdownStyler {
         return visible.size().width.rounded(.up)
     }
 
+    /// Where a note's body starts: after its frontmatter's closing line and the blank line
+    /// under it, if there is one (the usual gap, which is hidden with the frontmatter, so
+    /// nothing typed at the body's start goes into it). 0 with no frontmatter.
+    public static func bodyStart(in text: NSString, tokens: [MarkdownToken]) -> Int {
+        guard let token = tokens.first, token.kind == .frontmatter, token.range.length > 0 else { return 0 }
+        if let blank = blankLineAfterFrontmatter(in: text, tokens: tokens) { return NSMaxRange(text.lineRange(for: blank)) }
+        let last = min(NSMaxRange(token.range) - 1, text.length - 1)
+        guard last >= 0 else { return 0 }
+        return NSMaxRange(text.lineRange(for: NSRange(location: last, length: 0)))
+    }
+
+    /// The blank line straight under the frontmatter (its contents, without its line break),
+    /// if there is one.
+    static func blankLineAfterFrontmatter(in text: NSString, tokens: [MarkdownToken]) -> NSRange? {
+        guard let token = tokens.first, token.kind == .frontmatter, token.range.length > 0 else { return nil }
+        let last = min(NSMaxRange(token.range) - 1, text.length - 1)
+        guard last >= 0 else { return nil }
+        let next = NSMaxRange(text.lineRange(for: NSRange(location: last, length: 0)))
+        guard next < text.length else { return nil }
+        var start = 0, end = 0, contentsEnd = 0
+        text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: next, length: 0))
+        let line = NSRange(location: start, length: contentsEnd - start)
+        guard text.substring(with: line).trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return line
+    }
+
     /// Hides a whole line under a fold, as frontmatter is hidden.
     func hideLine(_ line: NSRange, storage: NSTextStorage, text: NSString) {
         collapseLine(line, storage: storage, text: text, height: 0.1)
@@ -818,7 +848,7 @@ struct MarkdownStyler {
             $0.paragraphSpacingBefore = 0
         }
         storage.addAttributes([.font: PlatformFont.systemFont(ofSize: 1), .paragraphStyle: style, .pointCollapsed: true], range: full)
-        storage.addAttribute(.pointHidden, value: true, range: line)
+        if line.length > 0 { storage.addAttribute(.pointHidden, value: true, range: line) }
     }
 
     private func addTrait(_ trait: PlatformFontTraits, in range: NSRange, storage: NSTextStorage) {
