@@ -1007,6 +1007,9 @@ struct PaletteCommand {
             if WebImageNotes.shared.canSave(note.id) {
                 commands.append(PaletteCommand(name: "Save Web Images to Vault", shortcut: nil) { model.store.saveWebImages(in: note) })
             }
+            if let list = EditorSession.list(of: note) {
+                commands.append(PaletteCommand(name: "New Note in This List", shortcut: nil, symbol: "plus") { model.createNote(for: list) })
+            }
             commands += [
                 PaletteCommand(name: "Move Note to Trash", shortcut: nil) { model.moveToTrash(note) },
                 PaletteCommand(name: "Find in Note", shortcut: ShortcutStore.shared.label(for: .findInNote)) { FindInNote.show() },

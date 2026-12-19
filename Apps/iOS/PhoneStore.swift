@@ -963,6 +963,32 @@ final class PhoneStore: ObservableObject {
     /// A new note in `folder` ("" for the vault's top level), starting with `text`, to be named
     /// from its first line; or, given a title, named from that at once (a clip). Named with
     /// the day too unless `dated` is false (a clip, named as its title alone).
+    /// A note made from a list's "New book", for home to open as it opens a new note.
+    @Published var openNewNote: Note.ID?
+    /// What a note made from a list needs to be in it, for its screen to say, once.
+    private var listNotices: [Note.ID: String] = [:]
+
+    /// Makes a note to be in a list (see `ListNewNote`): in its folder, of its kind, from the
+    /// kind's template that fits it best, with the values it asks for; home opens it.
+    func createNote(for list: ListDefinition) {
+        let new = ListNewNote(list: list, kinds: kinds)
+        var rendered = ""
+        if let kind = new.kind {
+            let texts = templates(of: kind).map { templateText($0.url) ?? "" }
+            if let best = new.bestTemplate(among: texts) { rendered = Templates.render(texts[best], title: "", settings: settings) }
+        }
+        let text = new.text(from: rendered, kinds: kinds)
+        guard let id = createNote(in: new.folder, text: text) else { return }
+        PhoneVault.log("made \(id) from a list")
+        if let needed = ListNewNote.unmet(list, text: text, folder: new.folder).first {
+            listNotices[id] = "This note isn’t in the list yet: it needs “\(needed.written)”."
+        }
+        openNewNote = id
+    }
+
+    /// What a note just made from a list needs to be in it, if anything: said once.
+    func takeListNotice(for id: Note.ID) -> String? { listNotices.removeValue(forKey: id) }
+
     func createNote(in folder: String = "", text: String = "", titled title: String? = nil, dated: Bool = true) -> Note.ID? {
         do {
             // Named for its day, `2026-11-06-untitled.md`, until it's left and named from its first line.

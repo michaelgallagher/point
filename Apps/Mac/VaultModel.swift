@@ -1263,6 +1263,27 @@ final class VaultModel: ObservableObject {
         if selection == nil { selection = id } else { newTab(noteID: id) }
     }
 
+    /// A new note made to be in a list (see `ListNewNote`): in its folder, of its kind, from the
+    /// kind's template that fits it best, with the values it asks for. Opened as New note opens
+    /// one, its title to type; if it won't be in the list yet, a notice says what it needs.
+    func createNote(for list: ListDefinition) {
+        let new = ListNewNote(list: list, kinds: store.kinds)
+        var rendered = ""
+        if let kind = new.kind {
+            let texts = store.templates(of: kind).map { (try? NoteReader.read(contentsOf: $0.url)) ?? "" }
+            if let best = new.bestTemplate(among: texts) { rendered = Templates.render(texts[best], title: "", settings: settings) }
+        }
+        let text = new.text(from: rendered, kinds: store.kinds)
+        guard let id = store.createNote(text: text, inFolder: new.folder) else { return NSSound.beep() }
+        namingNoteID = id
+        freshNoteID = nil
+        if selection == nil { selection = id } else { newTab(noteID: id) }
+        if let needed = ListNewNote.unmet(list, text: text, folder: new.folder).first {
+            store.vaultChangeNotice = .init(text: "Not in this list yet: it needs “\(needed.written)”", canUndo: false,
+                                            symbol: "info.circle", isWarning: true)
+        }
+    }
+
     /// A new note that starts as a template, filled in (with the name given, if any, as its
     /// title), in the folder being browsed.
     func createNote(fromTemplate url: URL, titled title: String?) {
