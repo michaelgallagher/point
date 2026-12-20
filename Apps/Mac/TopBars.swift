@@ -60,9 +60,9 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a square this size, shaded on hover. As tall as a
-    /// tab (`PaneTab.height`), so a hovered button lines up with the current tab.
-    static let iconSize: CGFloat = 32
+    /// A bar's icons: the symbol alone, in a square this size, shaded on hover. As tall as the
+    /// tab row (`PaneTabs.height`), so a hovered button lines up with it.
+    static let iconSize: CGFloat = 36
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
@@ -70,8 +70,11 @@ enum TopBar {
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
     static let narrowArrowWidth: CGFloat = 28
-    /// As a tab's corners (`PaneTab.cornerRadius`).
-    static let iconCornerRadius: CGFloat = 8
+    /// As the tab row's corners (`PaneTabs.cornerRadius`).
+    static let iconCornerRadius: CGFloat = 10
+    /// The corners of a smaller square (beside the filter field), inside the full one's as a
+    /// tab's are inside the row's.
+    static func iconCornerRadius(height: CGFloat) -> CGFloat { max(iconCornerRadius - (iconSize - height) / 2, 0) }
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -1061,6 +1064,7 @@ struct SortButton: View {
     @EnvironmentObject private var model: VaultModel
     /// At a list's foot, the menu opens above it.
     var opensUpward = false
+    var size = TopBar.iconSize
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
@@ -1073,7 +1077,7 @@ struct SortButton: View {
     }
 
     var body: some View {
-        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, menu: menu)
+        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, size: size, menu: menu)
     }
 }
 
@@ -1088,6 +1092,7 @@ struct FilterMenuButton: View {
     @EnvironmentObject private var filterTools: FilterToolsState
     /// At a list's foot, the menu opens above it; at its top, below.
     var opensUpward = true
+    var size = TopBar.iconSize
 
     /// How many tags and values a submenu lists, most used first.
     private static let listed = 25
@@ -1158,7 +1163,7 @@ struct FilterMenuButton: View {
         let symbol = model.browsingStyle == .twoColumns ? "list.bullet.badge.ellipsis"
             : isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
         BarMenu("Filter", systemImage: symbol,
-                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, menu: menu)
+                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, size: size, menu: menu)
             .onAppear { _ = model.filterFacets }
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -1172,6 +1177,7 @@ struct BarIconFace: View {
     var isHovering = false
     var weight: Font.Weight = .regular
     var width = TopBar.iconSize
+    var height = TopBar.iconSize
     var fontSize = TopBar.iconFontSize
     /// A colour for an icon that's on (a filter in use), in place of the usual grey.
     var tint: Color?
@@ -1181,9 +1187,9 @@ struct BarIconFace: View {
             .font(.system(size: fontSize, weight: weight))
             .foregroundStyle(!enabled ? AnyShapeStyle(.quaternary) : tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
             .brightness(isHovering && enabled ? -0.15 : 0)
-            .frame(width: width, height: TopBar.iconSize)
+            .frame(width: width, height: height)
             .background {
-                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius(height: height), style: .continuous)
                     .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
             }
     }
@@ -1391,16 +1397,20 @@ struct BarMenu: View {
     var opensUpward = false
     /// A colour for an icon that's on (a filter in use).
     var tint: Color?
+    /// Its square: smaller beside the filter field, as tall as the field.
+    var size = TopBar.iconSize
     let menu: () -> NSMenu
     @State private var anchor = MenuAnchor.Holder()
     @State private var isHovering = false
 
-    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil, menu: @escaping () -> NSMenu) {
+    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil,
+         size: CGFloat = TopBar.iconSize, menu: @escaping () -> NSMenu) {
         self.title = title
         self.systemImage = systemImage
         self.help = help
         self.opensUpward = opensUpward
         self.tint = tint
+        self.size = size
         self.menu = menu
     }
 
@@ -1408,7 +1418,7 @@ struct BarMenu: View {
         if #available(macOS 26, *) {
             // Drawn as the other bar icons are; over it, an invisible system pull-down takes
             // the click, so macOS places the menu and opens it from the button.
-            BarIconFace(symbol: systemImage, isHovering: isHovering, tint: tint)
+            BarIconFace(symbol: systemImage, isHovering: isHovering, width: size, height: size, tint: tint)
                 .overlay {
                     GlassPullDown(title: title, systemImage: systemImage, help: help, opensUpward: opensUpward, menu: menu)
                 }

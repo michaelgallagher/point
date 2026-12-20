@@ -343,19 +343,20 @@ private struct NoteList: View {
                 if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
             }
             if showsSort {
-                FilterMenuButton(opensUpward: !atTop)
+                FilterMenuButton(opensUpward: !atTop, size: Self.fieldHeight)
                     .frame(height: Self.fieldHeight)
                 // A plain icon, as in the top bars. At the top, it's in the column's bar, beside
                 // the filter button (see `NoteListTopBar`).
                 if !atTop {
-                    SortButton(opensUpward: true)
+                    SortButton(opensUpward: true, size: Self.fieldHeight)
                         .frame(height: Self.fieldHeight)
                 }
             }
         }
         .padding(.leading, Self.fieldPadding)
-        // At the top, the filter menu's square under the sidebar button's in the bar above.
-        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset
+        // At the top, the filter menu's square centred under the sidebar button's in the bar
+        // above (its own a little smaller, as tall as the field).
+        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset + (TopBar.iconSize - Self.fieldHeight) / 2
                  : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
     }
 
