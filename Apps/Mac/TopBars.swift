@@ -69,9 +69,6 @@ enum TopBar {
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
     static let sidebarIconFontSize: CGFloat = 17
-    /// Back and forward's width each: the chevrons are thin, and a full circle each put them
-    /// far apart. Together they make a capsule, each shaded as its half on hover.
-    static let narrowArrowWidth: CGFloat = 24
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -194,7 +191,7 @@ struct PaneTabBar: View {
     private var leadingInset: CGFloat {
         // Back's chevron as far from the divider as the sidebar button's symbol is on the
         // other side of it (see `TopBar.dividerGap`).
-        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.narrowArrowWidth) : TopBar.edgeInset }
+        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.iconSize) : TopBar.edgeInset }
         return model.windowButtonsInset + (model.hidesSidebarButtonForWidth ? 0 : TopBar.sidebarButtonWidth)
     }
 
@@ -221,7 +218,7 @@ struct PaneTabBar: View {
         // row a little apart from the buttons either side.
         HStack(spacing: TopBar.tabRowGap) {
             if showsArrows {
-                BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
+                BackForwardButtons(paneIndex: paneIndex)
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
@@ -978,23 +975,69 @@ enum TabMenu {
     }
 }
 
-/// Back and forward through the side's current tab's history: two plain chevrons, side by side.
+/// Back and forward through the side's current tab's history: two plain chevrons, side by side,
+/// drawn as the tab row is. With the pointer over either, they sit in a capsule of the row's
+/// grey, with a line between them; over one that can be used, the line goes and a darker circle
+/// sits behind that one, as behind a tab's ×.
 private struct BackForwardButtons: View {
     @EnvironmentObject private var model: VaultModel
     let paneIndex: Int
-    /// In a narrow bar, closer together (see `TopBar.narrowArrowWidth`).
-    var isNarrow = false
+    @State private var hoversBack = false
+    @State private var hoversForward = false
 
     var body: some View {
-        let width = isNarrow ? TopBar.narrowArrowWidth : TopBar.iconSize
+        let canGoBack = model.canTravel(back: true, inPane: paneIndex)
+        let canGoForward = model.canTravel(back: false, inPane: paneIndex)
+        let isHovering = hoversBack || hoversForward
+        let showsCircle = (hoversBack && canGoBack) || (hoversForward && canGoForward)
         HStack(spacing: 0) {
-            BarIcon(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: model.canTravel(back: true, inPane: paneIndex), weight: .medium, width: width, shape: .leadingHalf) {
+            ArrowButton(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: canGoBack, isHovering: $hoversBack) {
                 model.travel(back: true, inPane: paneIndex)
             }
-            BarIcon(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: model.canTravel(back: false, inPane: paneIndex), weight: .medium, width: width, shape: .trailingHalf) {
+            ArrowButton(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: canGoForward, isHovering: $hoversForward) {
                 model.travel(back: false, inPane: paneIndex)
             }
         }
+        .background(Capsule().fill(PaneTabs.railColor).opacity(isHovering ? 1 : 0))
+        .overlay {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1, height: 14)
+                .opacity(isHovering && !showsCircle ? 1 : 0)
+        }
+        .animation(.easeOut(duration: 0.12), value: isHovering)
+        .animation(.easeOut(duration: 0.1), value: showsCircle)
+    }
+}
+
+/// Back or forward: the chevron, and a circle behind it with the pointer on it, inset in the
+/// capsule as a tab is in its row.
+private struct ArrowButton: View {
+    let symbol: String
+    let label: String
+    let help: String
+    let enabled: Bool
+    @Binding var isHovering: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let isLit = isHovering && enabled
+        Image(systemName: symbol)
+            .font(.system(size: TopBar.iconFontSize, weight: .medium))
+            .foregroundStyle(!enabled ? AnyShapeStyle(.quaternary) : isLit ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .frame(width: TopBar.iconSize, height: TopBar.iconSize)
+            .background {
+                Circle()
+                    .fill(TopBar.hoverColor)
+                    .padding(PaneTabs.inset)
+                    .opacity(isLit ? 1 : 0)
+            }
+            .allowsHitTesting(false) // The click area below takes the clicks.
+            .background(ClickArea(enabled: enabled, help: help, action: action, onHover: { isHovering = $0 }))
+            .accessibilityElement()
+            .accessibilityLabel(label)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if enabled { action() } }
     }
 }
 
@@ -1178,13 +1221,6 @@ struct BarIconFace: View {
     var fontSize = TopBar.iconFontSize
     /// A colour for an icon that's on (a filter in use), in place of the usual grey.
     var tint: Color?
-    var shape = Shape.circle
-
-    /// What's shaded on hover: a circle, or for two buttons that make one capsule (back and
-    /// forward), the half of it the button is.
-    enum Shape {
-        case circle, leadingHalf, trailingHalf
-    }
 
     var body: some View {
         Image(systemName: symbol)
@@ -1193,19 +1229,10 @@ struct BarIconFace: View {
             .brightness(isHovering && enabled ? -0.15 : 0)
             .frame(width: width, height: TopBar.iconSize)
             .background {
-                let fill = isHovering && enabled ? TopBar.selectedTabColor : .clear
-                let round = TopBar.iconSize / 2
-                switch shape {
-                case .circle:
-                    // No wider than the button.
-                    Circle()
-                        .fill(fill)
-                        .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
-                case .leadingHalf:
-                    UnevenRoundedRectangle(topLeadingRadius: round, bottomLeadingRadius: round, style: .continuous).fill(fill)
-                case .trailingHalf:
-                    UnevenRoundedRectangle(bottomTrailingRadius: round, topTrailingRadius: round, style: .continuous).fill(fill)
-                }
+                // No wider than the button.
+                Circle()
+                    .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
+                    .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
             }
     }
 }
@@ -1221,14 +1248,13 @@ struct BarIcon: View {
     var width = TopBar.iconSize
     var fontSize = TopBar.iconFontSize
     var tint: Color?
-    var shape = BarIconFace.Shape.circle
     /// Shaded as a pressed toggle (the filter tools showing).
     var isSelected = false
     let action: () -> Void
     @State private var isHovering = false
 
     var body: some View {
-        BarIconFace(symbol: symbol, enabled: enabled, isHovering: isHovering || isSelected, weight: weight, width: width, fontSize: fontSize, tint: tint, shape: shape)
+        BarIconFace(symbol: symbol, enabled: enabled, isHovering: isHovering || isSelected, weight: weight, width: width, fontSize: fontSize, tint: tint)
             .allowsHitTesting(false) // The click area below takes the clicks.
             // Hover from the click area, which checks where the pointer really is: SwiftUI's
             // own missed the pointer leaving as the button moved away from it (the sidebar
