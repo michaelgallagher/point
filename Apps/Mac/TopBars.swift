@@ -474,6 +474,14 @@ struct PaneTabs: View {
     /// The tab the pointer's over, whose dividers either side are hidden.
     @State private var hovered: VaultModel.NoteTab.ID?
 
+    /// A tab's tooltip: its whole title, which the tab may show shortened, and the folder its
+    /// note is in. None for a blank tab.
+    static func tooltip(title: String, noteID: Note.ID?) -> String {
+        guard let noteID else { return "" }
+        let folder = (noteID as NSString).deletingLastPathComponent
+        return folder.isEmpty ? title : "\(title)\n\(folder)"
+    }
+
     /// Where each tab starts along the row.
     private static func starts(_ layout: TabLayout) -> [CGFloat] {
         var x = inset
@@ -514,7 +522,7 @@ struct PaneTabs: View {
                         PaneTab(
                             id: tab.id,
                             title: layout.labels[index],
-                            help: tab.noteID ?? "",
+                            help: Self.tooltip(title: titles[index], noteID: tab.noteID),
                             isCurrent: index == pane.current,
                             isActiveSide: paneIndex == model.activePane,
                             showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current
@@ -890,8 +898,7 @@ struct PaneTab: View {
             // title bar would, and there the window takes any drag not claimed first.
             .background(TabMouseArea(id: id, title: title, select: select, close: close, closeEdge: .trailing,
                                      closeWidth: Self.closeWidth - Self.closeGap, selectsOnPress: true, shownPart: shownPart,
-                                     menu: menu, isHovering: $isHovering))
-            .help(help)
+                                     help: help, menu: menu, isHovering: $isHovering))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select() }
@@ -1521,6 +1528,9 @@ private struct TabMouseArea: NSViewRepresentable {
     /// The part of it in sight, across, in its own points, if not all of it: only that takes
     /// clicks and shows hover.
     var shownPart: ClosedRange<CGFloat>? = nil
+    /// Its tooltip, and the close button's.
+    var help = ""
+    var closeHelp = "Close tab"
     let menu: () -> NSMenu
     var draggedOut: () -> Void = {}
     @Binding var isHovering: Bool
@@ -1536,26 +1546,62 @@ private struct TabMouseArea: NSViewRepresentable {
         view.closeWidth = closeWidth
         view.selectsOnPress = selectsOnPress
         view.shownPart = shownPart
+        view.help = help
+        view.closeHelp = closeHelp
         view.makeMenu = menu
         view.draggedOut = draggedOut
         view.onHover = { isHovering = $0 }
     }
 
-    final class TabMouseView: NSView, NSDraggingSource {
+    final class TabMouseView: NSView, NSDraggingSource, NSViewToolTipOwner {
         var tabID: VaultModel.NoteTab.ID?
         var title = ""
         var select: () -> Void = {}
         var close: () -> Void = {}
-        var closeEdge = HorizontalEdge.trailing
-        var closeWidth: CGFloat = 0
+        var closeEdge = HorizontalEdge.trailing {
+            didSet { if closeEdge != oldValue { updateToolTips() } }
+        }
+        var closeWidth: CGFloat = 0 {
+            didSet { if closeWidth != oldValue { updateToolTips() } }
+        }
         var selectsOnPress = false
         var shownPart: ClosedRange<CGFloat>? {
             didSet { if shownPart != oldValue { syncHover() } }
+        }
+        var help = "" {
+            didSet { if help != oldValue { updateToolTips() } }
+        }
+        var closeHelp = "" {
+            didSet { if closeHelp != oldValue { updateToolTips() } }
         }
         var makeMenu: () -> NSMenu = { NSMenu() }
         var draggedOut: () -> Void = {}
         var onHover: (Bool) -> Void = { _ in }
         private var mouseDownAt: NSPoint?
+
+        // Tooltips, set here: SwiftUI's `.help` on the tab didn't show, as this view, beneath
+        // it, takes the pointer. Two areas, the close button's and the rest, so moving from
+        // one to the other brings up the other's.
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            updateToolTips()
+        }
+
+        private var closeRect: NSRect {
+            NSRect(x: closeEdge == .leading ? 0 : bounds.maxX - closeWidth, y: 0, width: closeWidth, height: bounds.height)
+        }
+
+        private func updateToolTips() {
+            removeAllToolTips()
+            let close = closeRect
+            let rest = NSRect(x: closeEdge == .leading ? close.maxX : 0, y: 0, width: bounds.width - close.width, height: bounds.height)
+            addToolTip(close, owner: self, userData: nil)
+            addToolTip(rest, owner: self, userData: nil)
+        }
+
+        func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+            isOverClose(point) ? closeHelp : help
+        }
 
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
