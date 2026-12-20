@@ -1677,10 +1677,18 @@ struct SidebarNoteRow: View {
     private var listMark: ListMark? { isList ? (showsDate ? .symbol : .label) : nil }
     enum ListMark { case symbol, label }
     private static let listSymbolWidth: CGFloat = 14
+    /// How far "List" is raised from the title's baseline, to centre it on the title: half
+    /// the difference between their capitals' heights.
+    @MainActor private static var listLabelLift: CGFloat = {
+        let title = NSFont.preferredFont(forTextStyle: .body), label = NSFont.preferredFont(forTextStyle: .caption1)
+        return ((title.capHeight - label.capHeight) / 2).rounded()
+    }()
     @MainActor private static var listLabelWidth: CGFloat = {
         let font = NSFont.preferredFont(forTextStyle: .caption1)
-        return ceil(("List" as NSString).size(withAttributes: [.font: font]).width) + 12
+        return ceil(("List" as NSString).size(withAttributes: [.font: font]).width) + listLabelPadding * 2
     }()
+    /// The room each side of "List", inside its shading.
+    private static let listLabelPadding: CGFloat = 7
 
     /// Each date label's width, measured once (the same dates come up again and again).
     @MainActor private static var dateWidths: [String: CGFloat] = [:]
@@ -1740,9 +1748,15 @@ struct SidebarNoteRow: View {
                     Text("List")
                         .font(.caption)
                         .fixedSize()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6)
-                        .background(Capsule().fill(Color.primary.opacity(0.07)))
+                        // On the selected row's blue: white, on a lighter shade, to stand out.
+                        .foregroundStyle(isEmphasized ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                        .padding(.horizontal, Self.listLabelPadding)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(isEmphasized ? Color.white.opacity(0.25) : Color.primary.opacity(0.07)))
+                        // Centred on the title's capitals, not sharing its baseline: on the
+                        // baseline, the smaller text and its shading sat low.
+                        .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + Self.listLabelLift }
                         .help("A list")
                 }
                 if showsDate {
