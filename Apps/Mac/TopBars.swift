@@ -33,12 +33,12 @@ enum TopBar {
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580
-    /// The gap between buttons in a bar (the HStack's spacing): none, since the icons have no
-    /// bezels and their own squares hold plenty of space around each symbol.
-    static let buttonSpacing: CGFloat = 0
+    /// The gap between controls in a bar (the HStack's spacing): between buttons' hover
+    /// squares, between them and the tab row, and between the filter field and its button.
+    /// (Back and forward, a pair, sit together.)
+    static let buttonSpacing: CGFloat = 6
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
-    /// window's edge, so its buttons never touch either. The tab row is as far from the
-    /// buttons either side of it.
+    /// window's edge, so its buttons never touch either.
     static let edgeInset: CGFloat = 6
     /// How far the sidebar button's symbol is from the divider beside it. Measured from the
     /// symbol, not its square, as the symbol nearly fills it.
@@ -214,10 +214,8 @@ struct PaneTabBar: View {
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu, the tabs'
-        // row as far from the buttons either side as they are from the divider and the
-        // window's edge.
-        HStack(spacing: TopBar.edgeInset) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu.
+        HStack(spacing: TopBar.buttonSpacing) {
             if showsArrows {
                 BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)
