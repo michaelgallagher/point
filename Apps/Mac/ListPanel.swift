@@ -162,31 +162,49 @@ struct ListFilters: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
                 .padding(.top, Self.barGap)
-            HStack(spacing: 4) {
+            HStack(spacing: Self.barButtonGap) {
                 Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
+                    // In line with the table's text; the buttons' text is in by their padding.
+                    .padding(.leading, BarTextButtonStyle.padding)
                 Spacer(minLength: 12)
                 sortMenu(short: true)
                 columnsMenu
                 Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: (page.fontSize * 4 / 3).rounded())
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, Self.barButtonGap + 2)
                 Button(action: page.newNote.make) {
-                    Label(page.newNote.title, systemImage: "plus")
+                    Self.barLabel(page.newNote.title, systemImage: "plus", fontSize: page.fontSize)
                         .fontWeight(.semibold)
                 }
-                .buttonStyle(.link)
+                .buttonStyle(BarTextButtonStyle(fontSize: page.fontSize, tint: .accentColor))
                 .fixedSize()
                 .help("Make a note that's in this list: in its folder, of its type, with the values it asks for")
             }
             .font(.system(size: page.fontSize))
-            .padding(.horizontal, ListTable.edgeInset)
+            // The count's and New's text in line with the table's first and last columns'.
+            .padding(.horizontal, ListTable.edgeInset - BarTextButtonStyle.padding)
             // A row's height takes in the line at its foot; so does the bar's.
             .frame(height: page.barHeight - pixelLength)
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
         }
+    }
+
+    /// The room between the bar's buttons: their shading nearly meets, their text is apart.
+    static let barButtonGap: CGFloat = 2
+
+    /// A bar button's face: its symbol, then its name, a set gap apart, the symbol a little
+    /// smaller than the text, as the sidebar's are.
+    static func barLabel(_ title: String, systemImage: String, fontSize: CGFloat) -> some View {
+        HStack(spacing: (fontSize * 0.4).rounded()) {
+            Image(systemName: systemImage)
+                .font(.system(size: (fontSize * 0.9).rounded(), weight: .medium))
+            Text(title)
+                .lineLimit(1)
+        }
+        .fixedSize()
     }
 
     /// What it lists: "All of" (click for any), then its folders, tags and conditions as
@@ -338,20 +356,26 @@ struct ListFilters: View {
                 }
             }
         } label: {
-            Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))",
-                  systemImage: current.descending ? "arrow.down" : "arrow.up")
-                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
+            let symbol = current.descending ? "arrow.down" : "arrow.up"
+            if let page, page.part == .bar {
+                Self.barLabel(ListTable.heading(Self.name(of: current.key)), systemImage: symbol, fontSize: page.fontSize)
+            } else {
+                Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))", systemImage: symbol)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .modifier(MenuLook(inBar: page?.part == .bar))
+        .help("Sort")
+        .modifier(MenuLook(barFontSize: page?.part == .bar ? page?.fontSize : nil))
     }
 
-    /// The order and columns menus: in a list note's bar, drawn as SwiftUI draws them, in the
-    /// bar's text size (which an AppKit borderless menu ignores); elsewhere, borderless.
+    /// The order and columns menus: in a list note's bar, as its other buttons, in the bar's
+    /// text size (which an AppKit borderless menu ignores); elsewhere, borderless.
     private struct MenuLook: ViewModifier {
-        let inBar: Bool
+        /// The bar's text size, in a list note's bar.
+        let barFontSize: CGFloat?
         func body(content: Content) -> some View {
-            if inBar {
-                content.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            if let barFontSize {
+                content.menuStyle(.button).buttonStyle(BarTextButtonStyle(fontSize: barFontSize)).menuIndicator(.hidden).fixedSize()
             } else {
                 content.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
@@ -435,10 +459,51 @@ struct ListFilters: View {
                 }
             }
         } label: {
-            Label("Columns", systemImage: "tablecells")
-                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
+            if let page, page.part == .bar {
+                Self.barLabel("Columns", systemImage: "tablecells", fontSize: page.fontSize)
+            } else {
+                Label("Columns", systemImage: "tablecells")
+                    .foregroundStyle(.secondary)
+            }
         }
-        .modifier(MenuLook(inBar: page?.part == .bar))
+        .help("Choose the columns")
+        .modifier(MenuLook(barFontSize: page?.part == .bar ? page?.fontSize : nil))
+    }
+}
+
+/// A button in a list note's bar (its order, its columns, New): its text with room each
+/// side, on a rounded shade under the pointer, darker while pressed, as the top bar's icons are.
+/// Its height and padding scale with the bar's text, as ⌘+ and ⌘− change it.
+private struct BarTextButtonStyle: ButtonStyle {
+    let fontSize: CGFloat
+    /// Its text's colour: New's is the accent colour.
+    var tint: Color = .primary
+    /// How far its text is in from its shading's ends.
+    static let padding: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, height: (fontSize * 2).rounded(), tint: tint)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let height: CGFloat
+        let tint: Color
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(tint)
+                .padding(.horizontal, BarTextButtonStyle.padding)
+                .frame(height: height)
+                .background {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0))
+                }
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+                .animation(.easeOut(duration: 0.1), value: isHovered)
+        }
     }
 }
 
