@@ -1670,10 +1670,16 @@ private struct TabMouseArea: NSViewRepresentable {
             }
         }
 
+        /// Its own tracking area, the only one it replaces: the tooltips' areas are tracking
+        /// areas too, and removing every one took them away.
+        private var hoverArea: NSTrackingArea?
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+            if let hoverArea { removeTrackingArea(hoverArea) }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            hoverArea = area
             syncHover()
         }
 
