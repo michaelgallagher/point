@@ -41,19 +41,17 @@ enum TopBar {
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
     /// window's edge, so its buttons never touch either.
     static let edgeInset: CGFloat = 6
-    /// How far the nearest drawn part of a button is from the divider beside it: the sidebar
-    /// button's symbol on the sidebar's side, the back arrow on the notes' side. Measured from
-    /// the symbols, not their squares, as the sidebar symbol nearly fills its square and the
-    /// chevron is thin in the middle of its own.
+    /// How far the sidebar button's symbol is from the divider beside it. Measured from the
+    /// symbol, not its circle, as the symbol nearly fills it.
     static let dividerGap: CGFloat = 16
     private static let sidebarSymbolWidth: CGFloat = 20
     /// How far the sidebar symbol is inside its square.
     static let sidebarSymbolInset: CGFloat = (iconSize - sidebarSymbolWidth) / 2
-    private static let chevronWidth: CGFloat = 8
-    /// The sidebar button's square from the sidebar's edge.
+    /// The sidebar button's circle from the sidebar's edge. Back and forward's capsule is as far
+    /// from the divider on the other side.
     static let sidebarButtonInset: CGFloat = dividerGap - (iconSize - sidebarSymbolWidth) / 2
-    /// Back's square from the divider, at its width.
-    static func arrowInset(width: CGFloat) -> CGFloat { max(dividerGap - (width - chevronWidth) / 2, 0) }
+    /// Between back's and forward's chevrons.
+    static let arrowSpacing: CGFloat = 24
 
     /// The top bar's background, in every layout: the page's own colour.
     static let barColor = Color(nsColor: .textBackgroundColor)
@@ -189,9 +187,9 @@ struct PaneTabBar: View {
     /// The tabs' row: past the window buttons and the sidebar button when the sidebar is
     /// hidden; otherwise just past the sidebar's edge or the divider.
     private var leadingInset: CGFloat {
-        // Back's chevron as far from the divider as the sidebar button's symbol is on the
-        // other side of it (see `TopBar.dividerGap`).
-        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.iconSize) : TopBar.edgeInset }
+        // Back and forward's capsule as far from the divider as the sidebar button's circle is
+        // on the other side of it.
+        guard startsAtWindowEdge else { return showsArrows ? TopBar.sidebarButtonInset : TopBar.edgeInset }
         return model.windowButtonsInset + (model.hidesSidebarButtonForWidth ? 0 : TopBar.sidebarButtonWidth)
     }
 
@@ -975,10 +973,10 @@ enum TabMenu {
     }
 }
 
-/// Back and forward through the side's current tab's history: two plain chevrons, side by side,
-/// drawn as the tab row is. With the pointer over either, they sit in a capsule of the row's
-/// grey, with a line between them; over one that can be used, the line goes and a darker circle
-/// sits behind that one, as behind a tab's ×.
+/// Back and forward through the side's current tab's history: two plain chevrons, close
+/// together. With the pointer over either, they sit in a capsule of the tab row's grey; over
+/// one that can be used, a darker circle sits behind it, as behind a tab's ×. The two circles
+/// overlap, each centred on its end of the capsule; only one shows at a time.
 private struct BackForwardButtons: View {
     @EnvironmentObject private var model: VaultModel
     let paneIndex: Int
@@ -989,34 +987,30 @@ private struct BackForwardButtons: View {
         let canGoBack = model.canTravel(back: true, inPane: paneIndex)
         let canGoForward = model.canTravel(back: false, inPane: paneIndex)
         let isHovering = hoversBack || hoversForward
-        let showsCircle = (hoversBack && canGoBack) || (hoversForward && canGoForward)
         HStack(spacing: 0) {
-            ArrowButton(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: canGoBack, isHovering: $hoversBack) {
+            ArrowButton(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: canGoBack, edge: .leading, isHovering: $hoversBack) {
                 model.travel(back: true, inPane: paneIndex)
             }
-            ArrowButton(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: canGoForward, isHovering: $hoversForward) {
+            ArrowButton(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: canGoForward, edge: .trailing, isHovering: $hoversForward) {
                 model.travel(back: false, inPane: paneIndex)
             }
         }
         .background(Capsule().fill(PaneTabs.railColor).opacity(isHovering ? 1 : 0))
-        .overlay {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(width: 1, height: 14)
-                .opacity(isHovering && !showsCircle ? 1 : 0)
-        }
         .animation(.easeOut(duration: 0.12), value: isHovering)
-        .animation(.easeOut(duration: 0.1), value: showsCircle)
     }
 }
 
 /// Back or forward: the chevron, and a circle behind it with the pointer on it, inset in the
-/// capsule as a tab is in its row.
+/// capsule as a tab is in its row. Its own room is its end of the capsule up to halfway to the
+/// other chevron, so a click goes to the nearer one; its circle reaches past that, under the
+/// other's room.
 private struct ArrowButton: View {
     let symbol: String
     let label: String
     let help: String
     let enabled: Bool
+    /// Which end of the capsule it's at.
+    let edge: HorizontalEdge
     @Binding var isHovering: Bool
     let action: () -> Void
 
@@ -1032,6 +1026,8 @@ private struct ArrowButton: View {
                     .padding(PaneTabs.inset)
                     .opacity(isLit ? 1 : 0)
             }
+            .animation(.easeOut(duration: 0.1), value: isLit)
+            .frame(width: TopBar.iconSize / 2 + TopBar.arrowSpacing / 2, alignment: edge == .leading ? .leading : .trailing)
             .allowsHitTesting(false) // The click area below takes the clicks.
             .background(ClickArea(enabled: enabled, help: help, action: action, onHover: { isHovering = $0 }))
             .accessibilityElement()
