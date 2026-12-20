@@ -23,10 +23,8 @@ On `main`, which has everything so far.
 - Run the package tests (`swift test` in each of `Packages/*`): not run since the Mac's minimum went to macOS 26.
 - Remove the code kept for systems before macOS 26: about 28 `#available` checks and the fallbacks they guard (see [Architecture](plan/architecture.md)).
 
-**To do, from the tab polish (20 December, on `tab-polish`):**
-- If the capsule tabs stay: shade the bar's icon buttons in a circle on hover, not a rounded square, as macOS 26's own toolbar buttons are, so the bar matches the tabs.
 
-**Not merged into `main`:** design experiments `animating-the-cursor`, `simple-but-bigger`, `tighter-and-lighter`, `capsules` and `skinny-bar`. Also `tab-polish` (20 December), waiting to be tried: tab tooltips with the whole title and folder, a bigger × with its own hover, a minimum tab width, and capsule tabs.
+**Not merged into `main`:** design experiments `animating-the-cursor`, `simple-but-bigger`, `tighter-and-lighter`, `capsules` and `skinny-bar`. Also `tab-polish` (20 December), waiting to be tried: tab tooltips with the whole title and folder, a bigger × with its own hover, a minimum tab width, capsule tabs, and the bar's buttons shaded in circles (the path's folders in capsules) to match.
 
 ## Next: a week on Point alone, Mac and iPhone (from 10 November 2026)
 
