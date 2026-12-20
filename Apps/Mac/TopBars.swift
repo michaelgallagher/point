@@ -37,21 +37,17 @@ enum TopBar {
     /// bezels and their own squares hold plenty of space around each symbol.
     static let buttonSpacing: CGFloat = 0
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
-    /// window's edge, so its buttons never touch either.
+    /// window's edge, so its buttons never touch either. The tab row is as far from the
+    /// buttons either side of it.
     static let edgeInset: CGFloat = 6
-    /// How far the nearest drawn part of a button is from the divider beside it: the sidebar
-    /// button's symbol on the sidebar's side, the back arrow on the notes' side. Measured from
-    /// the symbols, not their squares, as the sidebar symbol nearly fills its square and the
-    /// chevron is thin in the middle of its own.
+    /// How far the sidebar button's symbol is from the divider beside it. Measured from the
+    /// symbol, not its square, as the symbol nearly fills it.
     static let dividerGap: CGFloat = 16
     private static let sidebarSymbolWidth: CGFloat = 20
     /// How far the sidebar symbol is inside its square.
     static let sidebarSymbolInset: CGFloat = (iconSize - sidebarSymbolWidth) / 2
-    private static let chevronWidth: CGFloat = 8
     /// The sidebar button's square from the sidebar's edge.
     static let sidebarButtonInset: CGFloat = dividerGap - (iconSize - sidebarSymbolWidth) / 2
-    /// Back's square from the divider, at its width.
-    static func arrowInset(width: CGFloat) -> CGFloat { max(dividerGap - (width - chevronWidth) / 2, 0) }
 
     /// The top bar's background, in every layout: the page's own colour.
     static let barColor = Color(nsColor: .textBackgroundColor)
@@ -195,9 +191,7 @@ struct PaneTabBar: View {
     /// The tabs' row: past the window buttons and the sidebar button when the sidebar is
     /// hidden; otherwise just past the sidebar's edge or the divider.
     private var leadingInset: CGFloat {
-        // Back's chevron as far from the divider as the sidebar button's symbol is on the
-        // other side of it (see `TopBar.dividerGap`).
-        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.narrowArrowWidth) : TopBar.edgeInset }
+        guard startsAtWindowEdge else { return TopBar.edgeInset }
         return model.windowButtonsInset + (model.hidesSidebarButtonForWidth ? 0 : TopBar.sidebarButtonWidth)
     }
 
@@ -220,21 +214,23 @@ struct PaneTabBar: View {
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu. A little
-        // between the tabs' row and the buttons, so a tab's never right against a button's
-        // shading.
-        HStack(spacing: PaneTabs.inset) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu, the tabs'
+        // row as far from the buttons either side as they are from the divider and the
+        // window's edge.
+        HStack(spacing: TopBar.edgeInset) {
             if showsArrows {
                 BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
-            // For a clip: Read, or while reading, your notes, Aa and Edit.
-            if let noteID = pane.tab.noteID, model.note(noteID) != nil {
-                ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
-            }
-            if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
-                PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+            HStack(spacing: TopBar.buttonSpacing) {
+                // For a clip: Read, or while reading, your notes, Aa and Edit.
+                if let noteID = pane.tab.noteID, model.note(noteID) != nil {
+                    ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
+                }
+                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                    PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
