@@ -814,6 +814,8 @@ struct PaneTab: View {
     /// Told when the pointer comes onto the tab or leaves it.
     let hover: (Bool) -> Void
     @State private var isHovering = false
+    /// Whether the pointer is on the close button.
+    @State private var isOverClose = false
 
     /// As tall as a sidebar row's selection, as measured from the window on macOS 26.
     static let height: CGFloat = 32
@@ -824,10 +826,13 @@ struct PaneTab: View {
     /// After the title.
     static let trailingPadding: CGFloat = 10
     /// The close button's room at the tab's end, shown on hover over the end of the title.
-    static let closeWidth: CGFloat = closeGap + 20 + closeTrailing
+    static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
-    static let closeTrailing: CGFloat = 4
+    /// The close button's circle, shaded with the pointer on it.
+    static let closeSize: CGFloat = 20
+    /// After the close button: its circle centred where the tab's rounded end is.
+    static let closeTrailing: CGFloat = (height - closeSize) / 2
     /// The title, raised from the middle: centred by its line height, which counts room for
     /// descenders, it looked low.
     static let titleRaise: CGFloat = 1
@@ -866,9 +871,11 @@ struct PaneTab: View {
             .overlay(alignment: .trailing) {
                 // Only on hover. Clicked through the tab's mouse area, which knows where it is.
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: Self.closeWidth - Self.closeGap - Self.closeTrailing, height: Self.height)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(isOverClose ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .frame(width: Self.closeSize, height: Self.closeSize)
+                    .background(Circle().fill(TopBar.hoverColor).opacity(isOverClose ? 1 : 0))
+                    .frame(height: Self.height)
                     .padding(.trailing, Self.closeTrailing)
                     .opacity(isHovering ? 1 : 0)
             }
@@ -892,13 +899,14 @@ struct PaneTab: View {
                 }
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .animation(.easeOut(duration: 0.1), value: isOverClose)
             .onChange(of: isHovering) { hover($0) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
             .background(TabMouseArea(id: id, title: title, select: select, close: close, closeEdge: .trailing,
                                      closeWidth: Self.closeWidth - Self.closeGap, selectsOnPress: true, shownPart: shownPart,
-                                     help: help, menu: menu, isHovering: $isHovering))
+                                     help: help, menu: menu, isHovering: $isHovering, isOverClose: $isOverClose))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select() }
@@ -1534,6 +1542,7 @@ private struct TabMouseArea: NSViewRepresentable {
     let menu: () -> NSMenu
     var draggedOut: () -> Void = {}
     @Binding var isHovering: Bool
+    @Binding var isOverClose: Bool
 
     func makeNSView(context: Context) -> TabMouseView { TabMouseView() }
 
@@ -1551,6 +1560,7 @@ private struct TabMouseArea: NSViewRepresentable {
         view.makeMenu = menu
         view.draggedOut = draggedOut
         view.onHover = { isHovering = $0 }
+        view.onCloseHover = { isOverClose = $0 }
     }
 
     final class TabMouseView: NSView, NSDraggingSource, NSViewToolTipOwner {
@@ -1577,6 +1587,8 @@ private struct TabMouseArea: NSViewRepresentable {
         var makeMenu: () -> NSMenu = { NSMenu() }
         var draggedOut: () -> Void = {}
         var onHover: (Bool) -> Void = { _ in }
+        /// Told when the pointer comes onto the close button or leaves it.
+        var onCloseHover: (Bool) -> Void = { _ in }
         private var mouseDownAt: NSPoint?
 
         // Tooltips, set here: SwiftUI's `.help` on the tab didn't show, as this view, beneath
@@ -1618,8 +1630,10 @@ private struct TabMouseArea: NSViewRepresentable {
             closeEdge == .leading ? point.x < closeWidth : point.x > bounds.maxX - closeWidth
         }
 
-        /// Whether the pointer is over the tab, as last told to SwiftUI.
+        /// Whether the pointer is over the tab, and over its close button, as last told to
+        /// SwiftUI.
         private var isInside = false
+        private var isInsideClose = false
 
         /// Checks where the pointer actually is. Entered and exited events alone leave a tab
         /// shaded when it moves out from under a still pointer (a tab closed or moved, the
@@ -1627,12 +1641,20 @@ private struct TabMouseArea: NSViewRepresentable {
         /// seems to have changed: a row moved by a drag can get a fresh view, whose own record
         /// differs from the row's.
         private func syncHover(leaving: Bool = false, always: Bool = false) {
-            var inside = false
+            var inside = false, insideClose = false
             if !leaving, let window, !isHiddenOrHasHiddenAncestor {
                 // Its bounds as well as what's visible: in a scrolling list, the visible rect
                 // can come back as the whole list's.
                 let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
                 inside = bounds.contains(point) && isShown(point)
+                insideClose = inside && isOverClose(point)
+            }
+            if always || insideClose != isInsideClose {
+                isInsideClose = insideClose
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, isInsideClose == insideClose else { return }
+                    onCloseHover(insideClose)
+                }
             }
             guard always || inside != isInside else { return }
             isInside = inside
