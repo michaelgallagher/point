@@ -829,9 +829,10 @@ struct PaneTab: View {
     static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
-    /// The close button's circle, shaded with the pointer on it.
+    /// The close button's square, shaded with the pointer on it, as Safari's is.
     static let closeSize: CGFloat = 20
-    /// After the close button: its circle centred where the tab's rounded end is.
+    static let closeCornerRadius: CGFloat = 5
+    /// After the close button: as far from the tab's end as from its top and bottom.
     static let closeTrailing: CGFloat = (height - closeSize) / 2
     /// The title, raised from the middle: centred by its line height, which counts room for
     /// descenders, it looked low.
@@ -874,7 +875,7 @@ struct PaneTab: View {
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(isOverClose ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                     .frame(width: Self.closeSize, height: Self.closeSize)
-                    .background(Circle().fill(TopBar.hoverColor).opacity(isOverClose ? 1 : 0))
+                    .background(RoundedRectangle(cornerRadius: Self.closeCornerRadius, style: .continuous).fill(TopBar.hoverColor).opacity(isOverClose ? 1 : 0))
                     .frame(height: Self.height)
                     .padding(.trailing, Self.closeTrailing)
                     .opacity(isHovering ? 1 : 0)
