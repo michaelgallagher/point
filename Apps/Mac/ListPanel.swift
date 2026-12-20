@@ -255,9 +255,11 @@ struct ListFilters: View {
         }
     }
 
-    /// A token's height, near enough (Edit filters is centred on the first line's), and the
-    /// room between the tokens and the bar.
-    static let tokenHeight: CGFloat = 22, barGap: CGFloat = 18
+    /// A token's height (a bar button's, at the callout size), and the room between the
+    /// tokens and the bar.
+    static let tokenHeight: CGFloat = (tokenFontSize * 2).rounded(), barGap: CGFloat = 18
+    /// The tokens' text size: the callout size they're drawn in.
+    static var tokenFontSize: CGFloat { NSFont.preferredFont(forTextStyle: .callout).pointSize }
 
     // MARK: A `list` block's header
 
@@ -478,8 +480,8 @@ private struct BarTextButtonStyle: ButtonStyle {
     let fontSize: CGFloat
     /// Its text's colour: New's is the accent colour.
     var tint: Color = .primary
-    /// How far its text is in from its shading's ends.
-    static let padding: CGFloat = 8
+    /// How far its text is in from its shading's ends, and its corners.
+    static let padding: CGFloat = 8, cornerRadius: CGFloat = 6
 
     func makeBody(configuration: Configuration) -> some View {
         Face(configuration: configuration, height: (fontSize * 2).rounded(), tint: tint)
@@ -497,17 +499,21 @@ private struct BarTextButtonStyle: ButtonStyle {
                 .padding(.horizontal, BarTextButtonStyle.padding)
                 .frame(height: height)
                 .background {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous)
                         .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0))
                 }
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
+                // A pointing hand, as over the table's rows: in the note, the text's I-beam otherwise.
+                .pointingHand()
                 .animation(.easeOut(duration: 0.1), value: isHovered)
         }
     }
 }
 
-/// A filter, drawn as a token.
+/// A filter, drawn as a token: shaped as the bar's buttons are (see `BarTextButtonStyle`),
+/// its symbol and name the same gap apart, on a light shade that darkens under the pointer,
+/// where a click opens it.
 private struct ChipLabel: View {
     let text: String
     let systemImage: String
@@ -516,34 +522,45 @@ private struct ChipLabel: View {
     /// With a button to take it away, if given.
     var remove: (() -> Void)?
     @State private var isHovered = false
+    @State private var isOverRemove = false
 
     var body: some View {
-        HStack(spacing: 4) {
+        let fontSize = ListFilters.tokenFontSize
+        HStack(spacing: (fontSize * 0.4).rounded()) {
             Image(systemName: systemImage)
-                .font(.caption)
+                .font(.system(size: (fontSize * 0.9).rounded(), weight: .medium))
                 .foregroundStyle(.secondary)
             Text(text)
                 .lineLimit(1)
             if let remove {
                 Button(action: remove) {
                     Image(systemName: "xmark")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(isHovered ? .primary : .tertiary)
+                        .font(.system(size: (fontSize * 0.7).rounded(), weight: .semibold))
+                        .foregroundStyle(isOverRemove ? .primary : .secondary)
+                        .frame(width: 16, height: 16)
+                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(Color.primary.opacity(isOverRemove ? 0.1 : 0)))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .onHover { isOverRemove = $0 }
                 .help("Remove")
             }
         }
+        .fixedSize()
+        .padding(.leading, BarTextButtonStyle.padding)
+        // The × has room of its own: a little less beyond it.
+        .padding(.trailing, remove == nil ? BarTextButtonStyle.padding : 4)
+        .frame(height: ListFilters.tokenHeight)
+        .background(RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous)
+            .fill(Color.primary.opacity(isHovered && open != nil && !isOverRemove ? 0.12 : 0.07)))
+        .contentShape(RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous))
         .onHover { isHovered = $0 }
         .onTapGesture { open?() }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 3)
-        // Darker, with a pointing hand, under the pointer: a click opens it.
-        .background(Capsule().fill(Color.primary.opacity(isHovered && open != nil ? 0.16 : 0.07)))
-        .overlay(Capsule().strokeBorder(Color.primary.opacity(isHovered && open != nil ? 0.18 : 0), lineWidth: 1))
-        .contentShape(Capsule())
+        // A pointing hand, as over the table's rows: in the note, the text's I-beam otherwise.
         .pointingHand()
         .animation(.easeOut(duration: 0.1), value: isHovered)
+        .animation(.easeOut(duration: 0.1), value: isOverRemove)
     }
 }
 
@@ -557,19 +574,17 @@ private struct AddFilterButton: View {
     @State private var isHovered = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous)
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.caption)
-                Text(title)
-            }
+            ListFilters.barLabel(title, systemImage: systemImage, fontSize: ListFilters.tokenFontSize)
                 .foregroundStyle(isHovered ? .primary : .secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(isHovered ? 0.4 : 0.18), lineWidth: 1))
-                .contentShape(Capsule())
+                .padding(.horizontal, BarTextButtonStyle.padding)
+                .frame(height: ListFilters.tokenHeight)
+                .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.4 : 0.18), lineWidth: 1))
+                .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .fixedSize()
         .onHover { isHovered = $0 }
         .pointingHand()
         .animation(.easeOut(duration: 0.1), value: isHovered)
