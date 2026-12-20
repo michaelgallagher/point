@@ -33,9 +33,11 @@ enum TopBar {
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580
-    /// The gap between buttons in a bar (the HStack's spacing): small, since the icons have no
-    /// bezels and their own squares hold some space around each symbol.
-    static let buttonSpacing: CGFloat = 4
+    /// The gap between buttons in a bar (the HStack's spacing): none, as the icons have no
+    /// bezels and their own circles hold plenty of space around each symbol.
+    static let buttonSpacing: CGFloat = 0
+    /// Between the tab row and the buttons either side of it.
+    static let tabRowGap: CGFloat = 6
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
     /// window's edge, so its buttons never touch either.
     static let edgeInset: CGFloat = 6
@@ -60,15 +62,16 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
-    static let iconSize: CGFloat = 28
+    /// A bar's icons: the symbol alone, in a circle this size, shaded on hover. As tall as the
+    /// tab row, as Rex's are.
+    static let iconSize: CGFloat = 36 // PaneTabs.height
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
     static let sidebarIconFontSize: CGFloat = 17
-    /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
-    /// square they look far apart.
-    static let narrowArrowWidth: CGFloat = 22
+    /// Back and forward's width each: the chevrons are thin, and a full circle each put them
+    /// far apart. Together they make a capsule, each shaded as its half on hover.
+    static let narrowArrowWidth: CGFloat = 24
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -209,26 +212,27 @@ struct PaneTabBar: View {
     /// the sidebar button does.
     private var showsArrows: Bool { !model.isNarrow(sideWidth: sideWidth) }
 
-    /// As far from the side's edge as from the top of the bar, so the menu's hover square sits
+    /// As far from the side's edge as from the top of the bar, so the menu's hover circle sits
     /// evenly in the corner.
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu. The tabs'
-        // row has its own inset around them, so less between: a tab is the same gap from a
-        // button as buttons are from each other.
-        HStack(spacing: TopBar.buttonSpacing - PaneTabs.inset) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu, the tab
+        // row a little apart from the buttons either side.
+        HStack(spacing: TopBar.tabRowGap) {
             if showsArrows {
                 BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
-            // For a clip: Read, or while reading, your notes, Aa and Edit.
-            if let noteID = pane.tab.noteID, model.note(noteID) != nil {
-                ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
-            }
-            if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
-                PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+            HStack(spacing: TopBar.buttonSpacing) {
+                // For a clip: Read, or while reading, your notes, Aa and Edit.
+                if let noteID = pane.tab.noteID, model.note(noteID) != nil {
+                    ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
+                }
+                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                    PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -984,10 +988,10 @@ private struct BackForwardButtons: View {
     var body: some View {
         let width = isNarrow ? TopBar.narrowArrowWidth : TopBar.iconSize
         HStack(spacing: 0) {
-            BarIcon(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: model.canTravel(back: true, inPane: paneIndex), weight: .medium, width: width) {
+            BarIcon(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: model.canTravel(back: true, inPane: paneIndex), weight: .medium, width: width, shape: .leadingHalf) {
                 model.travel(back: true, inPane: paneIndex)
             }
-            BarIcon(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: model.canTravel(back: false, inPane: paneIndex), weight: .medium, width: width) {
+            BarIcon(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: model.canTravel(back: false, inPane: paneIndex), weight: .medium, width: width, shape: .trailingHalf) {
                 model.travel(back: false, inPane: paneIndex)
             }
         }
@@ -1174,6 +1178,13 @@ struct BarIconFace: View {
     var fontSize = TopBar.iconFontSize
     /// A colour for an icon that's on (a filter in use), in place of the usual grey.
     var tint: Color?
+    var shape = Shape.circle
+
+    /// What's shaded on hover: a circle, or for two buttons that make one capsule (back and
+    /// forward), the half of it the button is.
+    enum Shape {
+        case circle, leadingHalf, trailingHalf
+    }
 
     var body: some View {
         Image(systemName: symbol)
@@ -1182,11 +1193,19 @@ struct BarIconFace: View {
             .brightness(isHovering && enabled ? -0.15 : 0)
             .frame(width: width, height: TopBar.iconSize)
             .background {
-                // No wider than the button, so a narrow one's (back and forward, side by side)
-                // doesn't spill onto its neighbour.
-                Circle()
-                    .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
-                    .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
+                let fill = isHovering && enabled ? TopBar.selectedTabColor : .clear
+                let round = TopBar.iconSize / 2
+                switch shape {
+                case .circle:
+                    // No wider than the button.
+                    Circle()
+                        .fill(fill)
+                        .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
+                case .leadingHalf:
+                    UnevenRoundedRectangle(topLeadingRadius: round, bottomLeadingRadius: round, style: .continuous).fill(fill)
+                case .trailingHalf:
+                    UnevenRoundedRectangle(bottomTrailingRadius: round, topTrailingRadius: round, style: .continuous).fill(fill)
+                }
             }
     }
 }
@@ -1202,13 +1221,14 @@ struct BarIcon: View {
     var width = TopBar.iconSize
     var fontSize = TopBar.iconFontSize
     var tint: Color?
+    var shape = BarIconFace.Shape.circle
     /// Shaded as a pressed toggle (the filter tools showing).
     var isSelected = false
     let action: () -> Void
     @State private var isHovering = false
 
     var body: some View {
-        BarIconFace(symbol: symbol, enabled: enabled, isHovering: isHovering || isSelected, weight: weight, width: width, fontSize: fontSize, tint: tint)
+        BarIconFace(symbol: symbol, enabled: enabled, isHovering: isHovering || isSelected, weight: weight, width: width, fontSize: fontSize, tint: tint, shape: shape)
             .allowsHitTesting(false) // The click area below takes the clicks.
             // Hover from the click area, which checks where the pointer really is: SwiftUI's
             // own missed the pointer leaving as the button moved away from it (the sidebar

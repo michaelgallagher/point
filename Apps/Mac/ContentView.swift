@@ -336,7 +336,7 @@ private struct NoteList: View {
 
     /// The field, and in two columns the filter and sort buttons beside it.
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
+        HStack(alignment: .bottom, spacing: atTop ? TopBar.tabRowGap : Self.fieldPadding - Self.sortInset) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
                         highlighted: $highlighted, dismissed: $dismissed, atTop: atTop, pick: pick) {
                 // Return opens the top note.
