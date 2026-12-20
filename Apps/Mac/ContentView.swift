@@ -318,7 +318,7 @@ private struct NoteList: View {
     /// How far the sort arrows sit inside their square (measured): taken off the room on
     /// each side of it, so the arrows are as far from the field and the column's edge as the
     /// field is from the other edge.
-    private static let sortInset: CGFloat = 6
+    private static let sortInset: CGFloat = 8
     /// The bar at the foot: the field, and as much room above it as below.
     private static let footHeight = fieldHeight + fieldPadding * 2
     /// At the top, the room above the field (the bar above has its own) and below it.
@@ -336,26 +336,27 @@ private struct NoteList: View {
 
     /// The field, and in two columns the filter and sort buttons beside it.
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
+        HStack(alignment: .bottom, spacing: atTop ? 4 : Self.fieldPadding - Self.sortInset) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
                         highlighted: $highlighted, dismissed: $dismissed, atTop: atTop, pick: pick) {
                 // Return opens the top note.
                 if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
             }
             if showsSort {
-                FilterMenuButton(opensUpward: !atTop)
+                FilterMenuButton(opensUpward: !atTop, size: Self.fieldHeight)
                     .frame(height: Self.fieldHeight)
                 // A plain icon, as in the top bars. At the top, it's in the column's bar, beside
                 // the filter button (see `NoteListTopBar`).
                 if !atTop {
-                    SortButton(opensUpward: true)
+                    SortButton(opensUpward: true, size: Self.fieldHeight)
                         .frame(height: Self.fieldHeight)
                 }
             }
         }
         .padding(.leading, Self.fieldPadding)
-        // At the top, the filter menu's square under the sidebar button's in the bar above.
-        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset
+        // At the top, the filter menu's square centred under the sidebar button's in the bar
+        // above (its own a little smaller, as tall as the field).
+        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset + (TopBar.iconSize - Self.fieldHeight) / 2
                  : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
     }
 

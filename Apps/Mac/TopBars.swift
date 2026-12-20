@@ -33,25 +33,21 @@ enum TopBar {
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580
-    /// The gap between buttons in a bar (the HStack's spacing): small, since the icons have no
-    /// bezels and their own squares hold some space around each symbol.
-    static let buttonSpacing: CGFloat = 4
+    /// The gap between buttons in a bar (the HStack's spacing): none, since the icons have no
+    /// bezels and their own squares hold plenty of space around each symbol.
+    static let buttonSpacing: CGFloat = 0
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
-    /// window's edge, so its buttons never touch either.
+    /// window's edge, so its buttons never touch either. The tab row is as far from the
+    /// buttons either side of it.
     static let edgeInset: CGFloat = 6
-    /// How far the nearest drawn part of a button is from the divider beside it: the sidebar
-    /// button's symbol on the sidebar's side, the back arrow on the notes' side. Measured from
-    /// the symbols, not their squares, as the sidebar symbol nearly fills its square and the
-    /// chevron is thin in the middle of its own.
+    /// How far the sidebar button's symbol is from the divider beside it. Measured from the
+    /// symbol, not its square, as the symbol nearly fills it.
     static let dividerGap: CGFloat = 16
     private static let sidebarSymbolWidth: CGFloat = 20
     /// How far the sidebar symbol is inside its square.
     static let sidebarSymbolInset: CGFloat = (iconSize - sidebarSymbolWidth) / 2
-    private static let chevronWidth: CGFloat = 8
     /// The sidebar button's square from the sidebar's edge.
     static let sidebarButtonInset: CGFloat = dividerGap - (iconSize - sidebarSymbolWidth) / 2
-    /// Back's square from the divider, at its width.
-    static func arrowInset(width: CGFloat) -> CGFloat { max(dividerGap - (width - chevronWidth) / 2, 0) }
 
     /// The top bar's background, in every layout: the page's own colour.
     static let barColor = Color(nsColor: .textBackgroundColor)
@@ -60,16 +56,21 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
-    static let iconSize: CGFloat = 28
+    /// A bar's icons: the symbol alone, in a square this size, shaded on hover. As tall as the
+    /// tab row (`PaneTabs.height`), so a hovered button lines up with it.
+    static let iconSize: CGFloat = 36
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
     static let sidebarIconFontSize: CGFloat = 17
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
-    static let narrowArrowWidth: CGFloat = 22
-    static let iconCornerRadius: CGFloat = 7
+    static let narrowArrowWidth: CGFloat = 28
+    /// As the tab row's corners (`PaneTabs.cornerRadius`).
+    static let iconCornerRadius: CGFloat = 10
+    /// The corners of a smaller square (beside the filter field), inside the full one's as a
+    /// tab's are inside the row's.
+    static func iconCornerRadius(height: CGFloat) -> CGFloat { max(iconCornerRadius - (iconSize - height) / 2, 0) }
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -190,9 +191,7 @@ struct PaneTabBar: View {
     /// The tabs' row: past the window buttons and the sidebar button when the sidebar is
     /// hidden; otherwise just past the sidebar's edge or the divider.
     private var leadingInset: CGFloat {
-        // Back's chevron as far from the divider as the sidebar button's symbol is on the
-        // other side of it (see `TopBar.dividerGap`).
-        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.narrowArrowWidth) : TopBar.edgeInset }
+        guard startsAtWindowEdge else { return TopBar.edgeInset }
         return model.windowButtonsInset + (model.hidesSidebarButtonForWidth ? 0 : TopBar.sidebarButtonWidth)
     }
 
@@ -215,21 +214,23 @@ struct PaneTabBar: View {
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu. The tabs'
-        // row has its own inset around them, so less between: a tab is the same gap from a
-        // button as buttons are from each other.
-        HStack(spacing: TopBar.buttonSpacing - PaneTabs.inset) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu, the tabs'
+        // row as far from the buttons either side as they are from the divider and the
+        // window's edge.
+        HStack(spacing: TopBar.edgeInset) {
             if showsArrows {
                 BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
-            // For a clip: Read, or while reading, your notes, Aa and Edit.
-            if let noteID = pane.tab.noteID, model.note(noteID) != nil {
-                ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
-            }
-            if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
-                PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+            HStack(spacing: TopBar.buttonSpacing) {
+                // For a clip: Read, or while reading, your notes, Aa and Edit.
+                if let noteID = pane.tab.noteID, model.note(noteID) != nil {
+                    ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
+                }
+                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                    PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -474,6 +475,14 @@ struct PaneTabs: View {
     /// The tab the pointer's over, whose dividers either side are hidden.
     @State private var hovered: VaultModel.NoteTab.ID?
 
+    /// A tab's tooltip: its whole title, which the tab may show shortened, and the folder its
+    /// note is in. None for a blank tab.
+    static func tooltip(title: String, noteID: Note.ID?) -> String {
+        guard let noteID else { return "" }
+        let folder = (noteID as NSString).deletingLastPathComponent
+        return folder.isEmpty ? title : "\(title)\n\(folder)"
+    }
+
     /// Where each tab starts along the row.
     private static func starts(_ layout: TabLayout) -> [CGFloat] {
         var x = inset
@@ -514,7 +523,7 @@ struct PaneTabs: View {
                         PaneTab(
                             id: tab.id,
                             title: layout.labels[index],
-                            help: tab.noteID ?? "",
+                            help: Self.tooltip(title: titles[index], noteID: tab.noteID),
                             isCurrent: index == pane.current,
                             isActiveSide: paneIndex == model.activePane,
                             showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current
@@ -806,20 +815,27 @@ struct PaneTab: View {
     /// Told when the pointer comes onto the tab or leaves it.
     let hover: (Bool) -> Void
     @State private var isHovering = false
+    /// Whether the pointer is on the close button.
+    @State private var isOverClose = false
 
     /// As tall as a sidebar row's selection, as measured from the window on macOS 26.
     static let height: CGFloat = 32
     static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
     static let fontSize: CGFloat = 13
-    /// Before the title.
-    static let leadingPadding: CGFloat = 10
-    /// After the title.
-    static let trailingPadding: CGFloat = 10
+    /// Before the title: as far in as the ×'s right edge is from the tab's end (the ×, 8 points
+    /// wide, is centred in its square), so the two look evenly placed.
+    static let leadingPadding: CGFloat = 12
+    /// After the title, the same, for a tab without the ×.
+    static let trailingPadding: CGFloat = 12
     /// The close button's room at the tab's end, shown on hover over the end of the title.
-    static let closeWidth: CGFloat = closeGap + 20 + closeTrailing
+    static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
-    static let closeTrailing: CGFloat = 4
+    /// The close button's square, shaded with the pointer on it, as Safari's is.
+    static let closeSize: CGFloat = 20
+    static let closeCornerRadius: CGFloat = 5
+    /// After the close button: as far from the tab's end as from its top and bottom.
+    static let closeTrailing: CGFloat = (height - closeSize) / 2
     /// The title, raised from the middle: centred by its line height, which counts room for
     /// descenders, it looked low.
     static let titleRaise: CGFloat = 1
@@ -858,9 +874,11 @@ struct PaneTab: View {
             .overlay(alignment: .trailing) {
                 // Only on hover. Clicked through the tab's mouse area, which knows where it is.
                 Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: Self.closeWidth - Self.closeGap - Self.closeTrailing, height: Self.height)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(isOverClose ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                    .frame(width: Self.closeSize, height: Self.closeSize)
+                    .background(RoundedRectangle(cornerRadius: Self.closeCornerRadius, style: .continuous).fill(TopBar.hoverColor).opacity(isOverClose ? 1 : 0))
+                    .frame(height: Self.height)
                     .padding(.trailing, Self.closeTrailing)
                     .opacity(isHovering ? 1 : 0)
             }
@@ -878,20 +896,20 @@ struct PaneTab: View {
                     shape
                         .fill(Self.selectedColor)
                         .opacity(isActiveSide ? 1 : 0.6)
-                        .shadow(color: .black.opacity(isActiveSide ? 0.12 : 0.06), radius: 1.5, y: 0.5)
+                        .shadow(color: .black.opacity(isActiveSide ? 0.15 : 0.075), radius: 2, y: 0.5)
                 } else if isHovering {
                     shape.fill(Self.hoverColor)
                 }
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
+            .animation(.easeOut(duration: 0.1), value: isOverClose)
             .onChange(of: isHovering) { hover($0) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
             .background(TabMouseArea(id: id, title: title, select: select, close: close, closeEdge: .trailing,
                                      closeWidth: Self.closeWidth - Self.closeGap, selectsOnPress: true, shownPart: shownPart,
-                                     menu: menu, isHovering: $isHovering))
-            .help(help)
+                                     help: help, menu: menu, isHovering: $isHovering, isOverClose: $isOverClose))
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { select() }
@@ -1042,6 +1060,7 @@ struct SortButton: View {
     @EnvironmentObject private var model: VaultModel
     /// At a list's foot, the menu opens above it.
     var opensUpward = false
+    var size = TopBar.iconSize
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
@@ -1054,7 +1073,7 @@ struct SortButton: View {
     }
 
     var body: some View {
-        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, menu: menu)
+        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, size: size, menu: menu)
     }
 }
 
@@ -1069,6 +1088,7 @@ struct FilterMenuButton: View {
     @EnvironmentObject private var filterTools: FilterToolsState
     /// At a list's foot, the menu opens above it; at its top, below.
     var opensUpward = true
+    var size = TopBar.iconSize
 
     /// How many tags and values a submenu lists, most used first.
     private static let listed = 25
@@ -1139,7 +1159,7 @@ struct FilterMenuButton: View {
         let symbol = model.browsingStyle == .twoColumns ? "list.bullet.badge.ellipsis"
             : isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
         BarMenu("Filter", systemImage: symbol,
-                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, menu: menu)
+                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, size: size, menu: menu)
             .onAppear { _ = model.filterFacets }
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -1153,6 +1173,7 @@ struct BarIconFace: View {
     var isHovering = false
     var weight: Font.Weight = .regular
     var width = TopBar.iconSize
+    var height = TopBar.iconSize
     var fontSize = TopBar.iconFontSize
     /// A colour for an icon that's on (a filter in use), in place of the usual grey.
     var tint: Color?
@@ -1162,9 +1183,9 @@ struct BarIconFace: View {
             .font(.system(size: fontSize, weight: weight))
             .foregroundStyle(!enabled ? AnyShapeStyle(.quaternary) : tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
             .brightness(isHovering && enabled ? -0.15 : 0)
-            .frame(width: width, height: TopBar.iconSize)
+            .frame(width: width, height: height)
             .background {
-                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius(height: height), style: .continuous)
                     .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
             }
     }
@@ -1372,16 +1393,20 @@ struct BarMenu: View {
     var opensUpward = false
     /// A colour for an icon that's on (a filter in use).
     var tint: Color?
+    /// Its square: smaller beside the filter field, as tall as the field.
+    var size = TopBar.iconSize
     let menu: () -> NSMenu
     @State private var anchor = MenuAnchor.Holder()
     @State private var isHovering = false
 
-    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil, menu: @escaping () -> NSMenu) {
+    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil,
+         size: CGFloat = TopBar.iconSize, menu: @escaping () -> NSMenu) {
         self.title = title
         self.systemImage = systemImage
         self.help = help
         self.opensUpward = opensUpward
         self.tint = tint
+        self.size = size
         self.menu = menu
     }
 
@@ -1389,7 +1414,7 @@ struct BarMenu: View {
         if #available(macOS 26, *) {
             // Drawn as the other bar icons are; over it, an invisible system pull-down takes
             // the click, so macOS places the menu and opens it from the button.
-            BarIconFace(symbol: systemImage, isHovering: isHovering, tint: tint)
+            BarIconFace(symbol: systemImage, isHovering: isHovering, width: size, height: size, tint: tint)
                 .overlay {
                     GlassPullDown(title: title, systemImage: systemImage, help: help, opensUpward: opensUpward, menu: menu)
                 }
@@ -1521,9 +1546,13 @@ private struct TabMouseArea: NSViewRepresentable {
     /// The part of it in sight, across, in its own points, if not all of it: only that takes
     /// clicks and shows hover.
     var shownPart: ClosedRange<CGFloat>? = nil
+    /// Its tooltip, and the close button's.
+    var help = ""
+    var closeHelp = "Close tab"
     let menu: () -> NSMenu
     var draggedOut: () -> Void = {}
     @Binding var isHovering: Bool
+    @Binding var isOverClose: Bool
 
     func makeNSView(context: Context) -> TabMouseView { TabMouseView() }
 
@@ -1536,26 +1565,65 @@ private struct TabMouseArea: NSViewRepresentable {
         view.closeWidth = closeWidth
         view.selectsOnPress = selectsOnPress
         view.shownPart = shownPart
+        view.help = help
+        view.closeHelp = closeHelp
         view.makeMenu = menu
         view.draggedOut = draggedOut
         view.onHover = { isHovering = $0 }
+        view.onCloseHover = { isOverClose = $0 }
     }
 
-    final class TabMouseView: NSView, NSDraggingSource {
+    final class TabMouseView: NSView, NSDraggingSource, NSViewToolTipOwner {
         var tabID: VaultModel.NoteTab.ID?
         var title = ""
         var select: () -> Void = {}
         var close: () -> Void = {}
-        var closeEdge = HorizontalEdge.trailing
-        var closeWidth: CGFloat = 0
+        var closeEdge = HorizontalEdge.trailing {
+            didSet { if closeEdge != oldValue { updateToolTips() } }
+        }
+        var closeWidth: CGFloat = 0 {
+            didSet { if closeWidth != oldValue { updateToolTips() } }
+        }
         var selectsOnPress = false
         var shownPart: ClosedRange<CGFloat>? {
             didSet { if shownPart != oldValue { syncHover() } }
         }
+        var help = "" {
+            didSet { if help != oldValue { updateToolTips() } }
+        }
+        var closeHelp = "" {
+            didSet { if closeHelp != oldValue { updateToolTips() } }
+        }
         var makeMenu: () -> NSMenu = { NSMenu() }
         var draggedOut: () -> Void = {}
         var onHover: (Bool) -> Void = { _ in }
+        /// Told when the pointer comes onto the close button or leaves it.
+        var onCloseHover: (Bool) -> Void = { _ in }
         private var mouseDownAt: NSPoint?
+
+        // Tooltips, set here: SwiftUI's `.help` on the tab didn't show, as this view, beneath
+        // it, takes the pointer. Two areas, the close button's and the rest, so moving from
+        // one to the other brings up the other's.
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            updateToolTips()
+        }
+
+        private var closeRect: NSRect {
+            NSRect(x: closeEdge == .leading ? 0 : bounds.maxX - closeWidth, y: 0, width: closeWidth, height: bounds.height)
+        }
+
+        private func updateToolTips() {
+            removeAllToolTips()
+            let close = closeRect
+            let rest = NSRect(x: closeEdge == .leading ? close.maxX : 0, y: 0, width: bounds.width - close.width, height: bounds.height)
+            addToolTip(close, owner: self, userData: nil)
+            addToolTip(rest, owner: self, userData: nil)
+        }
+
+        func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint, userData data: UnsafeMutableRawPointer?) -> String {
+            isOverClose(point) ? closeHelp : help
+        }
 
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1572,8 +1640,10 @@ private struct TabMouseArea: NSViewRepresentable {
             closeEdge == .leading ? point.x < closeWidth : point.x > bounds.maxX - closeWidth
         }
 
-        /// Whether the pointer is over the tab, as last told to SwiftUI.
+        /// Whether the pointer is over the tab, and over its close button, as last told to
+        /// SwiftUI.
         private var isInside = false
+        private var isInsideClose = false
 
         /// Checks where the pointer actually is. Entered and exited events alone leave a tab
         /// shaded when it moves out from under a still pointer (a tab closed or moved, the
@@ -1581,12 +1651,20 @@ private struct TabMouseArea: NSViewRepresentable {
         /// seems to have changed: a row moved by a drag can get a fresh view, whose own record
         /// differs from the row's.
         private func syncHover(leaving: Bool = false, always: Bool = false) {
-            var inside = false
+            var inside = false, insideClose = false
             if !leaving, let window, !isHiddenOrHasHiddenAncestor {
                 // Its bounds as well as what's visible: in a scrolling list, the visible rect
                 // can come back as the whole list's.
                 let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
                 inside = bounds.contains(point) && isShown(point)
+                insideClose = inside && isOverClose(point)
+            }
+            if always || insideClose != isInsideClose {
+                isInsideClose = insideClose
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, isInsideClose == insideClose else { return }
+                    onCloseHover(insideClose)
+                }
             }
             guard always || inside != isInside else { return }
             isInside = inside
@@ -1598,10 +1676,16 @@ private struct TabMouseArea: NSViewRepresentable {
             }
         }
 
+        /// Its own tracking area, the only one it replaces: the tooltips' areas are tracking
+        /// areas too, and removing every one took them away.
+        private var hoverArea: NSTrackingArea?
+
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+            if let hoverArea { removeTrackingArea(hoverArea) }
+            let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            hoverArea = area
             syncHover()
         }
 
