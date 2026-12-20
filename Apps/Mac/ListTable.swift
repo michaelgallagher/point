@@ -283,7 +283,11 @@ struct ListTable: NSViewRepresentable {
             }
             let old = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let changed = IndexSet(after.indices.filter { index in old[after[index].id].map { $0 != after[index] } ?? false })
-            if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns)) }
+            if !changed.isEmpty {
+                table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+                // Reloading a row keeps its height: new text may need more lines, or fewer.
+                if shownWraps { table.noteHeightOfRows(withIndexesChanged: changed) }
+            }
         }
 
         /// The sort's column: "title", a note fact's name, or the property's.
@@ -317,11 +321,15 @@ struct ListTable: NSViewRepresentable {
                 if room > 0.5 { last.width += room }
             }
             table.headerView?.needsDisplay = true
+            // The widths may have changed (the last column widened, or narrowed with the
+            // pane): wrapped rows take new heights, or they keep heights measured at the old.
+            remeasureRows()
         }
 
-        /// How wide its columns are as made, before the last is widened.
-        private var naturalColumnsWidth: CGFloat {
-            table?.tableColumns.reduce(0) { $0 + (naturalWidths[$1.identifier.rawValue] ?? $1.width) + ListTable.columnGap } ?? 0
+        /// Has the table ask every row's height again, when its text wraps.
+        private func remeasureRows() {
+            guard shownWraps, let table, table.numberOfRows > 0 else { return }
+            table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<table.numberOfRows))
         }
 
         /// Works out the table's height, laid out at its width, and passes it on.
@@ -353,9 +361,7 @@ struct ListTable: NSViewRepresentable {
             isSyncing = true
             table.sizeToFit()
             isSyncing = false
-            if shownWraps, !shownRows.isEmpty {
-                table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<shownRows.count))
-            }
+            remeasureRows()
             measure()
         }
 
@@ -392,19 +398,21 @@ struct ListTable: NSViewRepresentable {
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
             let metrics = metrics
             guard shownWraps, shownRows.indices.contains(row) else { return metrics.rowHeight }
-            // As tall as its longest text, wrapped in its column.
-            var height = metrics.rowHeight
-            for column in tableView.tableColumns {
+            // As tall as its longest text, wrapped in its column: a line's height, and the
+            // height of each line more. Measured as its label lays it out, at the label's
+            // width (the column's, less the room between columns and its insets), so the
+            // label's own padding is counted: text that just fits wrapped in the label
+            // while the row was measured as a line.
+            var extra: CGFloat = 0
+            for (index, column) in tableView.tableColumns.enumerated() {
                 let text = text(at: row, in: column)
                 guard !text.isEmpty else { continue }
                 let insets = cellInsets(of: column, in: tableView)
-                let width = max(column.width - insets.0 - insets.1, 20)
-                let rect = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                                           options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                           attributes: [.font: metrics.font])
-                height = max(height, ceil(rect.height) + (metrics.isPage ? metrics.rowPad * 2 : 3))
+                let cellWidth = tableView.rect(ofColumn: index).width - tableView.intercellSpacing.width
+                let width = max(cellWidth - insets.0 - insets.1, 20)
+                extra = max(extra, ListCellView.textHeight(text, width: width, font: metrics.font) - ListCellView.lineHeight(metrics.font))
             }
-            return height
+            return metrics.rowHeight + max(extra, 0)
         }
 
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -465,9 +473,7 @@ struct ListTable: NSViewRepresentable {
                 for column in table.tableColumns { widths[column.identifier.rawValue] = column.width }
                 ListTable.saveWidths(widths, for: parent.listID)
             }
-            if shownWraps, !shownRows.isEmpty {
-                table.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<shownRows.count))
-            }
+            remeasureRows()
             measure()
         }
     }
@@ -607,8 +613,40 @@ final class ListCellView: NSTableCellView {
         self.isHovered = isHovered
     }
 
+    /// The label wraps at the width it's laid out at, so its height is the one the row was
+    /// measured for; left to itself, it could wrap at a width from before.
+    override func layout() {
+        super.layout()
+        let width = label.frame.width
+        if width > 0, abs(label.preferredMaxLayoutWidth - width) > 0.5 {
+            label.preferredMaxLayoutWidth = width
+            super.layout()
+        }
+    }
+
     // Clicks go to the table, which opens the note.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// A label like a cell's, to measure text as a cell's label lays it out.
+    private static let measuringLabel: NSTextField = {
+        let label = NSTextField(wrappingLabelWithString: "")
+        label.maximumNumberOfLines = 0
+        label.lineBreakMode = .byWordWrapping
+        return label
+    }()
+
+    /// How tall a cell's label is with this text, wrapped at this width.
+    static func textHeight(_ text: String, width: CGFloat, font: NSFont) -> CGFloat {
+        let label = measuringLabel
+        if label.font != font { label.font = font }
+        label.stringValue = text
+        return ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)).height ?? 0)
+    }
+
+    /// How tall a cell's label is with a line of text.
+    static func lineHeight(_ font: NSFont) -> CGFloat {
+        textHeight("X", width: 1000, font: font)
+    }
 }
 
 /// A scroll view that never scrolls: the table is as tall as its rows, and the note scrolls
