@@ -20,8 +20,6 @@ struct ListPanel: View {
     private static let firstRows = 50
     /// What it found before its list changed, shown until what the changed one finds is known.
     @State private var lastIDs: [Note.ID]?
-    /// How wide the table's columns are, as made: where it goes.
-    @State private var columnsWidth: CGFloat = 0
 
     /// The size of the bar's text and the table's headings: the callout size, scaled with the
     /// note's text by ⌘+ and ⌘−.
@@ -42,15 +40,16 @@ struct ListPanel: View {
                 .frame(maxWidth: store.textColumnWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Self.margin)
-            // Its bar (count, order, columns, New), then the table, both where `Placement` puts them.
-            PlacedTable(textWidth: store.textColumnWidth, tableWidth: columnsWidth) {
+            // Its bar (count, order, columns, New), then the table, both across the pane's
+            // whole width, the table's last column widened to fill it.
+            VStack(alignment: .leading, spacing: 0) {
                 ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
                             page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight, fontSize: barFontSize,
                                         newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
                 if let ids {
                     ListResults(list: list, listID: session.note.id, ids: ids, limit: shownCount, moreLabel: "Show \(min(ids.count - shownCount, 200)) more",
                                 more: { shownCount += 200 }, model: model, store: store, paneID: paneID, write: write,
-                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize, columnsWidth: $columnsWidth)
+                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize)
                 } else {
                     Text("Finding notes…")
                         .foregroundStyle(.secondary)
@@ -71,55 +70,6 @@ struct ListPanel: View {
 
     /// The room at the pane's sides, and how far the note's text is in from its column.
     static let margin: CGFloat = 28, textInset: CGFloat = 5
-
-    /// Where the table and its bar go, across the pane. While the table's columns fit the
-    /// note's text, over the text, reaching past it by the room at the table's row ends, so
-    /// its text lines up with the note's; wider, the pane's whole width, scrolling sideways
-    /// when it's wider still. Either way, the table fills it, its last column widened.
-    struct Placement {
-        let paneWidth: CGFloat
-        let textWidth: CGFloat
-        let tableWidth: CGFloat
-
-        /// Where the note's text column starts, and where its text starts and ends.
-        private var column: CGFloat { margin + max(0, (paneWidth - margin * 2 - textWidth) / 2) }
-        private var textStart: CGFloat { column + textInset }
-        private var textEnd: CGFloat { column + min(textWidth, paneWidth - margin * 2) }
-        private var overText: CGFloat { textEnd - textStart + ListTable.edgeInset * 2 }
-
-        var isWide: Bool { tableWidth > overText + 0.5 }
-        var leading: CGFloat { isWide ? 0 : textStart - ListTable.edgeInset }
-        var width: CGFloat { isWide ? paneWidth : overText }
-    }
-
-    /// Lays out its content (the bar and the table, stacked) where `Placement` puts it, in
-    /// the width it's offered, the pane's.
-    private struct PlacedTable: Layout {
-        let textWidth: CGFloat
-        let tableWidth: CGFloat
-
-        private func placement(in width: CGFloat) -> Placement {
-            Placement(paneWidth: width, textWidth: textWidth, tableWidth: tableWidth)
-        }
-
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            let width = proposal.width ?? textWidth + margin * 2
-            let place = placement(in: width)
-            var height: CGFloat = 0
-            for subview in subviews { height += subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil)).height }
-            return CGSize(width: width, height: height)
-        }
-
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            let place = placement(in: bounds.width)
-            var y = bounds.minY
-            for subview in subviews {
-                let size = subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil))
-                subview.place(at: CGPoint(x: bounds.minX + place.leading, y: y), proposal: ProposedViewSize(width: place.width, height: size.height))
-                y += size.height
-            }
-        }
-    }
 
     private func write(_ changed: ListDefinition) {
         session.writeList(changed)
@@ -710,9 +660,6 @@ struct ListResults: View {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size, for a list note's own table.
     var pageHeadingSize: CGFloat? = nil
-    /// For a list note's table: where its columns' width (as made) goes, by which it's placed
-    /// (see `ListPanel.Placement`).
-    var columnsWidth: Binding<CGFloat>? = nil
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
@@ -739,7 +686,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, columnsWidth: columnsWidth)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))

@@ -40,8 +40,6 @@ struct ListTable: NSViewRepresentable {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size: the bar's text's, scaled as the note's text is.
     var pageHeadingSize: CGFloat? = nil
-    /// How wide its columns are, passed on for a list note's table, which is placed by it.
-    var columnsWidth: Binding<CGFloat>? = nil
 
     /// Its text, and the heights of its heading row and its rows.
     struct Metrics: Equatable {
@@ -336,10 +334,6 @@ struct ListTable: NSViewRepresentable {
             if let scroll = table.enclosingScrollView, scroll.hasHorizontalScroller, scroll.scrollerStyle == .legacy,
                table.columnsWidth > scroll.roomForColumns + 0.5 {
                 height += NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
-            }
-            if let binding = parent.columnsWidth, abs(naturalColumnsWidth - binding.wrappedValue) > 0.5 {
-                let width = naturalColumnsWidth
-                DispatchQueue.main.async { binding.wrappedValue = width }
             }
             if abs(height - parent.height) > 0.5 {
                 DispatchQueue.main.async { [weak self] in self?.parent.height = height }
