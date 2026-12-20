@@ -69,7 +69,6 @@ enum TopBar {
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
     static let narrowArrowWidth: CGFloat = 22
-    static let iconCornerRadius: CGFloat = 7
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -362,8 +361,8 @@ struct PanePath: View {
 
     static let font = Font.system(size: nsFontSize)
     private static let nsFontSize: CGFloat = 13
-    /// Around each folder: room for the shading on hover.
-    static let padding: CGFloat = 5
+    /// Around each folder: room for the shading on hover, a capsule, clear of its round ends.
+    static let padding: CGFloat = 7
     static let separatorPadding: CGFloat = 1
 
     private static func width(_ text: String) -> CGFloat {
@@ -426,7 +425,7 @@ private struct PathButton: View {
             .padding(.horizontal, PanePath.padding)
             .padding(.vertical, 3)
             .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                Capsule()
                     .fill(isHovering ? TopBar.selectedTabColor : .clear)
             }
             .allowsHitTesting(false)
@@ -1164,8 +1163,8 @@ struct FilterMenuButton: View {
     }
 }
 
-/// A bar's icon as drawn: just the symbol, no glass or bezel, on a rounded square shaded on
-/// hover (as Safari's and Finder's toolbar icons are without Liquid Glass).
+/// A bar's icon as drawn: just the symbol, no glass or bezel, on a circle shaded on hover, as
+/// macOS 26's toolbar buttons are, and to go with the rounded tabs.
 struct BarIconFace: View {
     let symbol: String
     var enabled = true
@@ -1183,8 +1182,11 @@ struct BarIconFace: View {
             .brightness(isHovering && enabled ? -0.15 : 0)
             .frame(width: width, height: TopBar.iconSize)
             .background {
-                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius, style: .continuous)
+                // No wider than the button, so a narrow one's (back and forward, side by side)
+                // doesn't spill onto its neighbour.
+                Circle()
                     .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
+                    .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
             }
     }
 }
