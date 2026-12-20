@@ -336,7 +336,7 @@ private struct NoteList: View {
 
     /// The field, and in two columns the filter and sort buttons beside it.
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: atTop ? TopBar.tabRowGap : Self.fieldPadding - Self.sortInset) {
+        HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
                         highlighted: $highlighted, dismissed: $dismissed, atTop: atTop, pick: pick) {
                 // Return opens the top note.
@@ -673,7 +673,7 @@ private struct FilterField: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(height: height)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: PaneTabs.cornerRadius - PaneTabs.inset, style: .continuous))
     }
 
     @State private var deleteMonitor: Any?

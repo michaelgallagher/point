@@ -33,25 +33,25 @@ enum TopBar {
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580
-    /// The gap between buttons in a bar (the HStack's spacing): none, as the icons have no
-    /// bezels and their own circles hold plenty of space around each symbol.
-    static let buttonSpacing: CGFloat = 0
-    /// Between the tab row and the buttons either side of it.
-    static let tabRowGap: CGFloat = 6
+    /// The gap between buttons in a bar (the HStack's spacing): small, since the icons have no
+    /// bezels and their own squares hold some space around each symbol.
+    static let buttonSpacing: CGFloat = 4
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
     /// window's edge, so its buttons never touch either.
     static let edgeInset: CGFloat = 6
-    /// How far the sidebar button's symbol is from the divider beside it. Measured from the
-    /// symbol, not its circle, as the symbol nearly fills it.
+    /// How far the nearest drawn part of a button is from the divider beside it: the sidebar
+    /// button's symbol on the sidebar's side, the back arrow on the notes' side. Measured from
+    /// the symbols, not their squares, as the sidebar symbol nearly fills its square and the
+    /// chevron is thin in the middle of its own.
     static let dividerGap: CGFloat = 16
     private static let sidebarSymbolWidth: CGFloat = 20
     /// How far the sidebar symbol is inside its square.
     static let sidebarSymbolInset: CGFloat = (iconSize - sidebarSymbolWidth) / 2
-    /// The sidebar button's circle from the sidebar's edge. Back and forward's capsule is as far
-    /// from the divider on the other side.
+    private static let chevronWidth: CGFloat = 8
+    /// The sidebar button's square from the sidebar's edge.
     static let sidebarButtonInset: CGFloat = dividerGap - (iconSize - sidebarSymbolWidth) / 2
-    /// Between back's and forward's chevrons.
-    static let arrowSpacing: CGFloat = 24
+    /// Back's square from the divider, at its width.
+    static func arrowInset(width: CGFloat) -> CGFloat { max(dividerGap - (width - chevronWidth) / 2, 0) }
 
     /// The top bar's background, in every layout: the page's own colour.
     static let barColor = Color(nsColor: .textBackgroundColor)
@@ -60,13 +60,16 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a circle this size, shaded on hover. As tall as the
-    /// tab row, as Rex's are.
-    static let iconSize: CGFloat = 36 // PaneTabs.height
+    /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
+    static let iconSize: CGFloat = 28
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
     static let sidebarIconFontSize: CGFloat = 17
+    /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
+    /// square they look far apart.
+    static let narrowArrowWidth: CGFloat = 22
+    static let iconCornerRadius: CGFloat = 7
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -187,9 +190,9 @@ struct PaneTabBar: View {
     /// The tabs' row: past the window buttons and the sidebar button when the sidebar is
     /// hidden; otherwise just past the sidebar's edge or the divider.
     private var leadingInset: CGFloat {
-        // Back and forward's capsule as far from the divider as the sidebar button's circle is
-        // on the other side of it.
-        guard startsAtWindowEdge else { return showsArrows ? TopBar.sidebarButtonInset : TopBar.edgeInset }
+        // Back's chevron as far from the divider as the sidebar button's symbol is on the
+        // other side of it (see `TopBar.dividerGap`).
+        guard startsAtWindowEdge else { return showsArrows ? TopBar.arrowInset(width: TopBar.narrowArrowWidth) : TopBar.edgeInset }
         return model.windowButtonsInset + (model.hidesSidebarButtonForWidth ? 0 : TopBar.sidebarButtonWidth)
     }
 
@@ -207,27 +210,26 @@ struct PaneTabBar: View {
     /// the sidebar button does.
     private var showsArrows: Bool { !model.isNarrow(sideWidth: sideWidth) }
 
-    /// As far from the side's edge as from the top of the bar, so the menu's hover circle sits
+    /// As far from the side's edge as from the top of the bar, so the menu's hover square sits
     /// evenly in the corner.
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu, the tab
-        // row a little apart from the buttons either side.
-        HStack(spacing: TopBar.tabRowGap) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu. The tabs'
+        // row has its own inset around them, so less between: a tab is the same gap from a
+        // button as buttons are from each other.
+        HStack(spacing: TopBar.buttonSpacing - PaneTabs.inset) {
             if showsArrows {
-                BackForwardButtons(paneIndex: paneIndex)
+                BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)
             }
             PaneTabs(pane: pane, paneIndex: paneIndex)
-            HStack(spacing: TopBar.buttonSpacing) {
-                // For a clip: Read, or while reading, your notes, Aa and Edit.
-                if let noteID = pane.tab.noteID, model.note(noteID) != nil {
-                    ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
-                }
-                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
-                    PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
-                }
+            // For a clip: Read, or while reading, your notes, Aa and Edit.
+            if let noteID = pane.tab.noteID, model.note(noteID) != nil {
+                ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
+            }
+            if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -360,8 +362,8 @@ struct PanePath: View {
 
     static let font = Font.system(size: nsFontSize)
     private static let nsFontSize: CGFloat = 13
-    /// Around each folder: room for the shading on hover, a capsule, clear of its round ends.
-    static let padding: CGFloat = 7
+    /// Around each folder: room for the shading on hover.
+    static let padding: CGFloat = 5
     static let separatorPadding: CGFloat = 1
 
     private static func width(_ text: String) -> CGFloat {
@@ -424,7 +426,7 @@ private struct PathButton: View {
             .padding(.horizontal, PanePath.padding)
             .padding(.vertical, 3)
             .background {
-                Capsule()
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isHovering ? TopBar.selectedTabColor : .clear)
             }
             .allowsHitTesting(false)
@@ -455,8 +457,7 @@ struct PaneTabs: View {
     /// The rail around the tabs: a tab inside it is as tall as a sidebar row's selection (a
     /// medium sidebar row) and the filter field.
     static let height: CGFloat = PaneTab.height + inset * 2
-    /// A capsule, as a segmented control is on macOS 26, and the tabs inside it are too.
-    static let cornerRadius: CGFloat = height / 2
+    static let cornerRadius: CGFloat = 10
     /// The rail's fill, under the tabs that aren't current.
     static let railColor = Color.primary.opacity(0.05)
     /// Between a tab and the rail around it.
@@ -467,11 +468,11 @@ struct PaneTabs: View {
 
     /// How far the row's scrolled along, and moving it.
     @StateObject private var scroll = TabRowScroll()
-    /// The tab the pointer's over, whose dividers either side are hidden.
-    @State private var hovered: VaultModel.NoteTab.ID?
     /// Where the scroll view's to go. The view's own state: kept in `scroll`, published, each
     /// move the scroll view reported back laid the row out again, which moved it again.
     @State private var position = ScrollPosition(x: 0)
+    /// The tab the pointer's over, whose dividers either side are hidden.
+    @State private var hovered: VaultModel.NoteTab.ID?
 
     /// A tab's tooltip: its whole title, which the tab may show shortened, and the folder its
     /// note is in. None for a blank tab.
@@ -699,9 +700,6 @@ struct TabLayout {
 
     /// The widest a tab gets: a longer title is cut to fit.
     static let widest: CGFloat = 200
-    /// The narrowest: a short title has room after it, so the tab is easy to hit, and the ×
-    /// and the fade before it, on hover, leave some of the title in sight.
-    static let narrowest: CGFloat = 120
 
     private static let font = NSFont.systemFont(ofSize: PaneTab.fontSize)
 
@@ -715,7 +713,7 @@ struct TabLayout {
         labels = TabLabels.fit(titles, rooms: rooms.map { $0 - padding })
         // As wide as what each shows: a title fitted to a tab can come out shorter than the
         // room it had ("9 Nov" for "Weeknote - 2026-11-09"), which left a gap at its end.
-        widths = labels.map { min(max(Self.textWidth($0) + padding, Self.narrowest), Self.widest) }
+        widths = labels.map { min(Self.textWidth($0) + padding, Self.widest) }
         rowWidth = widths.reduce(0, +) + PaneTabs.spacing * CGFloat(max(titles.count - 1, 0)) + PaneTabs.inset * 2
     }
 }
@@ -823,10 +821,10 @@ struct PaneTab: View {
     static let height: CGFloat = 32
     static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
     static let fontSize: CGFloat = 13
-    /// Before the title: clear of the tab's rounded end.
-    static let leadingPadding: CGFloat = 14
+    /// Before the title.
+    static let leadingPadding: CGFloat = 10
     /// After the title.
-    static let trailingPadding: CGFloat = 14
+    static let trailingPadding: CGFloat = 10
     /// The close button's room at the tab's end, shown on hover over the end of the title.
     static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
@@ -973,67 +971,23 @@ enum TabMenu {
     }
 }
 
-/// Back and forward through the side's current tab's history: two plain chevrons, close
-/// together. With the pointer over either, they sit in a capsule of the tab row's grey; over
-/// one that can be used, a darker circle sits behind it, as behind a tab's ×. The two circles
-/// overlap, each centred on its end of the capsule; only one shows at a time.
+/// Back and forward through the side's current tab's history: two plain chevrons, side by side.
 private struct BackForwardButtons: View {
     @EnvironmentObject private var model: VaultModel
     let paneIndex: Int
-    @State private var hoversBack = false
-    @State private var hoversForward = false
+    /// In a narrow bar, closer together (see `TopBar.narrowArrowWidth`).
+    var isNarrow = false
 
     var body: some View {
-        let canGoBack = model.canTravel(back: true, inPane: paneIndex)
-        let canGoForward = model.canTravel(back: false, inPane: paneIndex)
-        let isHovering = hoversBack || hoversForward
+        let width = isNarrow ? TopBar.narrowArrowWidth : TopBar.iconSize
         HStack(spacing: 0) {
-            ArrowButton(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: canGoBack, edge: .leading, isHovering: $hoversBack) {
+            BarIcon(symbol: "chevron.left", label: "Back", help: "Back (⌘[)", enabled: model.canTravel(back: true, inPane: paneIndex), weight: .medium, width: width) {
                 model.travel(back: true, inPane: paneIndex)
             }
-            ArrowButton(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: canGoForward, edge: .trailing, isHovering: $hoversForward) {
+            BarIcon(symbol: "chevron.right", label: "Forward", help: "Forward (⌘])", enabled: model.canTravel(back: false, inPane: paneIndex), weight: .medium, width: width) {
                 model.travel(back: false, inPane: paneIndex)
             }
         }
-        .background(Capsule().fill(PaneTabs.railColor).opacity(isHovering ? 1 : 0))
-        .animation(.easeOut(duration: 0.12), value: isHovering)
-    }
-}
-
-/// Back or forward: the chevron, and a circle behind it with the pointer on it, inset in the
-/// capsule as a tab is in its row. Its own room is its end of the capsule up to halfway to the
-/// other chevron, so a click goes to the nearer one; its circle reaches past that, under the
-/// other's room.
-private struct ArrowButton: View {
-    let symbol: String
-    let label: String
-    let help: String
-    let enabled: Bool
-    /// Which end of the capsule it's at.
-    let edge: HorizontalEdge
-    @Binding var isHovering: Bool
-    let action: () -> Void
-
-    var body: some View {
-        let isLit = isHovering && enabled
-        Image(systemName: symbol)
-            .font(.system(size: TopBar.iconFontSize, weight: .medium))
-            .foregroundStyle(!enabled ? AnyShapeStyle(.quaternary) : isLit ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-            .frame(width: TopBar.iconSize, height: TopBar.iconSize)
-            .background {
-                Circle()
-                    .fill(TopBar.hoverColor)
-                    .padding(PaneTabs.inset)
-                    .opacity(isLit ? 1 : 0)
-            }
-            .animation(.easeOut(duration: 0.1), value: isLit)
-            .frame(width: TopBar.iconSize / 2 + TopBar.arrowSpacing / 2, alignment: edge == .leading ? .leading : .trailing)
-            .allowsHitTesting(false) // The click area below takes the clicks.
-            .background(ClickArea(enabled: enabled, help: help, action: action, onHover: { isHovering = $0 }))
-            .accessibilityElement()
-            .accessibilityLabel(label)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { if enabled { action() } }
     }
 }
 
@@ -1206,8 +1160,8 @@ struct FilterMenuButton: View {
     }
 }
 
-/// A bar's icon as drawn: just the symbol, no glass or bezel, on a circle shaded on hover, as
-/// macOS 26's toolbar buttons are, and to go with the rounded tabs.
+/// A bar's icon as drawn: just the symbol, no glass or bezel, on a rounded square shaded on
+/// hover (as Safari's and Finder's toolbar icons are without Liquid Glass).
 struct BarIconFace: View {
     let symbol: String
     var enabled = true
@@ -1225,10 +1179,8 @@ struct BarIconFace: View {
             .brightness(isHovering && enabled ? -0.15 : 0)
             .frame(width: width, height: TopBar.iconSize)
             .background {
-                // No wider than the button.
-                Circle()
+                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius, style: .continuous)
                     .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
-                    .frame(width: min(width, TopBar.iconSize), height: min(width, TopBar.iconSize))
             }
     }
 }
