@@ -720,11 +720,24 @@ final class ListHeaderView: NSTableHeaderView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         hoveredColumn = sortableColumn(at: event.locationInWindow)
+        if hoveredColumn >= 0 { NSCursor.pointingHand.set() }
     }
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
         hoveredColumn = sortableColumn(at: event.locationInWindow)
+        if hoveredColumn >= 0 { NSCursor.pointingHand.set() }
+    }
+
+    /// A pointing hand over each sortable heading's shade, as over the rows.
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard let table = tableView else { return }
+        for (index, column) in table.tableColumns.enumerated() where column.sortDescriptorPrototype != nil {
+            guard let cell = column.headerCell as? ListHeaderCell else { continue }
+            let rect = cell.shadeRect(withFrame: headerRect(ofColumn: index)).intersection(visibleRect)
+            if !rect.isNull, !rect.isEmpty { addCursorRect(rect, cursor: .pointingHand) }
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -781,6 +794,8 @@ final class ListHeaderView: NSTableHeaderView {
             }
             column.headerCell.draw(withFrame: rect, in: self)
         }
+        // The shades may have moved (a column resized, the sort's arrow moved): the hand with them.
+        window?.invalidateCursorRects(for: self)
         ListTable.boundLineColor.setFill()
         let line = 1 / (window?.backingScaleFactor ?? 2)
         NSRect(x: 0, y: bounds.maxY - line, width: min(table.columnsWidth, bounds.width), height: line).fill()

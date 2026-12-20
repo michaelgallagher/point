@@ -504,6 +504,8 @@ private struct BarTextButtonStyle: ButtonStyle {
                 }
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
+                // A pointing hand, as over the table's rows: in the note, the text's I-beam otherwise.
+                .pointingHand()
                 .animation(.easeOut(duration: 0.1), value: isHovered)
         }
     }
