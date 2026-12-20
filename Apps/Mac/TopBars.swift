@@ -33,9 +33,9 @@ enum TopBar {
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
     /// width.
     static let sidebarButtonHidingWidth: CGFloat = 580
-    /// The gap between buttons in a bar (the HStack's spacing): small, since the icons have no
-    /// bezels and their own squares hold some space around each symbol.
-    static let buttonSpacing: CGFloat = 4
+    /// The gap between buttons in a bar (the HStack's spacing): none, since the icons have no
+    /// bezels and their own squares hold plenty of space around each symbol.
+    static let buttonSpacing: CGFloat = 0
     /// How far a side's bar starts past the sidebar's edge or the divider, and ends before the
     /// window's edge, so its buttons never touch either.
     static let edgeInset: CGFloat = 6
@@ -60,16 +60,18 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
-    static let iconSize: CGFloat = 28
+    /// A bar's icons: the symbol alone, in a square this size, shaded on hover. As tall as a
+    /// tab (`PaneTab.height`), so a hovered button lines up with the current tab.
+    static let iconSize: CGFloat = 32
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
     static let sidebarIconFontSize: CGFloat = 17
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
-    static let narrowArrowWidth: CGFloat = 22
-    static let iconCornerRadius: CGFloat = 7
+    static let narrowArrowWidth: CGFloat = 28
+    /// As a tab's corners (`PaneTab.cornerRadius`).
+    static let iconCornerRadius: CGFloat = 8
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -215,10 +217,10 @@ struct PaneTabBar: View {
     private var trailingInset: CGFloat { max((model.topBarHeight - TopBar.iconSize) / 2, TopBar.edgeInset) }
 
     var body: some View {
-        // One row, in the title bar: back and forward, the tabs, and the side's menu. The tabs'
-        // row has its own inset around them, so less between: a tab is the same gap from a
-        // button as buttons are from each other.
-        HStack(spacing: TopBar.buttonSpacing - PaneTabs.inset) {
+        // One row, in the title bar: back and forward, the tabs, and the side's menu. A little
+        // between the tabs' row and the buttons, so a tab's never right against a button's
+        // shading.
+        HStack(spacing: PaneTabs.inset) {
             if showsArrows {
                 BackForwardButtons(paneIndex: paneIndex, isNarrow: true)
                     .transition(.opacity)

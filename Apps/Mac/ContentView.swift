@@ -318,7 +318,7 @@ private struct NoteList: View {
     /// How far the sort arrows sit inside their square (measured): taken off the room on
     /// each side of it, so the arrows are as far from the field and the column's edge as the
     /// field is from the other edge.
-    private static let sortInset: CGFloat = 6
+    private static let sortInset: CGFloat = 8
     /// The bar at the foot: the field, and as much room above it as below.
     private static let footHeight = fieldHeight + fieldPadding * 2
     /// At the top, the room above the field (the bar above has its own) and below it.
@@ -336,7 +336,7 @@ private struct NoteList: View {
 
     /// The field, and in two columns the filter and sort buttons beside it.
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
+        HStack(alignment: .bottom, spacing: atTop ? 4 : Self.fieldPadding - Self.sortInset) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
                         highlighted: $highlighted, dismissed: $dismissed, atTop: atTop, pick: pick) {
                 // Return opens the top note.
