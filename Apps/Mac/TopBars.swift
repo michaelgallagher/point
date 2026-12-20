@@ -823,10 +823,11 @@ struct PaneTab: View {
     static let height: CGFloat = 32
     static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
     static let fontSize: CGFloat = 13
-    /// Before the title.
-    static let leadingPadding: CGFloat = 10
-    /// After the title.
-    static let trailingPadding: CGFloat = 10
+    /// Before the title: as far in as the ×'s right edge is from the tab's end (the ×, 8 points
+    /// wide, is centred in its square), so the two look evenly placed.
+    static let leadingPadding: CGFloat = 12
+    /// After the title, the same, for a tab without the ×.
+    static let trailingPadding: CGFloat = 12
     /// The close button's room at the tab's end, shown on hover over the end of the title.
     static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
