@@ -897,7 +897,7 @@ struct PaneTab: View {
                     shape
                         .fill(Self.selectedColor)
                         .opacity(isActiveSide ? 1 : 0.6)
-                        .shadow(color: .black.opacity(isActiveSide ? 0.12 : 0.06), radius: 1.5, y: 0.5)
+                        .shadow(color: .black.opacity(isActiveSide ? 0.18 : 0.09), radius: 2, y: 0.5)
                 } else if isHovering {
                     shape.fill(Self.hoverColor)
                 }
