@@ -20,8 +20,6 @@ struct ListPanel: View {
     private static let firstRows = 50
     /// What it found before its list changed, shown until what the changed one finds is known.
     @State private var lastIDs: [Note.ID]?
-    /// How wide the table's columns are, as made: where it goes.
-    @State private var columnsWidth: CGFloat = 0
 
     /// The size of the bar's text and the table's headings: the callout size, scaled with the
     /// note's text by ⌘+ and ⌘−.
@@ -42,15 +40,16 @@ struct ListPanel: View {
                 .frame(maxWidth: store.textColumnWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, Self.margin)
-            // Its bar (count, order, columns, New), then the table, both where `Placement` puts them.
-            PlacedTable(textWidth: store.textColumnWidth, tableWidth: columnsWidth) {
+            // Its bar (count, order, columns, New), then the table, both across the pane's
+            // whole width, the table's last column widened to fill it.
+            VStack(alignment: .leading, spacing: 0) {
                 ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
                             page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight, fontSize: barFontSize,
                                         newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
                 if let ids {
                     ListResults(list: list, listID: session.note.id, ids: ids, limit: shownCount, moreLabel: "Show \(min(ids.count - shownCount, 200)) more",
                                 more: { shownCount += 200 }, model: model, store: store, paneID: paneID, write: write,
-                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize, columnsWidth: $columnsWidth)
+                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize)
                 } else {
                     Text("Finding notes…")
                         .foregroundStyle(.secondary)
@@ -71,55 +70,6 @@ struct ListPanel: View {
 
     /// The room at the pane's sides, and how far the note's text is in from its column.
     static let margin: CGFloat = 28, textInset: CGFloat = 5
-
-    /// Where the table and its bar go, across the pane. While the table's columns fit the
-    /// note's text, over the text, reaching past it by the room at the table's row ends, so
-    /// its text lines up with the note's; wider, the pane's whole width, scrolling sideways
-    /// when it's wider still. Either way, the table fills it, its last column widened.
-    struct Placement {
-        let paneWidth: CGFloat
-        let textWidth: CGFloat
-        let tableWidth: CGFloat
-
-        /// Where the note's text column starts, and where its text starts and ends.
-        private var column: CGFloat { margin + max(0, (paneWidth - margin * 2 - textWidth) / 2) }
-        private var textStart: CGFloat { column + textInset }
-        private var textEnd: CGFloat { column + min(textWidth, paneWidth - margin * 2) }
-        private var overText: CGFloat { textEnd - textStart + ListTable.edgeInset * 2 }
-
-        var isWide: Bool { tableWidth > overText + 0.5 }
-        var leading: CGFloat { isWide ? 0 : textStart - ListTable.edgeInset }
-        var width: CGFloat { isWide ? paneWidth : overText }
-    }
-
-    /// Lays out its content (the bar and the table, stacked) where `Placement` puts it, in
-    /// the width it's offered, the pane's.
-    private struct PlacedTable: Layout {
-        let textWidth: CGFloat
-        let tableWidth: CGFloat
-
-        private func placement(in width: CGFloat) -> Placement {
-            Placement(paneWidth: width, textWidth: textWidth, tableWidth: tableWidth)
-        }
-
-        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-            let width = proposal.width ?? textWidth + margin * 2
-            let place = placement(in: width)
-            var height: CGFloat = 0
-            for subview in subviews { height += subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil)).height }
-            return CGSize(width: width, height: height)
-        }
-
-        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-            let place = placement(in: bounds.width)
-            var y = bounds.minY
-            for subview in subviews {
-                let size = subview.sizeThatFits(ProposedViewSize(width: place.width, height: nil))
-                subview.place(at: CGPoint(x: bounds.minX + place.leading, y: y), proposal: ProposedViewSize(width: place.width, height: size.height))
-                y += size.height
-            }
-        }
-    }
 
     private func write(_ changed: ListDefinition) {
         session.writeList(changed)
@@ -212,31 +162,49 @@ struct ListFilters: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
                 .padding(.top, Self.barGap)
-            HStack(spacing: 4) {
+            HStack(spacing: Self.barButtonGap) {
                 Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
                     .fontWeight(.semibold)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .fixedSize()
+                    // In line with the table's text; the buttons' text is in by their padding.
+                    .padding(.leading, BarTextButtonStyle.padding)
                 Spacer(minLength: 12)
                 sortMenu(short: true)
                 columnsMenu
                 Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: (page.fontSize * 4 / 3).rounded())
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, Self.barButtonGap + 2)
                 Button(action: page.newNote.make) {
-                    Label(page.newNote.title, systemImage: "plus")
+                    Self.barLabel(page.newNote.title, systemImage: "plus", fontSize: page.fontSize)
                         .fontWeight(.semibold)
                 }
-                .buttonStyle(.link)
+                .buttonStyle(BarTextButtonStyle(fontSize: page.fontSize, tint: .accentColor))
                 .fixedSize()
                 .help("Make a note that's in this list: in its folder, of its type, with the values it asks for")
             }
             .font(.system(size: page.fontSize))
-            .padding(.horizontal, ListTable.edgeInset)
+            // The count's and New's text in line with the table's first and last columns'.
+            .padding(.horizontal, ListTable.edgeInset - BarTextButtonStyle.padding)
             // A row's height takes in the line at its foot; so does the bar's.
             .frame(height: page.barHeight - pixelLength)
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
         }
+    }
+
+    /// The room between the bar's buttons: their shading nearly meets, their text is apart.
+    static let barButtonGap: CGFloat = 2
+
+    /// A bar button's face: its symbol, then its name, a set gap apart, the symbol a little
+    /// smaller than the text, as the sidebar's are.
+    static func barLabel(_ title: String, systemImage: String, fontSize: CGFloat) -> some View {
+        HStack(spacing: (fontSize * 0.4).rounded()) {
+            Image(systemName: systemImage)
+                .font(.system(size: (fontSize * 0.9).rounded(), weight: .medium))
+            Text(title)
+                .lineLimit(1)
+        }
+        .fixedSize()
     }
 
     /// What it lists: "All of" (click for any), then its folders, tags and conditions as
@@ -388,20 +356,26 @@ struct ListFilters: View {
                 }
             }
         } label: {
-            Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))",
-                  systemImage: current.descending ? "arrow.down" : "arrow.up")
-                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
+            let symbol = current.descending ? "arrow.down" : "arrow.up"
+            if let page, page.part == .bar {
+                Self.barLabel(ListTable.heading(Self.name(of: current.key)), systemImage: symbol, fontSize: page.fontSize)
+            } else {
+                Label(short ? ListTable.heading(Self.name(of: current.key)) : "Sorted by \(Self.name(of: current.key))", systemImage: symbol)
+                    .foregroundStyle(.secondary)
+            }
         }
-        .modifier(MenuLook(inBar: page?.part == .bar))
+        .help("Sort")
+        .modifier(MenuLook(barFontSize: page?.part == .bar ? page?.fontSize : nil))
     }
 
-    /// The order and columns menus: in a list note's bar, drawn as SwiftUI draws them, in the
-    /// bar's text size (which an AppKit borderless menu ignores); elsewhere, borderless.
+    /// The order and columns menus: in a list note's bar, as its other buttons, in the bar's
+    /// text size (which an AppKit borderless menu ignores); elsewhere, borderless.
     private struct MenuLook: ViewModifier {
-        let inBar: Bool
+        /// The bar's text size, in a list note's bar.
+        let barFontSize: CGFloat?
         func body(content: Content) -> some View {
-            if inBar {
-                content.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            if let barFontSize {
+                content.menuStyle(.button).buttonStyle(BarTextButtonStyle(fontSize: barFontSize)).menuIndicator(.hidden).fixedSize()
             } else {
                 content.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
@@ -485,10 +459,51 @@ struct ListFilters: View {
                 }
             }
         } label: {
-            Label("Columns", systemImage: "tablecells")
-                .foregroundStyle(page?.part == .bar ? .primary : .secondary)
+            if let page, page.part == .bar {
+                Self.barLabel("Columns", systemImage: "tablecells", fontSize: page.fontSize)
+            } else {
+                Label("Columns", systemImage: "tablecells")
+                    .foregroundStyle(.secondary)
+            }
         }
-        .modifier(MenuLook(inBar: page?.part == .bar))
+        .help("Choose the columns")
+        .modifier(MenuLook(barFontSize: page?.part == .bar ? page?.fontSize : nil))
+    }
+}
+
+/// A button in a list note's bar (its order, its columns, New): its text with room each
+/// side, on a rounded shade under the pointer, darker while pressed, as the top bar's icons are.
+/// Its height and padding scale with the bar's text, as ⌘+ and ⌘− change it.
+private struct BarTextButtonStyle: ButtonStyle {
+    let fontSize: CGFloat
+    /// Its text's colour: New's is the accent colour.
+    var tint: Color = .primary
+    /// How far its text is in from its shading's ends.
+    static let padding: CGFloat = 8
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, height: (fontSize * 2).rounded(), tint: tint)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let height: CGFloat
+        let tint: Color
+        @State private var isHovered = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(tint)
+                .padding(.horizontal, BarTextButtonStyle.padding)
+                .frame(height: height)
+                .background {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.07 : 0))
+                }
+                .contentShape(Rectangle())
+                .onHover { isHovered = $0 }
+                .animation(.easeOut(duration: 0.1), value: isHovered)
+        }
     }
 }
 
@@ -710,9 +725,6 @@ struct ListResults: View {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size, for a list note's own table.
     var pageHeadingSize: CGFloat? = nil
-    /// For a list note's table: where its columns' width (as made) goes, by which it's placed
-    /// (see `ListPanel.Placement`).
-    var columnsWidth: Binding<CGFloat>? = nil
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
@@ -739,7 +751,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, columnsWidth: columnsWidth)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))
