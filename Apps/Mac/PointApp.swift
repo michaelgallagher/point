@@ -31,6 +31,11 @@ struct PointApp: App {
         .commands {
             AppCommands(store: store)
             FormatCommands()
+            #if DEBUG
+            CommandMenu("Debug") {
+                Button("Tune Bar Blur…") { BarBlurTuner.show() }
+            }
+            #endif
         }
         Settings {
             SettingsView()
