@@ -700,6 +700,9 @@ struct TabLayout {
 
     /// The widest a tab gets: a longer title is cut to fit.
     static let widest: CGFloat = 200
+    /// The narrowest: a short title has room after it, so the tab is easy to hit, and the ×
+    /// and the fade before it, on hover, leave some of the title in sight.
+    static let narrowest: CGFloat = 120
 
     private static let font = NSFont.systemFont(ofSize: PaneTab.fontSize)
 
@@ -713,7 +716,7 @@ struct TabLayout {
         labels = TabLabels.fit(titles, rooms: rooms.map { $0 - padding })
         // As wide as what each shows: a title fitted to a tab can come out shorter than the
         // room it had ("9 Nov" for "Weeknote - 2026-11-09"), which left a gap at its end.
-        widths = labels.map { min(Self.textWidth($0) + padding, Self.widest) }
+        widths = labels.map { min(max(Self.textWidth($0) + padding, Self.narrowest), Self.widest) }
         rowWidth = widths.reduce(0, +) + PaneTabs.spacing * CGFloat(max(titles.count - 1, 0)) + PaneTabs.inset * 2
     }
 }
