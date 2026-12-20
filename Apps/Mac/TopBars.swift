@@ -56,9 +56,14 @@ enum TopBar {
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
     static let hoverColor = Color.primary.opacity(0.1)
 
-    /// A bar's icons: the symbol alone, in a square this size, shaded on hover. As tall as the
-    /// tab row (`PaneTabs.height`), so a hovered button lines up with it.
-    static let iconSize: CGFloat = 36
+    /// The height of every control's outline in the bars, and the filter field: as tall as a
+    /// selected sidebar row (a medium one, as measured from the window on macOS 26), so all
+    /// of them line up. The tab row, a hovered button and the field share it, and its corners.
+    static let controlHeight: CGFloat = 32
+    static let controlCornerRadius: CGFloat = 8
+
+    /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
+    static let iconSize: CGFloat = controlHeight
     static let iconFontSize: CGFloat = 15
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
@@ -66,11 +71,7 @@ enum TopBar {
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
     static let narrowArrowWidth: CGFloat = 28
-    /// As the tab row's corners (`PaneTabs.cornerRadius`).
-    static let iconCornerRadius: CGFloat = 10
-    /// The corners of a smaller square (beside the filter field), inside the full one's as a
-    /// tab's are inside the row's.
-    static func iconCornerRadius(height: CGFloat) -> CGFloat { max(iconCornerRadius - (iconSize - height) / 2, 0) }
+    static let iconCornerRadius: CGFloat = controlCornerRadius
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -115,7 +116,6 @@ struct NoteListTopBar: View {
 
     /// How the notes are sorted: not in the trash, nor Recent (in the order opened).
     private var showsSort: Bool { model.place != .trash && model.place != .recent }
-
     var body: some View {
         HStack(spacing: TopBar.buttonSpacing) {
             // The name, and under it how many notes there are (how many the filter leaves, while
@@ -455,14 +455,14 @@ struct PaneTabs: View {
     let pane: VaultModel.NotePane
     let paneIndex: Int
 
-    /// The rail around the tabs: a tab inside it is as tall as a sidebar row's selection (a
-    /// medium sidebar row) and the filter field.
-    static let height: CGFloat = PaneTab.height + inset * 2
-    static let cornerRadius: CGFloat = 10
+    /// The rail around the tabs: as tall as a selected sidebar row, the bar's buttons and the
+    /// filter field (`TopBar.controlHeight`), the tabs just inside it.
+    static let height: CGFloat = TopBar.controlHeight
+    static let cornerRadius: CGFloat = TopBar.controlCornerRadius
     /// The rail's fill, under the tabs that aren't current.
     static let railColor = Color.primary.opacity(0.05)
     /// Between a tab and the rail around it.
-    static let inset: CGFloat = 2
+    static let inset: CGFloat = 1
     static let spacing: CGFloat = 2
     /// How far in from an end the tabs fade, where the row's scrolled past them.
     static let fadeWidth: CGFloat = 24
@@ -818,22 +818,22 @@ struct PaneTab: View {
     /// Whether the pointer is on the close button.
     @State private var isOverClose = false
 
-    /// As tall as a sidebar row's selection, as measured from the window on macOS 26.
-    static let height: CGFloat = 32
+    /// Just inside the rail.
+    static let height: CGFloat = PaneTabs.height - PaneTabs.inset * 2
     static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
     static let fontSize: CGFloat = 13
     /// Before the title: as far in as the ×'s right edge is from the tab's end (the ×, 8 points
     /// wide, is centred in its square), so the two look evenly placed.
-    static let leadingPadding: CGFloat = 12
+    static let leadingPadding: CGFloat = 11
     /// After the title, the same, for a tab without the ×.
-    static let trailingPadding: CGFloat = 12
+    static let trailingPadding: CGFloat = 11
     /// The close button's room at the tab's end, shown on hover over the end of the title.
     static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
     /// The close button's square, shaded with the pointer on it, as Safari's is.
-    static let closeSize: CGFloat = 20
-    static let closeCornerRadius: CGFloat = 5
+    static let closeSize: CGFloat = 18
+    static let closeCornerRadius: CGFloat = 4
     /// After the close button: as far from the tab's end as from its top and bottom.
     static let closeTrailing: CGFloat = (height - closeSize) / 2
     /// The title, raised from the middle: centred by its line height, which counts room for
@@ -1060,7 +1060,6 @@ struct SortButton: View {
     @EnvironmentObject private var model: VaultModel
     /// At a list's foot, the menu opens above it.
     var opensUpward = false
-    var size = TopBar.iconSize
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
@@ -1073,7 +1072,7 @@ struct SortButton: View {
     }
 
     var body: some View {
-        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, size: size, menu: menu)
+        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, menu: menu)
     }
 }
 
@@ -1088,7 +1087,6 @@ struct FilterMenuButton: View {
     @EnvironmentObject private var filterTools: FilterToolsState
     /// At a list's foot, the menu opens above it; at its top, below.
     var opensUpward = true
-    var size = TopBar.iconSize
 
     /// How many tags and values a submenu lists, most used first.
     private static let listed = 25
@@ -1159,7 +1157,7 @@ struct FilterMenuButton: View {
         let symbol = model.browsingStyle == .twoColumns ? "list.bullet.badge.ellipsis"
             : isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
         BarMenu("Filter", systemImage: symbol,
-                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, size: size, menu: menu)
+                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, menu: menu)
             .onAppear { _ = model.filterFacets }
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -1173,7 +1171,6 @@ struct BarIconFace: View {
     var isHovering = false
     var weight: Font.Weight = .regular
     var width = TopBar.iconSize
-    var height = TopBar.iconSize
     var fontSize = TopBar.iconFontSize
     /// A colour for an icon that's on (a filter in use), in place of the usual grey.
     var tint: Color?
@@ -1183,9 +1180,9 @@ struct BarIconFace: View {
             .font(.system(size: fontSize, weight: weight))
             .foregroundStyle(!enabled ? AnyShapeStyle(.quaternary) : tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
             .brightness(isHovering && enabled ? -0.15 : 0)
-            .frame(width: width, height: height)
+            .frame(width: width, height: TopBar.iconSize)
             .background {
-                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius(height: height), style: .continuous)
+                RoundedRectangle(cornerRadius: TopBar.iconCornerRadius, style: .continuous)
                     .fill(isHovering && enabled ? TopBar.selectedTabColor : .clear)
             }
     }
@@ -1393,20 +1390,16 @@ struct BarMenu: View {
     var opensUpward = false
     /// A colour for an icon that's on (a filter in use).
     var tint: Color?
-    /// Its square: smaller beside the filter field, as tall as the field.
-    var size = TopBar.iconSize
     let menu: () -> NSMenu
     @State private var anchor = MenuAnchor.Holder()
     @State private var isHovering = false
 
-    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil,
-         size: CGFloat = TopBar.iconSize, menu: @escaping () -> NSMenu) {
+    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil, menu: @escaping () -> NSMenu) {
         self.title = title
         self.systemImage = systemImage
         self.help = help
         self.opensUpward = opensUpward
         self.tint = tint
-        self.size = size
         self.menu = menu
     }
 
@@ -1414,7 +1407,7 @@ struct BarMenu: View {
         if #available(macOS 26, *) {
             // Drawn as the other bar icons are; over it, an invisible system pull-down takes
             // the click, so macOS places the menu and opens it from the button.
-            BarIconFace(symbol: systemImage, isHovering: isHovering, width: size, height: size, tint: tint)
+            BarIconFace(symbol: systemImage, isHovering: isHovering, tint: tint)
                 .overlay {
                     GlassPullDown(title: title, systemImage: systemImage, help: help, opensUpward: opensUpward, menu: menu)
                 }

@@ -311,9 +311,8 @@ private struct NoteList: View {
     }
 
     /// The filter field's height, its corners and the space around it: shaped like the tabs'
-    /// rail and a selected sidebar row (see `PaneTabs`).
-    /// As tall as a tab, and its corners: a selected row's.
-    private static let fieldHeight = PaneTabs.height - PaneTabs.inset * 2
+    /// rail and a selected sidebar row (see `TopBar.controlHeight`).
+    private static let fieldHeight = TopBar.controlHeight
     private static let fieldPadding: CGFloat = 10
     /// How far the sort arrows sit inside their square (measured): taken off the room on
     /// each side of it, so the arrows are as far from the field and the column's edge as the
@@ -343,20 +342,19 @@ private struct NoteList: View {
                 if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
             }
             if showsSort {
-                FilterMenuButton(opensUpward: !atTop, size: Self.fieldHeight)
+                FilterMenuButton(opensUpward: !atTop)
                     .frame(height: Self.fieldHeight)
                 // A plain icon, as in the top bars. At the top, it's in the column's bar, beside
                 // the filter button (see `NoteListTopBar`).
                 if !atTop {
-                    SortButton(opensUpward: true, size: Self.fieldHeight)
+                    SortButton(opensUpward: true)
                         .frame(height: Self.fieldHeight)
                 }
             }
         }
         .padding(.leading, Self.fieldPadding)
-        // At the top, the filter menu's square centred under the sidebar button's in the bar
-        // above (its own a little smaller, as tall as the field).
-        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset + (TopBar.iconSize - Self.fieldHeight) / 2
+        // At the top, the filter menu's square under the sidebar button's in the bar above.
+        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset
                  : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
     }
 
@@ -674,7 +672,7 @@ private struct FilterField: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(height: height)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: PaneTabs.cornerRadius - PaneTabs.inset, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: TopBar.controlCornerRadius, style: .continuous))
     }
 
     @State private var deleteMonitor: Any?
