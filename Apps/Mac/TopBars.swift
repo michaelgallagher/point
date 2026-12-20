@@ -469,6 +469,8 @@ struct PaneTabs: View {
 
     /// How far the row's scrolled along, and moving it.
     @StateObject private var scroll = TabRowScroll()
+    /// The tab the pointer's over, whose dividers either side are hidden.
+    @State private var hovered: VaultModel.NoteTab.ID?
     /// Where the scroll view's to go. The view's own state: kept in `scroll`, published, each
     /// move the scroll view reported back laid the row out again, which moved it again.
     @State private var position = ScrollPosition(x: 0)
@@ -524,11 +526,16 @@ struct PaneTabs: View {
                             help: Self.tooltip(title: titles[index], noteID: tab.noteID),
                             isCurrent: index == pane.current,
                             isActiveSide: paneIndex == model.activePane,
+                            showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current
+                                && tab.id != hovered && pane.tabs[index + 1].id != hovered,
                             width: layout.widths[index],
                             shownPart: shownPart,
                             select: { model.selectTab(index, inPane: paneIndex) },
                             close: { model.closeTab(index, inPane: paneIndex) },
-                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) }
+                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) },
+                            hover: { isHovering in
+                                if isHovering { hovered = tab.id } else if hovered == tab.id { hovered = nil }
+                            }
                         )
                         .modifier(TabDropTarget(paneIndex: paneIndex, index: index, shownPart: shownPart))
                         .id(tab.id)
@@ -800,12 +807,16 @@ struct PaneTab: View {
     let isCurrent: Bool
     /// False on the side of a split not being worked on, whose current tab is less raised.
     let isActiveSide: Bool
+    /// Whether to draw the line after this tab: between two tabs neither of which is current.
+    let showsLine: Bool
     let width: CGFloat
     /// The part of it in sight, in its own points.
     let shownPart: ClosedRange<CGFloat>
     let select: () -> Void
     let close: () -> Void
     let menu: () -> NSMenu
+    /// Told when the pointer comes onto the tab or leaves it.
+    let hover: (Bool) -> Void
     @State private var isHovering = false
     /// Whether the pointer is on the close button.
     @State private var isOverClose = false
@@ -872,6 +883,14 @@ struct PaneTab: View {
                     .padding(.trailing, Self.closeTrailing)
                     .opacity(isHovering ? 1 : 0)
             }
+            .overlay(alignment: .trailing) {
+                if showsLine {
+                    Rectangle()
+                        .fill(Color(nsColor: .separatorColor))
+                        .frame(width: 1, height: 14)
+                        .offset(x: (PaneTabs.spacing + 1) / 2)
+                }
+            }
             .background {
                 let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 if isCurrent {
@@ -885,6 +904,7 @@ struct PaneTab: View {
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
             .animation(.easeOut(duration: 0.1), value: isOverClose)
+            .onChange(of: isHovering) { hover($0) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
