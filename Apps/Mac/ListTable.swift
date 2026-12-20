@@ -1,4 +1,5 @@
 import AppKit
+import EditorKit
 import IndexKit
 import SwiftUI
 import VaultKit
@@ -40,6 +41,8 @@ struct ListTable: NSViewRepresentable {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size: the bar's text's, scaled as the note's text is.
     var pageHeadingSize: CGFloat? = nil
+    /// A list note's: how far its heading row is held down, kept in sight as the note scrolls.
+    var stick: ListStick? = nil
 
     /// Its text, and the heights of its heading row and its rows.
     struct Metrics: Equatable {
@@ -139,6 +142,8 @@ struct ListTable: NSViewRepresentable {
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsetsZero
         scroll.onLayout = { [weak coordinator = context.coordinator] in coordinator?.widthChanged() }
+        stick?.tableScroll = scroll
+        scroll.stuckBarHeight = metrics.isPage ? metrics.headerHeight + 1 : 0
         context.coordinator.table = table
         context.coordinator.parent = self
         context.coordinator.sync()
@@ -155,6 +160,11 @@ struct ListTable: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
+        if let scroll = scroll as? PassThroughScrollView {
+            if let stick, stick.tableScroll !== scroll { stick.tableScroll = scroll }
+            // The bar's height follows the text size (⌘+ and ⌘−).
+            scroll.stuckBarHeight = metrics.isPage ? metrics.headerHeight + 1 : 0
+        }
         context.coordinator.table?.allowsColumnReordering = reorder != nil
         context.coordinator.sync()
     }
@@ -501,13 +511,21 @@ final class ListNSTableView: NSTableView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard !isUnderHeadings(event) else { hoveredRow = -1; return }
         hoveredRow = row(at: convert(event.locationInWindow, from: nil))
         NSCursor.pointingHand.set()
     }
 
     override func mouseEntered(with event: NSEvent) {
         super.mouseEntered(with: event)
-        hoveredRow = row(at: convert(event.locationInWindow, from: nil))
+        hoveredRow = isUnderHeadings(event) ? -1 : row(at: convert(event.locationInWindow, from: nil))
+    }
+
+    /// Whether the pointer's over the heading row held down over the rows (a list note's, as
+    /// it scrolls): the row under it isn't the one pointed at.
+    private func isUnderHeadings(_ event: NSEvent) -> Bool {
+        guard let header = headerView, header.window != nil else { return false }
+        return header.visibleRect.contains(header.convert(event.locationInWindow, from: nil))
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -683,12 +701,190 @@ final class PassThroughScrollView: NSScrollView {
         super.layout()
         onLayout?()
     }
+
+    /// How far the heading row is held down over the rows, so it stays in sight as the note
+    /// scrolls (a list note's; see `ListStick`).
+    var stickOffset: CGFloat = 0 {
+        didSet { if stickOffset != oldValue { placeHeadings() } }
+    }
+    /// The height of the bar above the table, held down with the heading row: the blur
+    /// reaches under it too.
+    var stuckBarHeight: CGFloat = 0 {
+        didSet { if stuckBarHeight != oldValue { placeHeadings() } }
+    }
+    /// Under the bar and heading row while they're held down: blurs the rows.
+    private lazy var backdrop = ListBackdrop()
+
+    override func tile() {
+        super.tile()
+        placeHeadings()
+    }
+
+    /// Moves the heading row down from the top by `stickOffset`, over the rows.
+    private func placeHeadings() {
+        guard let header = (documentView as? NSTableView)?.headerView, let clip = header.superview as? NSClipView,
+              clip !== contentView, clip.superview === self else { return }
+        if clip.drawsBackground { clip.drawsBackground = false }
+        var frame = clip.frame
+        frame.origin.y = isFlipped ? stickOffset : bounds.height - frame.height - stickOffset
+        if clip.frame != frame { clip.frame = frame }
+        // The blur, over the rows, from the top of the bar held down (where it's over the
+        // table) to the foot of the heading row; none until they're held down.
+        if stickOffset > 0 {
+            let top = max(0, stickOffset - stuckBarHeight), bottom = stickOffset + frame.height
+            let rect = NSRect(x: 0, y: isFlipped ? top : bounds.height - bottom, width: bounds.width, height: bottom - top)
+            if backdrop.superview !== self { addSubview(backdrop, positioned: .above, relativeTo: contentView) }
+            if backdrop.frame != rect { backdrop.frame = rect }
+        } else if backdrop.superview != nil {
+            backdrop.removeFromSuperview()
+        }
+        // The headings over the blur, the blur over the rows.
+        if let index = subviews.firstIndex(of: clip), let content = subviews.firstIndex(of: contentView), index < content {
+            addSubview(clip, positioned: .above, relativeTo: contentView)
+        }
+        if backdrop.superview === self, let index = subviews.firstIndex(of: clip), let below = subviews.firstIndex(of: backdrop), index < below {
+            addSubview(clip, positioned: .above, relativeTo: backdrop)
+        }
+    }
+}
+
+/// What a list note's bar and heading row are drawn on, held over the rows as the note
+/// scrolls: the rows under them blurred and washed with the note's colour, exactly as the
+/// note's bars do the text under them (`edgeBlur` in `MarkdownTextView`), so all three read as
+/// one. Built as that is: a view over the rows' clip view, its sibling, since a background
+/// filter blurs only what's behind it in its own superview.
+final class ListBackdrop: NSView {
+    /// The colour washed over the blur, as the note's bars have it.
+    static var wash: NSColor { NSColor.textBackgroundColor.withAlphaComponent(BarEdgeScrollView.edgeWashOpacity) }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layerUsesCoreImageFilters = true
+        layer?.masksToBounds = true // Otherwise the filter reaches the whole page.
+        backgroundFilters = BarEdgeScrollView.edgeBlurFilters()
+        NotificationCenter.default.addObserver(self, selector: #selector(edgeLookChanged), name: BarEdgeScrollView.edgeLookChanged, object: nil)
+    }
+
+    @objc private func edgeLookChanged() {
+        backgroundFilters = BarEdgeScrollView.edgeBlurFilters()
+        needsDisplay = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = Self.wash.cgColor
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Keeps a list note's bar and heading row in sight as the note scrolls: held at the top of
+/// the note's view, under its bars, until the table's last row comes up under them, when they
+/// go on up with it. Set by `ListStickAnchor` from the note's scrolling; the bar is moved by
+/// SwiftUI, the heading row by the table's scroll view, directly, so scrolling lays nothing
+/// out again.
+@MainActor final class ListStick: ObservableObject {
+    @Published private(set) var offset: CGFloat = 0
+    weak var tableScroll: PassThroughScrollView? {
+        didSet { tableScroll?.stickOffset = offset }
+    }
+
+    func set(_ value: CGFloat) {
+        guard abs(value - offset) > 0.1 else { return }
+        offset = value
+        tableScroll?.stickOffset = value
+    }
+}
+
+/// Behind a list note's bar and table, the height of both: where they are in the note, and
+/// so how far the bar and heading row are held down (see `ListStick`), as the note scrolls.
+struct ListStickAnchor: NSViewRepresentable {
+    let stick: ListStick
+    /// The room above the bar's top line.
+    let gap: CGFloat
+    /// What isn't the rows: the room above, the bar, the heading row, and anything under
+    /// the rows (Show more). Once the rows are past, the bar and headings go with them.
+    let reserved: CGFloat
+
+    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        view.stick = stick
+        view.gap = gap
+        view.reserved = reserved
+        view.update()
+    }
+
+    final class AnchorView: NSView {
+        weak var stick: ListStick?
+        var gap: CGFloat = 0
+        var reserved: CGFloat = 0
+        private weak var observedClip: NSClipView?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil { stopObserving() }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            observe()
+            update()
+        }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            update()
+        }
+
+        private func observe() {
+            guard let clip = enclosingScrollView?.contentView, clip !== observedClip else { return }
+            stopObserving()
+            observedClip = clip
+            clip.postsBoundsChangedNotifications = true
+            clip.postsFrameChangedNotifications = true
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.frameDidChangeNotification, object: clip)
+        }
+
+        private func stopObserving() {
+            guard let clip = observedClip else { return }
+            NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: clip)
+            NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: clip)
+            observedClip = nil
+        }
+
+        @objc private func scrolled() { update() }
+
+        /// Holds the bar's top line on the line under the note's bars (the top of its view,
+        /// past their inset), once it's scrolled up to it; never past the last row.
+        func update() {
+            guard let stick, window != nil, let scroll = enclosingScrollView, let document = scroll.documentView else { return }
+            let rect = convert(bounds, to: document)
+            let top = document.isFlipped ? rect.minY : document.bounds.height - rect.maxY
+            let pixel = 1 / (window?.backingScaleFactor ?? 2)
+            let visibleTop = scroll.contentView.bounds.minY + scroll.contentInsets.top
+            let wanted = visibleTop - pixel - (top + gap)
+            stick.set(min(max(wanted, 0), max(rect.height - reserved, 0)).rounded(.down))
+        }
+    }
 }
 
 /// A list note's headings: each the size of the bar's text, in line with its column's text,
 /// with an arrow by the one it's sorted by; no fill and no lines between them, a line under
 /// them as far as the columns go, as dark as the bar's.
 final class ListHeaderView: NSTableHeaderView {
+    /// Clear: held down over the rows as the note scrolls, it's drawn over the table's
+    /// `ListBackdrop`, which blurs them.
+    override var isOpaque: Bool { false }
+
     /// The heading under the pointer, shaded as the bar's buttons are, and the one pressed,
     /// darker; -1 for none. Only a heading that sorts.
     private var hoveredColumn = -1 {

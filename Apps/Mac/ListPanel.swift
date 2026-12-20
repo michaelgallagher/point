@@ -20,6 +20,9 @@ struct ListPanel: View {
     private static let firstRows = 50
     /// What it found before its list changed, shown until what the changed one finds is known.
     @State private var lastIDs: [Note.ID]?
+    /// How far the bar and heading row are held down, in sight, as the note scrolls.
+    @StateObject private var stick = ListStick()
+    @Environment(\.pixelLength) private var pixelLength
 
     /// The size of the bar's text and the table's headings: the callout size, scaled with the
     /// note's text by ⌘+ and ⌘−.
@@ -43,13 +46,17 @@ struct ListPanel: View {
             // Its bar (count, order, columns, New), then the table, both across the pane's
             // whole width, the table's last column widened to fill it.
             VStack(alignment: .leading, spacing: 0) {
-                ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
-                            page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight, fontSize: barFontSize,
-                                        newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
+                // Held in sight as the note scrolls, over the rows, until they're past.
+                StuckBar(stick: stick) {
+                    ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write,
+                                page: .init(part: .bar, count: ids?.count, barHeight: metrics.headerHeight, fontSize: barFontSize,
+                                            newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { model.createNote(for: list) })))
+                }
+                .zIndex(1)
                 if let ids {
                     ListResults(list: list, listID: session.note.id, ids: ids, limit: shownCount, moreLabel: "Show \(min(ids.count - shownCount, 200)) more",
                                 more: { shownCount += 200 }, model: model, store: store, paneID: paneID, write: write,
-                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize)
+                                showsCount: false, pageFontSize: fontSize, pageHeadingSize: barFontSize, stick: stick)
                 } else {
                     Text("Finding notes…")
                         .foregroundStyle(.secondary)
@@ -57,6 +64,9 @@ struct ListPanel: View {
                         .padding(.leading, ListTable.edgeInset)
                 }
             }
+            .background(ListStickAnchor(stick: stick, gap: ListFilters.barGap,
+                                        reserved: ListFilters.barGap + metrics.headerHeight + pixelLength + metrics.headerHeight
+                                            + ((ids?.count ?? 0) > shownCount ? ListResults.moreHeight : 0)))
 
         }
         .font(.callout)
@@ -65,6 +75,17 @@ struct ListPanel: View {
         .onChange(of: list.query) { _ in shownCount = Self.firstRows }
         .onChange(of: found) { found in
             if let found { lastIDs = found }
+        }
+    }
+
+    /// The bar, moved down by how far the note has scrolled it under its bars: only this
+    /// redraws as the note scrolls, not the list.
+    private struct StuckBar<Content: View>: View {
+        @ObservedObject var stick: ListStick
+        @ViewBuilder let content: Content
+
+        var body: some View {
+            content.offset(y: stick.offset)
         }
     }
 
@@ -161,7 +182,6 @@ struct ListFilters: View {
     private func bar(_ page: Page) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
-                .padding(.top, Self.barGap)
             HStack(spacing: Self.barButtonGap) {
                 Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
                     .fontWeight(.semibold)
@@ -190,6 +210,9 @@ struct ListFilters: View {
             .frame(height: page.barHeight - pixelLength)
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
         }
+        // Clear: held down over the rows as the note scrolls, it's drawn over the table's blur
+        // (`ListBackdrop`), as the note's bars are over the text.
+        .padding(.top, Self.barGap)
     }
 
     /// The room between the bar's buttons: their shading nearly meets, their text is apart.
@@ -740,6 +763,8 @@ struct ListResults: View {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size, for a list note's own table.
     var pageHeadingSize: CGFloat? = nil
+    /// A list note's: how far its heading row is held down as the note scrolls.
+    var stick: ListStick? = nil
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
@@ -766,7 +791,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))
