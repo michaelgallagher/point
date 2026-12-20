@@ -673,7 +673,7 @@ private struct FilterField: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(height: height)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: PaneTabs.cornerRadius - PaneTabs.inset, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     @State private var deleteMonitor: Any?

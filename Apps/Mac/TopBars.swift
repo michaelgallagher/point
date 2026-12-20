@@ -457,7 +457,8 @@ struct PaneTabs: View {
     /// The rail around the tabs: a tab inside it is as tall as a sidebar row's selection (a
     /// medium sidebar row) and the filter field.
     static let height: CGFloat = PaneTab.height + inset * 2
-    static let cornerRadius: CGFloat = 10
+    /// A capsule, as a segmented control is on macOS 26, and the tabs inside it are too.
+    static let cornerRadius: CGFloat = height / 2
     /// The rail's fill, under the tabs that aren't current.
     static let railColor = Color.primary.opacity(0.05)
     /// Between a tab and the rail around it.
@@ -471,8 +472,6 @@ struct PaneTabs: View {
     /// Where the scroll view's to go. The view's own state: kept in `scroll`, published, each
     /// move the scroll view reported back laid the row out again, which moved it again.
     @State private var position = ScrollPosition(x: 0)
-    /// The tab the pointer's over, whose dividers either side are hidden.
-    @State private var hovered: VaultModel.NoteTab.ID?
 
     /// A tab's tooltip: its whole title, which the tab may show shortened, and the folder its
     /// note is in. None for a blank tab.
@@ -525,16 +524,11 @@ struct PaneTabs: View {
                             help: Self.tooltip(title: titles[index], noteID: tab.noteID),
                             isCurrent: index == pane.current,
                             isActiveSide: paneIndex == model.activePane,
-                            showsLine: index + 1 < pane.tabs.count && index != pane.current && index + 1 != pane.current
-                                && tab.id != hovered && pane.tabs[index + 1].id != hovered,
                             width: layout.widths[index],
                             shownPart: shownPart,
                             select: { model.selectTab(index, inPane: paneIndex) },
                             close: { model.closeTab(index, inPane: paneIndex) },
-                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) },
-                            hover: { isHovering in
-                                if isHovering { hovered = tab.id } else if hovered == tab.id { hovered = nil }
-                            }
+                            menu: { TabMenu.menu(for: index, tab: tab, inPane: paneIndex, model: model) }
                         )
                         .modifier(TabDropTarget(paneIndex: paneIndex, index: index, shownPart: shownPart))
                         .id(tab.id)
@@ -806,16 +800,12 @@ struct PaneTab: View {
     let isCurrent: Bool
     /// False on the side of a split not being worked on, whose current tab is less raised.
     let isActiveSide: Bool
-    /// Whether to draw the line after this tab: between two tabs neither of which is current.
-    let showsLine: Bool
     let width: CGFloat
     /// The part of it in sight, in its own points.
     let shownPart: ClosedRange<CGFloat>
     let select: () -> Void
     let close: () -> Void
     let menu: () -> NSMenu
-    /// Told when the pointer comes onto the tab or leaves it.
-    let hover: (Bool) -> Void
     @State private var isHovering = false
     /// Whether the pointer is on the close button.
     @State private var isOverClose = false
@@ -824,10 +814,10 @@ struct PaneTab: View {
     static let height: CGFloat = 32
     static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
     static let fontSize: CGFloat = 13
-    /// Before the title.
-    static let leadingPadding: CGFloat = 10
+    /// Before the title: clear of the tab's rounded end.
+    static let leadingPadding: CGFloat = 14
     /// After the title.
-    static let trailingPadding: CGFloat = 10
+    static let trailingPadding: CGFloat = 14
     /// The close button's room at the tab's end, shown on hover over the end of the title.
     static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
     /// Between the title and the ×.
@@ -882,14 +872,6 @@ struct PaneTab: View {
                     .padding(.trailing, Self.closeTrailing)
                     .opacity(isHovering ? 1 : 0)
             }
-            .overlay(alignment: .trailing) {
-                if showsLine {
-                    Rectangle()
-                        .fill(Color(nsColor: .separatorColor))
-                        .frame(width: 1, height: 14)
-                        .offset(x: (PaneTabs.spacing + 1) / 2)
-                }
-            }
             .background {
                 let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 if isCurrent {
@@ -903,7 +885,6 @@ struct PaneTab: View {
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
             .animation(.easeOut(duration: 0.1), value: isOverClose)
-            .onChange(of: isHovering) { hover($0) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.
