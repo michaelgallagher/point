@@ -23,7 +23,7 @@ On `main`, which has everything so far.
 - Run the package tests (`swift test` in each of `Packages/*`): not run since the Mac's minimum went to macOS 26.
 - Remove the code kept for systems before macOS 26: about 28 `#available` checks and the fallbacks they guard (see [Architecture](plan/architecture.md)).
 
-**Not merged into `main`:** design experiments `animating-the-cursor`, `simple-but-bigger`, `tighter-and-lighter`, `capsules` and `skinny-bar`.
+**Not merged into `main`:** design experiments `animating-the-cursor`, `simple-but-bigger`, `tighter-and-lighter`, `capsules` and `skinny-bar`. Also `tab-polish` (20 December), waiting to be tried: tab tooltips with the whole title and folder, a bigger × with its own hover, and the bar's hover squares as tall as a tab, with its corners. (Capsule tabs and round buttons, like Rex's, were tried there and dropped.)
 
 ## Next: a week on Point alone, Mac and iPhone (from 10 November 2026)
 
