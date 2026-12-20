@@ -689,11 +689,96 @@ final class PassThroughScrollView: NSScrollView {
 /// with an arrow by the one it's sorted by; no fill and no lines between them, a line under
 /// them as far as the columns go, as dark as the bar's.
 final class ListHeaderView: NSTableHeaderView {
+    /// The heading under the pointer, shaded as the bar's buttons are, and the one pressed,
+    /// darker; -1 for none. Only a heading that sorts.
+    private var hoveredColumn = -1 {
+        didSet { if hoveredColumn != oldValue { needsDisplay = true } }
+    }
+    private var pressedColumn = -1 {
+        didSet { if pressedColumn != oldValue { needsDisplay = true } }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas where area.owner === self && area.userInfo?["listHover"] != nil { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: ["listHover": true]))
+    }
+
+    /// The sortable heading whose shade is at a point in the window, or -1: over its text,
+    /// not anywhere in its column.
+    private func sortableColumn(at locationInWindow: NSPoint) -> Int {
+        guard let table = tableView else { return -1 }
+        let point = convert(locationInWindow, from: nil)
+        let index = column(at: point)
+        guard table.tableColumns.indices.contains(index), table.tableColumns[index].sortDescriptorPrototype != nil,
+              let cell = table.tableColumns[index].headerCell as? ListHeaderCell,
+              cell.shadeRect(withFrame: headerRect(ofColumn: index)).contains(point) else { return -1 }
+        return index
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        hoveredColumn = sortableColumn(at: event.locationInWindow)
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        hoveredColumn = sortableColumn(at: event.locationInWindow)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        hoveredColumn = -1
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        // A click beside a heading's text, outside its shade, doesn't sort; an edge is still
+        // dragged to resize, and a heading to move it.
+        if sortableColumn(at: event.locationInWindow) < 0, isSortClick(event) { return }
+        // Shaded darker while the button's down: AppKit's own tracking (to sort, move or
+        // resize) runs until it's let go.
+        pressedColumn = sortableColumn(at: event.locationInWindow)
+        if pressedColumn >= 0 { display() }
+        super.mouseDown(with: event)
+        pressedColumn = -1
+        hoveredColumn = window.map { sortableColumn(at: $0.mouseLocationOutsideOfEventStream) } ?? -1
+    }
+
+    /// Whether a press here would sort (if let go without moving): not on a column's edge,
+    /// where it resizes, nor dragged, where it moves the column. Watches the press until
+    /// it's let go or moves; one that moves is passed on to AppKit, to move the column.
+    private func isSortClick(_ event: NSEvent) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        let index = column(at: point)
+        guard let table = tableView, table.tableColumns.indices.contains(index) else { return false }
+        let rect = headerRect(ofColumn: index)
+        // Near an edge: AppKit's resizing.
+        if point.x - rect.minX < 4 || rect.maxX - point.x < 4 { return false }
+        guard let window else { return true }
+        while let next = window.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseUp { return true }
+            let moved = convert(next.locationInWindow, from: nil)
+            if abs(moved.x - point.x) > 3 || abs(moved.y - point.y) > 3 {
+                // A drag: AppKit moves the column, from where it was pressed.
+                window.postEvent(next, atStart: true)
+                super.mouseDown(with: event)
+                return true
+            }
+        }
+        return true
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         guard let table = tableView else { return }
         for (index, column) in table.tableColumns.enumerated() {
             var rect = headerRect(ofColumn: index)
             if index == draggedColumn { rect.origin.x += draggedDistance }
+            if let cell = column.headerCell as? ListHeaderCell {
+                // Not while a column is dragged or resized: the shade would trail behind.
+                let busy = draggedColumn >= 0 || resizedColumn >= 0
+                cell.shade = busy ? nil : index == pressedColumn ? 0.12 : index == hoveredColumn && pressedColumn < 0 ? 0.07 : nil
+            }
             column.headerCell.draw(withFrame: rect, in: self)
         }
         ListTable.boundLineColor.setFill()
@@ -708,11 +793,35 @@ final class ListHeaderCell: NSTableHeaderCell {
     var sortedDescending: Bool?
     /// How far its text is in from the column's edges: more at the row's ends.
     var leadingInset = ListTable.textInset, trailingInset = ListTable.textInset
+    /// How dark its shade is, under the pointer or pressed (as the bar's buttons'); nil for none.
+    var shade: CGFloat?
     private var headingFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
 
     convenience init(textCell text: String, font: NSFont) {
         self.init(textCell: text)
         headingFont = font
+    }
+
+    /// Its arrow, when it's sorted by.
+    private var arrowWidth: CGFloat? {
+        sortedDescending.flatMap { descending in
+            NSImage(systemSymbolName: descending ? "arrow.down" : "arrow.up", accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: headingFont.pointSize * 0.75, weight: .semibold))?.size.width
+        }
+    }
+
+    /// Where its shade goes, under the pointer: around its text and arrow, with the room and
+    /// height a bar button has, kept inside its column. Also where the pointer counts as on it.
+    func shadeRect(withFrame cellFrame: NSRect) -> NSRect {
+        let size = (stringValue as NSString).size(withAttributes: [.font: headingFont])
+        let x = cellFrame.minX + leadingInset
+        let arrow = arrowWidth.map { $0 + 5 } ?? 0
+        let room = max(cellFrame.maxX - trailingInset - x - arrow, 0)
+        let end = x + min(ceil(size.width), room) + arrow
+        let padding: CGFloat = 8
+        let height = (headingFont.pointSize * 2).rounded()
+        let start = max(x - padding, cellFrame.minX)
+        return NSRect(x: start, y: cellFrame.midY - height / 2, width: min(end + padding, cellFrame.maxX) - start, height: height)
     }
 
     override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
@@ -731,6 +840,10 @@ final class ListHeaderCell: NSTableHeaderCell {
         let x = cellFrame.minX + leadingInset
         let room = max(cellFrame.maxX - trailingInset - x - (arrow.map { $0.size.width + 5 } ?? 0), 0)
         let textWidth = min(ceil(size.width), room)
+        if let shade {
+            NSColor.labelColor.withAlphaComponent(shade).setFill()
+            NSBezierPath(roundedRect: shadeRect(withFrame: cellFrame), xRadius: 6, yRadius: 6).fill()
+        }
         text.draw(with: NSRect(x: x, y: cellFrame.midY - size.height / 2, width: textWidth, height: ceil(size.height)),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)
         if let arrow {
