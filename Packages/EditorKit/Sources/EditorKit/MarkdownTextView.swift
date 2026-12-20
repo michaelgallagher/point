@@ -1157,6 +1157,30 @@ private final class FlippedView: NSView {
 /// instead: the same blur, fading out upwards, with no line, once there's more beneath.
 /// With `softTop`, the top's the soft style too: fading out downwards, with no wash or line.
 public final class BarEdgeScrollView: NSScrollView {
+    /// How much the text under the bars is blurred, and how strongly the page's colour is
+    /// washed over it: shared with what's drawn as the bars are (a list note's bar and
+    /// headings, held at the top as it scrolls), so they match. Changed, every view drawn so
+    /// takes the change at once (for tuning them by eye, in a debug build).
+    public static var edgeBlurRadius: CGFloat = 10 {
+        didSet { NotificationCenter.default.post(name: edgeLookChanged, object: nil) }
+    }
+    public static var edgeWashOpacity: CGFloat = 0.6 {
+        didSet { NotificationCenter.default.post(name: edgeLookChanged, object: nil) }
+    }
+    public static let edgeLookChanged = Notification.Name("BarEdgeScrollView.edgeLookChanged")
+
+    /// The blur under the bars, at `edgeBlurRadius`.
+    public static func edgeBlurFilters() -> [CIFilter] {
+        guard let blur = CIFilter(name: "CIGaussianBlur") else { return [] }
+        blur.setValue(edgeBlurRadius, forKey: kCIInputRadiusKey)
+        return [blur]
+    }
+    private var observesEdgeLook = false
+
+    @objc private func edgeLookChanged() {
+        edgeBlur.backgroundFilters = Self.edgeBlurFilters()
+        updateEdge(animated: false)
+    }
     /// The find bar closed (Escape, Done) while it had the keyboard: the keyboard goes back to
     /// this text, not wherever AppKit puts it next (in a split, the other side's note).
     private var findBarHadKeyboard = false
@@ -1209,10 +1233,7 @@ public final class BarEdgeScrollView: NSScrollView {
         view.wantsLayer = true
         view.layerUsesCoreImageFilters = true
         view.layer?.masksToBounds = true // Otherwise the filter reaches the whole page.
-        if let blur = CIFilter(name: "CIGaussianBlur") {
-            blur.setValue(8, forKey: kCIInputRadiusKey)
-            view.backgroundFilters = [blur]
-        }
+        view.backgroundFilters = BarEdgeScrollView.edgeBlurFilters()
         view.alphaValue = 0
         return view
     }()
@@ -1260,6 +1281,10 @@ public final class BarEdgeScrollView: NSScrollView {
 
     public override func tile() {
         super.tile()
+        if !observesEdgeLook {
+            observesEdgeLook = true
+            NotificationCenter.default.addObserver(self, selector: #selector(edgeLookChanged), name: Self.edgeLookChanged, object: nil)
+        }
         (documentView as? MarkdownTextView)?.updateScrollPastEnd()
         keepAtTop()
         tileFoot()
@@ -1340,7 +1365,7 @@ public final class BarEdgeScrollView: NSScrollView {
         guard edgeBlur.superview != nil else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             // The page's colour over the blur, so the bar's controls stay readable.
-            edgeBlur.layer?.backgroundColor = softTop ? nil : NSColor.textBackgroundColor.withAlphaComponent(0.45).cgColor
+            edgeBlur.layer?.backgroundColor = softTop ? nil : NSColor.textBackgroundColor.withAlphaComponent(Self.edgeWashOpacity).cgColor
             edgeLine.layer?.backgroundColor = softTop ? nil : NSColor.separatorColor.cgColor
         }
         let scrolled = contentView.bounds.minY > -contentInsets.top + 0.5
