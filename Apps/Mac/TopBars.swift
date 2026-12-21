@@ -287,6 +287,15 @@ struct PanePath: View {
     @State private var settledWidth: CGFloat = 0
 
     var body: some View {
+        // With collections, the note's collection rather than its folders.
+        if model.store.collectionsNoteID != nil {
+            CollectionPath(model: model, note: note)
+        } else {
+            folderPath
+        }
+    }
+
+    private var folderPath: some View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 do {
@@ -410,6 +419,46 @@ struct PanePath: View {
 
 /// A folder in a side's path, taking clicks in AppKit (as the bar's other controls do),
 /// shaded on hover.
+/// Above a note, in a vault with collections: the collection it was opened from, or else the
+/// first it's in (in the sidebar's order), or Inbox if it's in none; then "+2" for the others
+/// it's in, a menu of them. Each opens that collection.
+struct CollectionPath: View {
+    @ObservedObject var model: VaultModel
+    let note: Note
+
+    var body: some View {
+        let inside = model.store.collections(containing: note.id)
+        // The one you came through, if the note's in it.
+        let current: Note.ID? = if case .collection(let id) = model.place, inside.contains(id) { id } else { nil }
+        let first = current ?? inside.first
+        let others = inside.filter { $0 != first }
+        HStack(spacing: 2) {
+            if let first {
+                PathButton(text: title(first), help: "Show “\(title(first))”") { model.browse(.collection(first)) }
+            } else if model.store.inboxNotes.contains(where: { $0.id == note.id }) {
+                PathButton(text: "Inbox", help: "In no collection: show Inbox") { model.browse(.inbox) }
+            }
+            if !others.isEmpty {
+                PathButton(text: "+\(others.count)", help: "Also in " + others.map(title).formatted(.list(type: .and))) {
+                    let menu = NSMenu()
+                    let heading = NSMenuItem(title: "Also in", action: nil, keyEquivalent: "")
+                    heading.isEnabled = false
+                    menu.addItem(heading)
+                    for id in others {
+                        let item = BlockMenuItem(title(id)) { model.browse(.collection(id)) }
+                        item.image = NSImage(systemSymbolName: SidebarPlace.collection(id).symbol, accessibilityDescription: nil)
+                        menu.addItem(item)
+                    }
+                    menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    private func title(_ id: Note.ID) -> String { model.store.notesByID[id]?.title ?? id }
+}
+
 private struct PathButton: View {
     let text: String
     let help: String

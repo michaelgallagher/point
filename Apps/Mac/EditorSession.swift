@@ -619,7 +619,8 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// Writes a changed list into the note's properties, as one undoable edit: only the
     /// properties that changed, by their names as the note spells them. A list with nothing
-    /// left to choose by keeps an empty `list-where`, so it stays a list (of every note).
+    /// left to choose by (no picked notes either) keeps an empty `list-where`, so it stays a
+    /// list (of every note).
     func writeList(_ changed: ListDefinition) {
         guard changed != ListDefinition(frontmatter: frontmatter) else { return }
         setProperties(changed.propertyChanges(over: frontmatter))

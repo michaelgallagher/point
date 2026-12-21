@@ -202,13 +202,13 @@ extension NoteHeader {
     /// (None at all, if that's its only one.)
     var shownFrontmatter: Frontmatter? {
         guard let frontmatter = session.frontmatter else { return nil }
-        // A list's own properties are shown as the list, under them.
+        // A list's own properties are shown as the list, under them, but its picked notes.
         let isList = ListDefinition(frontmatter: frontmatter) != nil
         guard NoteNames.isDated(session.note.name) || isList else { return frontmatter }
         var shown = frontmatter
         shown.properties.removeAll { property in
             (NoteNames.isDated(session.note.name) && property.key.lowercased() == "title")
-                || (isList && ListDefinition.isListKey(property.key))
+                || (isList && ListDefinition.isShownAsList(property.key))
         }
         return shown.properties.isEmpty ? nil : shown
     }

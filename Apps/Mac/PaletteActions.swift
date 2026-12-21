@@ -12,6 +12,8 @@ enum PaletteStep {
     case moveTo(Note.ID)
     /// A template to apply to this note.
     case applyTemplate(Note.ID)
+    /// A collection to put this note in, or take it out of.
+    case addToCollection(Note.ID)
 }
 
 /// What an action is done to: a note, or a place (a folder, tag or type).
@@ -70,6 +72,7 @@ struct PaletteAction {
             PaletteAction(name: "Open in New Tab", symbol: "plus.square.on.square", shortcut: "⌘↩", perform: .run { model.newTab(noteID: id) }),
             PaletteAction(name: "Open on Other Side", symbol: "rectangle.split.2x1", perform: .run { model.openToTheSide(id) }),
             PaletteAction(name: "Move to…", symbol: "folder", perform: .step(.moveTo(id))),
+            PaletteAction(name: "Add to Collection…", symbol: "square.stack", perform: .step(.addToCollection(id))),
         ]
         if !model.templates.isEmpty {
             actions.append(PaletteAction(name: "Apply Template…", symbol: "doc.on.doc", perform: .step(.applyTemplate(id))))

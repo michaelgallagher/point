@@ -1212,6 +1212,14 @@ final class VaultStore: ObservableObject {
     @Published var showsInvisibles = UserDefaults.standard.bool(forKey: "showsInvisibles") {
         didSet { UserDefaults.standard.set(showsInvisibles, forKey: "showsInvisibles") }
     }
+    /// Whether the sidebar lists All Notes (every note, in one list).
+    @Published var showsAllNotesInSidebar = UserDefaults.standard.object(forKey: "showsAllNotesInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsAllNotesInSidebar") {
+        didSet { UserDefaults.standard.set(showsAllNotesInSidebar, forKey: "showsAllNotesInSidebar") }
+    }
+    /// Whether the sidebar lists the vault's folders. Off, collections are the only way in.
+    @Published var showsFoldersInSidebar = UserDefaults.standard.object(forKey: "showsFoldersInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsFoldersInSidebar") {
+        didSet { UserDefaults.standard.set(showsFoldersInSidebar, forKey: "showsFoldersInSidebar") }
+    }
     @Published var showsTagsInSidebar = UserDefaults.standard.object(forKey: "showsTagsInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsTagsInSidebar") {
         didSet { UserDefaults.standard.set(showsTagsInSidebar, forKey: "showsTagsInSidebar") }
     }
@@ -1862,6 +1870,12 @@ final class VaultStore: ObservableObject {
         case .bookmarks: return bookmarkedNotes
         case .recent: return recentNotes
         case .lists: return notes.filter { listNoteIDs.contains($0.id) }
+        case .collection(let id):
+            // In the list's own order, as soon as it's been read and asked of the index.
+            guard let list = listDefinition(of: id), let ids = noteIDs(matching: list.query) else { return [] }
+            let byID = notesByID
+            return ids.compactMap { byID[$0] }
+        case .inbox: return inboxNotes
         case .trash, .properties, .types, .tags: return []
         case .folder(let path): return notes.filter { FolderTree.folder(of: $0.id) == path }
         case .tag(let tag): return notes.filter { TagTree.tags(indexedTags[$0.id] ?? [], include: tag) }
@@ -1877,7 +1891,7 @@ final class VaultStore: ObservableObject {
     func subplaces(of place: SidebarPlace) -> [SidebarPlace] {
         switch place {
         case .allNotes: sortedFolders(folderTree.subfolders(of: "")).map(SidebarPlace.folder)
-        case .everything, .bookmarks, .trash, .propertyValue, .kind, .lists, .recent: []
+        case .everything, .bookmarks, .trash, .propertyValue, .kind, .lists, .recent, .collection, .inbox: []
         case .types: kinds.kinds.map { .kind(kinds.property, $0.name) }
         case .tags: sortedTags(tagTree.entries.filter { $0.depth == 0 }).map { .tag($0.tag) }
         case .folder(let path): sortedFolders(folderTree.subfolders(of: path)).map(SidebarPlace.folder)
@@ -1943,6 +1957,7 @@ final class VaultStore: ObservableObject {
         case .bookmarks: bookmarkedNotes.count
         case .recent: recentNotes.count
         case .lists: listNoteIDs.count
+        case .collection, .inbox: findNotes(in: place).count
         case .folder(let path): folderTree.noteCounts[path] ?? 0
         case .tag(let tag): tagTree.entries.first { $0.id == tag.lowercased() }?.count ?? 0
         case .properties: propertySummaries.count
@@ -2417,6 +2432,187 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    // MARK: Collections
+
+    /// The note that orders the collections: a list note named Collections, its `list-notes`
+    /// the collections in order. The one at the vault's top level if there are several.
+    var collectionsNoteID: Note.ID? {
+        // Among the list notes only: a handful, not the whole vault, each time the sidebar draws.
+        let named = listNoteIDs.compactMap { notesByID[$0] }.filter { $0.name.caseInsensitiveCompare(Self.collectionsNoteName) == .orderedSame }
+        return named.min { ($0.id.contains("/") ? 1 : 0, $0.id) < ($1.id.contains("/") ? 1 : 0, $1.id) }?.id
+    }
+
+    static let collectionsNoteName = "Collections"
+
+    /// The collections, in the order the Collections note lists them: each a list note it links
+    /// to in `list-notes`, once. Empty until it's been read, or if there's none.
+    var collections: [SidebarPlace] {
+        guard let id = collectionsNoteID, let list = listDefinition(of: id) else { return [] }
+        var seen: Set<Note.ID> = [id]
+        return list.notes.compactMap { link -> SidebarPlace? in
+            // As a picked note's link is read: without its `|label` or `#heading`.
+            guard let note = linkResolver.resolve(wikiTarget: NoteQuery.pickedPath(link), from: id),
+                  listNoteIDs.contains(note.id), seen.insert(note.id).inserted else { return nil }
+            return .collection(note.id)
+        }
+    }
+
+    /// The collections a note is in, in the sidebar's order (those whose notes are known).
+    func collections(containing id: Note.ID) -> [Note.ID] {
+        collections.compactMap { place in
+            guard case .collection(let collection) = place, let list = listDefinition(of: collection),
+                  let ids = noteIDs(matching: list.query), ids.contains(id) else { return nil }
+            return collection
+        }
+    }
+
+    /// A property's values for each of a collection's notes, for its headings: nil until the
+    /// index has answered (the sidebar updates then), and again after it changes.
+    func groupValues(_ property: String, in collection: Note.ID, of ids: [Note.ID]) -> [Note.ID: [String]]? {
+        let key = property.lowercased(), cacheKey = collection + "\u{0}" + key
+        let cached = groupValuesCache[cacheKey]
+        if let cached, cached.version == queryVersion, cached.count == ids.count { return cached.values }
+        guard !groupValuesLoading.contains(cacheKey) else { return cached?.values }
+        groupValuesLoading.insert(cacheKey)
+        let version = queryVersion
+        Task { @MainActor in
+            let found = await propertyValues([key], of: ids)
+            groupValuesLoading.remove(cacheKey)
+            groupValuesCache[cacheKey] = (version, ids.count, found.compactMapValues { $0[key] })
+            listVersion += 1
+            objectWillChange.send()
+        }
+        return cached?.values
+    }
+    private var groupValuesCache: [String: (version: Int, count: Int, values: [Note.ID: [String]])] = [:]
+    private var groupValuesLoading: Set<String> = []
+
+    /// Moves a collection in the sidebar, before another (or to the end): its link moved in
+    /// the Collections note, every other line as it was.
+    func moveCollection(_ id: Note.ID, before target: Note.ID?) {
+        guard id != target, let collectionsID = collectionsNoteID, let note = notesByID[collectionsID] else { return }
+        guard EditorSession.save(note.url) else {
+            return Self.showProblem("Couldn’t move the collection", detail: "Point couldn’t save “\(note.title)” first.")
+        }
+        do {
+            let text = try NoteReader.read(contentsOf: note.url)
+            guard let moved = CollectionMembership.moving(id, before: target, in: text) else { return }
+            guard case .saved = try NoteWriter.write(moved, to: note.url, expecting: text, ifChanged: .report, keepingDate: true) else {
+                return Self.showProblem("Couldn’t move the collection", detail: "“\(note.title)” changed while Point was writing it. Try again.")
+            }
+            filesChanged([note.url])
+        } catch {
+            Self.showProblem("Couldn’t move the collection", error)
+        }
+    }
+
+    /// The notes in none of the collections, in the notes' order: not the list notes, nor
+    /// templates or attachments. (Older ones fold away in the sidebar, as in a collection.) Empty until every collection's notes are known. Kept until
+    /// the notes, the collections or what they find change.
+    var inboxNotes: [Note] {
+        let queries = collections.compactMap { place -> NoteQuery? in
+            guard case .collection(let id) = place else { return nil }
+            return listDefinition(of: id)?.query
+        }
+        let key = InboxKey(list: listVersion, query: queryVersion, queries: queries)
+        if let cached = inboxCache, cached.key == key { return cached.notes }
+        var inCollections: Set<Note.ID> = []
+        for query in queries {
+            // Not known yet: asked, and the sidebar updates once it is.
+            guard let ids = noteIDs(matching: query) else { return [] }
+            inCollections.formUnion(ids)
+        }
+        guard queries.count == collections.count else { return [] }
+        let special = specialFolders.map { $0.path + "/" }
+        let found = notes.filter { note in
+            !inCollections.contains(note.id) && !listNoteIDs.contains(note.id) && !special.contains { note.id.hasPrefix($0) }
+        }
+        inboxCache = (key, found)
+        return found
+    }
+
+    private struct InboxKey: Equatable { let list: Int, query: Int, queries: [NoteQuery] }
+    private var inboxCache: (key: InboxKey, notes: [Note])?
+
+    /// Whether a note is in each collection, and why ("by hand", "by topics"), in the
+    /// collections' order. Whether it's in one is as the index last found (see `noteIDs`).
+    func collectionMembership(of noteID: Note.ID) -> [(id: Note.ID, title: String, isIn: Bool, reason: String?)] {
+        collections.compactMap { place in
+            guard case .collection(let id) = place, let note = notesByID[id] else { return nil }
+            guard let list = listDefinition(of: id) else { return (id, note.title, false, nil) }
+            let isIn = noteIDs(matching: list.query)?.contains(noteID) == true
+            guard isIn else { return (id, note.title, false, nil) }
+            if CollectionMembership.isPicked(noteID, in: list) { return (id, note.title, true, "By hand") }
+            let subject = list.conditions.first.map { $0.subject.isEmpty ? $0.op.words : $0.subject }
+                ?? (list.tags.isEmpty ? (list.folders.isEmpty ? nil : "folder") : "tag")
+            return (id, note.title, true, subject.map { "By " + $0 })
+        }
+    }
+
+    /// Puts a note in a collection, or takes it out, writing what puts it there (see
+    /// `CollectionMembership`): the properties its query asks for, where they can be set
+    /// without changing what's there, else a link in its `list-notes`. Says what it did.
+    func setNote(_ noteID: Note.ID, inCollection collectionID: Note.ID, _ adding: Bool) {
+        guard let note = notesByID[noteID], let collection = notesByID[collectionID] else { return }
+        let verb = adding ? "add “\(note.title)” to \(collection.title)" : "take “\(note.title)” out of \(collection.title)"
+        guard EditorSession.save(note.url), EditorSession.save(collection.url) else {
+            return Self.showProblem("Couldn’t \(verb)", detail: "Point couldn’t save the notes first.")
+        }
+        do {
+            let noteText = try NoteReader.read(contentsOf: note.url)
+            let collectionText = try NoteReader.read(contentsOf: collection.url)
+            guard let list = ListDefinition(frontmatter: Frontmatter.parse(collectionText)) else {
+                return Self.showProblem("Couldn’t \(verb)", detail: "“\(collection.title)” isn’t a list any more.")
+            }
+            // By name, unless another note has it: then by path, so the link is to this one.
+            let named = notes.filter { $0.name.caseInsensitiveCompare(note.name) == .orderedSame }.count > 1
+            let link = named ? String(note.id.dropLast(note.id.hasSuffix(".md") ? 3 : 0)) : LinkResolver.linkText(for: note)
+            let change = adding
+                ? CollectionMembership.adding(noteID, link: link, noteText: noteText, to: list, collectionText: collectionText) { [self] key in
+                    (propertyTypes.type(forKey: key) ?? guessedType(ofProperty: key)).isList
+                }
+                : CollectionMembership.removing(noteID, noteText: noteText, from: list, collectionText: collectionText)
+            switch change {
+            case nil where adding:
+                vaultChangeNotice = VaultChangeNotice(text: "“\(note.title)” is in \(collection.title) already", canUndo: false, symbol: "square.stack")
+            case nil:
+                vaultChangeNotice = VaultChangeNotice(text: "Can’t take “\(note.title)” out of \(collection.title): it’s there by a value Point won’t remove, its folder or a tag in its text",
+                                                      canUndo: false, symbol: "exclamationmark.triangle", isWarning: true)
+            case .note(let text) where text == noteText:
+                vaultChangeNotice = VaultChangeNotice(text: "“\(note.title)” is in \(collection.title) already", canUndo: false, symbol: "square.stack")
+            case .note(let text):
+                guard case .saved = try NoteWriter.write(text, to: note.url, expecting: noteText, ifChanged: .report, keepingDate: true) else {
+                    return Self.showProblem("Couldn’t \(verb)", detail: "The note changed while Point was writing it. Try again.")
+                }
+                let keys = Self.changedKeys(from: noteText, to: text)
+                let how = keys.isEmpty ? "" : " (\(keys.joined(separator: ", ")))"
+                vaultChangeNotice = VaultChangeNotice(text: (adding ? "Added “\(note.title)” to " : "Took “\(note.title)” out of ") + collection.title + how,
+                                                      canUndo: false, symbol: "square.stack")
+                filesChanged([note.url])
+            case .collection(let text):
+                guard case .saved = try NoteWriter.write(text, to: collection.url, expecting: collectionText, ifChanged: .report, keepingDate: true) else {
+                    return Self.showProblem("Couldn’t \(verb)", detail: "“\(collection.title)” changed while Point was writing it. Try again.")
+                }
+                vaultChangeNotice = VaultChangeNotice(text: (adding ? "Added “\(note.title)” to " : "Took “\(note.title)” out of ") + collection.title + " (by hand)",
+                                                      canUndo: false, symbol: "square.stack")
+                filesChanged([collection.url])
+            }
+        } catch {
+            Self.showProblem("Couldn’t \(verb)", error)
+        }
+    }
+
+    /// The properties whose values differ between two versions of a note, as the later one
+    /// names them.
+    static func changedKeys(from old: String, to new: String) -> [String] {
+        let before = Dictionary((Frontmatter.parse(old)?.properties ?? []).map { ($0.key.lowercased(), $0.values) }, uniquingKeysWith: { first, _ in first })
+        let after = Frontmatter.parse(new)?.properties ?? []
+        var keys = after.filter { before[$0.key.lowercased()] != $0.values }.map(\.key)
+        let kept = Set(after.map { $0.key.lowercased() })
+        keys += (Frontmatter.parse(old)?.properties ?? []).filter { !kept.contains($0.key.lowercased()) }.map(\.key)
+        return keys
+    }
+
     func togglePin(_ place: SidebarPlace) {
         if let index = pins.firstIndex(of: place) { pins.remove(at: index) } else { pins.append(place) }
         if let root { UserDefaults.standard.set(pins.map(\.key), forKey: "pins." + Self.vaultKey(root)) }
@@ -2522,6 +2718,11 @@ extension SidebarPlace {
         case .propertyValue(let name, let value), .kind(let name, let value): NoteQuery([.property(name, .equals(value))])
         default: nil
         }
+    }
+
+    var isCollection: Bool {
+        if case .collection = self { return true }
+        return false
     }
 
     /// Whether it unfolds in the sidebar to show what's inside it (folders and tags do).

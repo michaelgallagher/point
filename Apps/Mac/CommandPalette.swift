@@ -216,6 +216,9 @@ struct CommandPalette: View {
         case .moveTo(let id): return "Move “\(model.note(id)?.title ?? "")” to…"
         case .applyTemplate(let id):
             return model.templates.isEmpty ? "No templates (choose a folder in Settings, under Templates)" : "Apply a template to “\(model.note(id)?.title ?? "")”"
+        case .addToCollection(let id):
+            return model.store.collections.isEmpty ? "No collections (list them in a list note named Collections)"
+                : "Add “\(model.note(id)?.title ?? "")” to a collection, or take it out"
         case nil: break
         }
         return "Search"
@@ -258,6 +261,7 @@ struct CommandPalette: View {
             case .actions(let subject): subject.title(model: model)
             case .moveTo: "Move to"
             case .applyTemplate: "Apply Template"
+            case .addToCollection: "Add to Collection"
             }
         }
     }
@@ -269,6 +273,7 @@ struct CommandPalette: View {
         switch (mode, model.selection) {
         case (.moveNote, let id?): steps = [.moveTo(id)]
         case (.applyTemplate, let id?): steps = [.applyTemplate(id)]
+        case (.addToCollection, let id?): steps = [.addToCollection(id)]
         default: steps = []
         }
         openedForStep = !steps.isEmpty
@@ -358,6 +363,7 @@ struct CommandPalette: View {
         case .actions(let subject): return refreshActions(for: subject)
         case .moveTo(let id): return refreshFolders(movingNote: id)
         case .applyTemplate: return refreshTemplates()
+        case .addToCollection(let id): return refreshCollections(for: id)
         case nil: break
         }
         if isRunningCommands { return refreshCommands() }
@@ -592,6 +598,16 @@ struct CommandPalette: View {
         highlighted = 0
     }
 
+    /// The collections, each ticked if the note's in it, with why.
+    private func refreshCollections(for id: Note.ID) {
+        var collections = model.store.collectionMembership(of: id).map { PaletteItem.collection($0.id, $0.title, $0.isIn, $0.reason) }
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty { collections = Self.rank(collections, by: trimmed, name: \.name) }
+        items = collections
+        headers = [:]
+        highlighted = 0
+    }
+
     /// ⌘⌫ on a note open in a tab closes that tab, and the palette stays open. Returns false
     /// for anything else, so ⌘⌫ deletes what's typed as usual.
     private func closeHighlightedTab() -> Bool {
@@ -653,6 +669,8 @@ struct CommandPalette: View {
             if case .moveTo(let id) = step { model.move(noteID: id, toFolder: folder) }
         case .template(_, let url):
             if case .applyTemplate(let id) = step { model.applyTemplate(at: url, to: id) }
+        case .collection(let collection, _, let isIn, _):
+            if case .addToCollection(let id) = step { model.store.setNote(id, inCollection: collection, !isIn) }
         case .action(let action):
             if case .run(let perform) = action.perform { perform() }
         case .place: break
@@ -687,6 +705,9 @@ enum PaletteItem: Identifiable {
     case folder(String)
     /// A template to apply to the note.
     case template(String, URL)
+    /// A collection to put the note in, or take it out of: its list note, its title, whether
+    /// the note's in it, and why ("By topics").
+    case collection(Note.ID, String, Bool, String?)
     /// A folder, tag or other place to browse: its name, how many notes, its symbol, and
     /// where it is, if deeper than where it's listed.
     case place(SidebarPlace, String, Int, String, String?)
@@ -706,6 +727,7 @@ enum PaletteItem: Identifiable {
         case .command(let command): "command:\(command.name)"
         case .folder(let folder): "folder:\(folder)"
         case .template(_, let url): "template:\(url.path)"
+        case .collection(let id, _, _, _): "collection:\(id)"
         case .place(let place, _, _, _, _): "place:\(place.key)"
         case .action(let action): "action:\(action.name)"
         }
@@ -720,6 +742,7 @@ enum PaletteItem: Identifiable {
         case .command(let command): command.name
         case .folder(let folder): folder
         case .template(let name, _): name
+        case .collection(_, let title, _, _): title
         case .place(_, let name, _, _, _): name
         case .action(let action): action.name
         }
@@ -814,6 +837,11 @@ struct PaletteRow: View {
                     .font(.callout)
                     .foregroundStyle(isHighlighted ? .white.opacity(0.8) : .secondary)
             }
+            if case .collection(_, _, true, _) = item {
+                Image(systemName: "checkmark")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(isHighlighted ? .white : Color.accentColor)
+            }
             if case .place = item {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
@@ -834,6 +862,7 @@ struct PaletteRow: View {
         case .command(let command): command.symbol ?? "command"
         case .folder: "folder"
         case .template: "doc.on.doc"
+        case .collection: "square.stack"
         case .place(_, _, _, let symbol, _): symbol
         case .action(let action): action.symbol
         }
@@ -847,6 +876,7 @@ struct PaletteRow: View {
         case .command(let command): command.name
         case .folder(let folder): folder.isEmpty ? "Vault (top level)" : folder
         case .template(let name, _): name
+        case .collection(_, let title, _, _): title
         case .place(_, let name, _, _, _): name
         case .action(let action): action.name
         }
@@ -857,6 +887,7 @@ struct PaletteRow: View {
         case .note: isViewing ? "Viewing" : nil
         case .tag(_, let count): "\(count) \(count == 1 ? "note" : "notes")"
         case .create, .folder, .template: nil
+        case .collection(_, _, _, let reason): reason
         case .place(_, _, let count, _, _): "\(count)"
         case .action(let action): action.shortcut
         case .command(let command): command.shortcut
@@ -989,6 +1020,10 @@ struct PaletteCommand {
                 PaletteCommand(name: "Move Note…", shortcut: nil) {
                     // After the palette running this has closed.
                     DispatchQueue.main.async { model.moveNoteInPalette() }
+                },
+                PaletteCommand(name: "Add to Collection…", shortcut: nil) {
+                    // After the palette running this has closed.
+                    DispatchQueue.main.async { model.addToCollectionInPalette() }
                 },
                 PaletteCommand(name: "Apply Template…", shortcut: ShortcutStore.shared.label(for: .applyTemplate)) {
                     // After the palette running this has closed.

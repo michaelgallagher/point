@@ -119,6 +119,11 @@ final class VaultModel: ObservableObject {
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
     static let folderDragPrefix = "point-folder:"
+    /// The collections (by place key) showing their older notes, in this window.
+    @Published var showsOlder: Set<String> = []
+
+    /// What a dragged collection carries: this and its list note's ID.
+    static let collectionDragPrefix = "point-collection:"
 
     /// Notes for Move to Folder's sheet: one, or several picked in the list.
     struct NotesToMove: Identifiable {
@@ -1378,7 +1383,7 @@ final class VaultModel: ObservableObject {
 
     /// Searching and commands (Search Vault, ⌘E), only commands (Run Command), browsing folders and tags (Browse Folders),
     /// only the open tabs (⌃Tab), or the folders to move the note to (Move Note).
-    enum PaletteMode { case search, commands, browse, tabs, moveNote, applyTemplate }
+    enum PaletteMode { case search, commands, browse, tabs, moveNote, applyTemplate, addToCollection }
     /// ⌃Tab pressed again while the tabs palette shows: it moves to the next tab down.
     @Published private(set) var paletteCycleRequest = 0
     /// The keys let go while the tabs palette shows: it goes to the tab highlighted.
@@ -1443,6 +1448,13 @@ final class VaultModel: ObservableObject {
     func moveNoteInPalette() {
         guard selectedNote != nil else { return NSSound.beep() }
         paletteMode = .moveNote
+        isPaletteShown = true
+    }
+
+    /// The palette, listing the collections to put the note in (or take it out of).
+    func addToCollectionInPalette() {
+        guard selectedNote != nil else { return NSSound.beep() }
+        paletteMode = .addToCollection
         isPaletteShown = true
     }
 

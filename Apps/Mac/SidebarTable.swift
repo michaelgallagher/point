@@ -27,6 +27,9 @@ enum SidebarRow: Hashable {
     /// What filters the two-column note list, as chips, while its filter tools are put away:
     /// under the count, scrolling with the notes. A click shows the tools.
     case filters([FilterSummaryItem])
+    /// After a collection's recent notes: how many older ones it has, to show them (or, shown,
+    /// to hide them again).
+    case older(Int, shown: Bool)
 
     /// What a row opens in a tab, if it's a note's row (its ID) or an image's (its path).
     var noteID: Note.ID? {
@@ -41,7 +44,7 @@ enum SidebarRow: Hashable {
     var isItem: Bool {
         switch self {
         case .place, .note, .image, .trashed: true
-        case .header, .divider, .treeSwitch, .dateGroup, .count, .filters: false
+        case .header, .divider, .treeSwitch, .dateGroup, .count, .filters, .older: false
         }
     }
 }
@@ -56,6 +59,8 @@ struct FilterSummaryItem: Hashable {
 /// The sidebar's sections, each of which can be folded away.
 enum SidebarSection: Hashable {
     case pinned, folders, tags, types, properties, values, notes, images
+    /// The vault's collections, in the order its Collections note lists them.
+    case collections
     /// The note a property's value links to (a topic's own note), above the notes giving it.
     case linkedNote
     /// A property the sidebar lists, by name, with its values (in two columns).
@@ -65,6 +70,7 @@ enum SidebarSection: Hashable {
     var title: String {
         switch self {
         case .pinned: "Pinned"
+        case .collections: "Collections"
         case .folders: "Folders"
         case .tags: "Tags"
         case .types: "Types"
@@ -83,7 +89,7 @@ enum SidebarSection: Hashable {
         return title
     }
 
-    static let fixed: [SidebarSection] = [.pinned, .folders, .tags, .types, .properties, .values, .notes, .images, .linkedNote]
+    static let fixed: [SidebarSection] = [.pinned, .collections, .folders, .tags, .types, .properties, .values, .notes, .images, .linkedNote]
 }
 
 extension VaultModel {
@@ -93,7 +99,7 @@ extension VaultModel {
         switch place {
         case .folder(let path): path
         case .tag(let tag): "#" + tag
-        case .allNotes, .everything, .bookmarks, .trash, .properties, .property, .propertyValue, .types, .kind, .tags, .lists, .recent: ""
+        case .allNotes, .everything, .bookmarks, .trash, .properties, .property, .propertyValue, .types, .kind, .tags, .lists, .recent, .collection, .inbox: ""
         }
     }
 
@@ -128,10 +134,11 @@ extension VaultModel {
         // In two columns, the notes column has only notes, except under Types and Properties:
         // the left column has no kinds, properties or values to show, so they're listed here,
         // above the notes.
-        guard content != .notes || place.isProperty || place == .types else { return noteRows(notes(in: place).filter { shows($0) }) + images.map { .image($0.path) } }
+        guard content != .notes || place.isProperty || place == .types else { return placeNoteRows(notes(in: place).filter { shows($0) }) + images.map { .image($0.path) } }
         // Filtering, folded sections open, so what matches in them shows.
         let collapsed = filtering ? [] : collapsed
         var sections: [[SidebarRow]] = []
+        var flat = false
         func section(_ name: SidebarSection, _ rows: [SidebarRow]) -> [SidebarRow] {
             // A section with nothing left that matches goes, label and all.
             if filtering, rows.isEmpty { return [] }
@@ -165,20 +172,42 @@ extension VaultModel {
             // one column, Tags, Types and the properties chosen too, each opening its own list
             // (in two, they're sections of the tree, under folders). Then the switch between
             // folders and tags, if they show one at a time: below these, which it doesn't change.
-            let oneAtATime = twoColumns && treeLayout == .toggle
-            var special: [SidebarPlace] = [.everything] + (store.showsRecentInSidebar ? [.recent] : []) + (store.showsBookmarksInSidebar ? [.bookmarks] : [])
-            // The types chosen in Settings, then every list, under Bookmarks.
-            special += store.shownSidebarKinds.map { .kind(store.kinds.property, $0.name) }
-            if store.showsListsInSidebar, !store.listNoteIDs.isEmpty { special.append(.lists) }
-            // The templates and attachments folders, as places of their own (not in the tree).
-            special += store.shownSpecialFolders.map { .folder($0.path) }
+            let showsFolders = store.showsFoldersInSidebar
+            // One at a time only while both show: with one hidden, there's nothing to switch.
+            let oneAtATime = twoColumns && treeLayout == .toggle && showsFolders && showsTags
+            // With collections, they're the places: Recent, Bookmarks, types, Lists, templates
+            // and attachments aren't listed beside them (the palette has them), nor pins.
+            let hasCollections = store.collectionsNoteID != nil
+            var special: [SidebarPlace] = store.showsAllNotesInSidebar ? [.everything] : []
+            if !hasCollections {
+                special += (store.showsRecentInSidebar ? [.recent] : []) + (store.showsBookmarksInSidebar ? [.bookmarks] : [])
+                // The types chosen in Settings, then every list, under Bookmarks.
+                special += store.shownSidebarKinds.map { .kind(store.kinds.property, $0.name) }
+                if store.showsListsInSidebar, !store.listNoteIDs.isEmpty { special.append(.lists) }
+                // The templates and attachments folders, as places of their own (not in the tree).
+                special += store.shownSpecialFolders.map { .folder($0.path) }
+            }
             // Tags open their own list in one column (in two, they're under folders). Types
             // are only those chosen, above; properties are managed in Settings, not here.
             if !twoColumns, showsTags { special.append(.tags) }
             special.append(.trash)
+            if hasCollections {
+                // One list, with no headings or dividers: Inbox and the collections, then All
+                // notes, Tags and the folders where they're shown, and the trash.
+                flat = true
+                var rows = places(([.inbox] + store.collections + special.filter { $0 != .trash }).map { .place($0, depth: 0) })
+                if showsFolders { rows += places((content == .places ? [.place(.allNotes, depth: 0)] : []) + folderRows(subplaces, depth: 0)) }
+                if twoColumns, showsTags { rows += places(tagRows()) }
+                rows += places([.place(.trash, depth: 0)])
+                sections.append(rows)
+            } else {
             sections.append(places(special.map { .place($0, depth: 0) })
                             + (oneAtATime && !filtering ? [.treeSwitch] : []))
-            if !pins.isEmpty { sections.append(section(.pinned, places(pins.map { .place($0, depth: 0) }))) }
+            // Collections, in the order the Collections note gives, above pins and folders.
+            let collections = store.collections
+            // Inbox first: the notes in none of them.
+            if !collections.isEmpty { sections.append(section(.collections, places(([.inbox] + collections).map { .place($0, depth: 0) }))) }
+            if !pins.isEmpty, !hasCollections { sections.append(section(.pinned, places(pins.map { .place($0, depth: 0) }))) }
             // Shown one at a time, folders or tags have no label of their own, and can't be
             // folded away: the switch names them, and folding the only one would leave nothing.
             // Straight below the switch (no pins between), they go on from it with no divider.
@@ -191,13 +220,14 @@ extension VaultModel {
                     sections.append(rows)
                 }
             }
-            if !oneAtATime || treeKind == .folders {
+            if showsFolders, !oneAtATime || treeKind == .folders {
                 // The tree starts with the vault itself, for the notes at its top level.
                 let top: [SidebarRow] = content == .places ? [.place(.allNotes, depth: 0)] : []
                 if !subplaces.isEmpty || !top.isEmpty { addTree(.folders, places(top + folderRows(subplaces, depth: 0))) }
             }
             if twoColumns, showsTags, !oneAtATime || treeKind == .tags {
                 addTree(.tags, places(tagRows()))
+            }
             }
         } else if place == .tags {
             sections.append(section(.tags, places(tagRows())))
@@ -221,21 +251,83 @@ extension VaultModel {
         // The notes, always under their label, which holds the sort menu.
         let notes = content == .places ? [] : notes(in: place).filter { shows($0) }
         if !notes.isEmpty {
-            sections.append(section(.notes, noteRows(notes)))
+            sections.append(section(.notes, placeNoteRows(notes)))
         }
         // A folder's images, after its notes.
         if !images.isEmpty {
             sections.append(section(.images, images.map { .image($0.path) }))
         }
-        // Thin dividers between sections.
+        // Thin dividers between sections (but for the one list beside collections).
+        if flat { return sections.flatMap { $0 } }
         return sections.filter { !$0.isEmpty }.enumerated().flatMap { index, rows in index == 0 ? rows : [.divider] + rows }
+    }
+
+    /// A place's notes' rows. In a collection or Inbox, its older notes (by its `list-recent`,
+    /// 3 months unless set) only once asked for, after a row that says how many there are;
+    /// notes picked by hand are never older. A collection with `list-group` heads its notes by
+    /// that property.
+    func placeNoteRows(_ notes: [Note]) -> [SidebarRow] {
+        let list: ListDefinition?
+        switch place {
+        case .collection(let id): list = store.listDefinition(of: id)
+        case .inbox: list = nil
+        default: return noteRows(notes)
+        }
+        let byCreated = list?.olderBy == .created
+        let cutoff = (list?.recent ?? .standard).cutoff(from: Date())
+        func isOlder(_ note: Note) -> Bool {
+            guard let cutoff, (byCreated ? note.created : note.modified) < cutoff else { return false }
+            return !(list.map { CollectionMembership.isPicked(note.id, in: $0) } ?? false)
+        }
+        var groups: (property: String, values: [Note.ID: String])?
+        if case .collection(let id) = place, let list, let property = list.group,
+           let values = store.groupValues(property, in: id, of: notes.map(\.id)) {
+            // Not by what the collection asks of them all (a Work collection's [[Work]] topic): by the
+            // first value besides.
+            let asked = Set(list.conditions.filter { $0.op == .is && $0.subject.lowercased() == property.lowercased() }
+                .map { Self.groupLabel($0.value).lowercased() })
+            groups = (property, values.compactMapValues { $0.first { !asked.contains(Self.groupLabel($0).lowercased()) } })
+        }
+        func rows(_ notes: [Note]) -> [SidebarRow] {
+            guard let groups, !notes.isEmpty else { return noteRows(notes) }
+            return Self.grouped(notes, by: groups.property, values: groups.values)
+        }
+        let older = notes.filter(isOlder)
+        guard !older.isEmpty else { return rows(notes) }
+        let shown = showsOlder.contains(place.key)
+        return rows(notes.filter { !isOlder($0) }) + [.older(older.count, shown: shown)] + (shown ? rows(older) : [])
+    }
+
+    /// Notes under headings by a property's value (as `placeNoteRows` picks it), the headings in alphabetical order,
+    /// those without it last; each heading's notes in their order.
+    static func grouped(_ notes: [Note], by property: String, values: [Note.ID: String]) -> [SidebarRow] {
+        let none = "No " + property.lowercased()
+        var byLabel: [String: [Note]] = [:]
+        for note in notes { byLabel[values[note.id].map(groupLabel) ?? none, default: []].append(note) }
+        let labels = byLabel.keys.filter { $0 != none }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            + (byLabel[none] == nil ? [] : [none])
+        return labels.flatMap { label -> [SidebarRow] in
+            let group = byLabel[label] ?? []
+            return [.dateGroup(label, first: group[0].id)] + group.map { .note($0.id) }
+        }
+    }
+
+    /// A value as a heading: a link as its label or name (`[[Work]]` as Work).
+    static func groupLabel(_ value: String) -> String {
+        var label = value.trimmingCharacters(in: .whitespaces)
+        if label.hasPrefix("[["), label.hasSuffix("]]") {
+            label = String(label.dropFirst(2).dropLast(2))
+            if let bar = label.firstIndex(of: "|") { label = String(label[label.index(after: bar)...]) }
+        }
+        return label.isEmpty ? value : label
     }
 
     /// Notes' rows: under headings by date, when the list shows dates that way and is sorted
     /// by a date.
     func noteRows(_ notes: [Note]) -> [SidebarRow] {
-        // Recent keeps the order they were opened in, newest first, without dates.
-        guard listDateStyle == .groups, sort != .title, place != .recent else { return notes.map { .note($0.id) } }
+        // Recent keeps the order they were opened in, newest first, without dates; a collection
+        // keeps its list's order.
+        guard listDateStyle == .groups, sort != .title, place != .recent, !place.isCollection else { return notes.map { .note($0.id) } }
         return NoteDateGroup.grouped(notes, by: sort).flatMap { group in
             [SidebarRow.dateGroup(group.label, first: group.notes[0].id)] + group.notes.map { .note($0.id) }
         }
@@ -342,7 +434,8 @@ struct SidebarTable: NSViewRepresentable {
         table.target = context.coordinator
         table.action = #selector(Coordinator.clicked(_:))
         table.registerForDraggedTypes([.string])
-        table.setDraggingSourceOperationMask(.move, forLocal: true)
+        // Moved onto a folder; added (copied) onto a collection.
+        table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
         let menu = NSMenu()
         menu.delegate = context.coordinator
         table.menu = menu
@@ -614,7 +707,7 @@ struct SidebarTable: NSViewRepresentable {
             func depth(_ place: SidebarPlace) -> Int {
                 switch place {
                 case .allNotes: 0
-                case .everything, .bookmarks, .trash, .properties, .types, .tags, .lists, .recent: 1
+                case .everything, .bookmarks, .trash, .properties, .types, .tags, .lists, .recent, .collection, .inbox: 1
                 case .property, .kind: 2
                 case .propertyValue: 3
                 case .folder(let path), .tag(let path): path.split(separator: "/").count
@@ -749,6 +842,7 @@ struct SidebarTable: NSViewRepresentable {
             case .place, .trashed, .image: return density.rowHeight
             case .treeSwitch: return density.rowHeight + 18
             case .count: return Self.countHeight
+            case .older: return density.rowHeight
             case .filters(let items): return filtersHeight(items, width: tableView.bounds.width - SidebarTableView.rowInset * 2)
             case .note(let id):
                 // Two lines only for a note that has something under its title: its kind's
@@ -1058,6 +1152,9 @@ struct SidebarTable: NSViewRepresentable {
                 model.openToTheSide(id)
             case .filters:
                 model.setFilterTools(shown: true)
+            case .older:
+                let key = model.place.key
+                if model.showsOlder.contains(key) { model.showsOlder.remove(key) } else { model.showsOlder.insert(key) }
             case .treeSwitch:
                 // Its left half is Folders, its right half Tags.
                 guard let event = NSApp.currentEvent, let cell = sender.view(atColumn: 0, row: row, makeIfNecessary: false) else { return }
@@ -1089,13 +1186,15 @@ struct SidebarTable: NSViewRepresentable {
         private func sortMenu(for section: SidebarSection) -> NSMenu? {
             let menu = NSMenu()
             switch section {
+            case .notes where model.place.isCollection:
+                return nil // In the list's own order.
             case .notes:
                 for (title, sort) in [("Date Edited", NoteSort.modified), ("Date Created", .created), ("Title", .title)] {
                     let entry = item(title) { $0.sort = sort }
                     entry.state = model.sort == sort ? .on : .off
                     menu.addItem(entry)
                 }
-            case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .property:
+            case .folders, .tags, .pinned, .collections, .types, .properties, .values, .images, .linkedNote, .property:
                 return nil
             }
             return menu
@@ -1117,15 +1216,35 @@ struct SidebarTable: NSViewRepresentable {
             switch rows[row] {
             case .note(let id): return id as NSString
             case .place(.folder(let path), _, _): return (VaultModel.folderDragPrefix + path) as NSString
+            case .place(.collection(let id), _, _): return (VaultModel.collectionDragPrefix + id) as NSString
             default: return nil
             }
+        }
+
+        /// Where a dragged collection can go: above a collection, or just below the last one.
+        private func collectionDropRow(_ row: Int) -> Int? {
+            let collections = rows.indices.filter { if case .place(.collection, _, _) = rows[$0] { true } else { false } }
+            guard let last = collections.last else { return nil }
+            return collections.contains(row) || row == last + 1 ? row : nil
         }
 
         func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                        proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation {
             // Only rows dragged within Point: text dragged in from another app isn't a note or
             // folder to move, even if it reads like one.
-            guard operation == .on, rows.indices.contains(row), info.draggingSource != nil else { return [] }
+            guard info.draggingSource != nil else { return [] }
+            let dragged = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
+            // A collection, between the others, to reorder them.
+            if dragged.contains(where: { $0.hasPrefix(VaultModel.collectionDragPrefix) }) {
+                guard dragged.count == 1, let target = collectionDropRow(row) else { return [] }
+                tableView.setDropRow(target, dropOperation: .above)
+                return .move
+            }
+            guard operation == .on, rows.indices.contains(row) else { return [] }
+            // Notes onto a collection: added to it (not moved, so `.copy`).
+            if case .place(.collection, _, _) = rows[row] {
+                return dragged.allSatisfy { !$0.hasPrefix(VaultModel.folderDragPrefix) } ? .copy : []
+            }
             switch rows[row] {
             case .place(.folder, _, _), .place(.allNotes, _, _): return .move
             // The heading over the folders: the top level.
@@ -1139,6 +1258,16 @@ struct SidebarTable: NSViewRepresentable {
             // Every row dragged: several notes picked go together.
             let dragged = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
             guard info.draggingSource != nil, !dragged.isEmpty else { return false }
+            if let first = dragged.first, first.hasPrefix(VaultModel.collectionDragPrefix) {
+                let id = String(first.dropFirst(VaultModel.collectionDragPrefix.count))
+                let target: Note.ID? = if rows.indices.contains(row), case .place(.collection(let other), _, _) = rows[row] { other } else { nil }
+                model.store.moveCollection(id, before: target)
+                return true
+            }
+            if dropOperation == .on, rows.indices.contains(row), case .place(.collection(let collection), _, _) = rows[row] {
+                for id in dragged { model.store.setNote(id, inCollection: collection, true) }
+                return true
+            }
             let folder: String
             switch rows[row] {
             case .place(.folder(let path), _, _): folder = path
@@ -1556,6 +1685,14 @@ struct SidebarRowView: View {
         case .filters(let items):
             FilterSummaryView(items: items)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        case .older(let count, let shown):
+            Label(shown ? "Hide older" : "Show \(count.formatted()) older", systemImage: "clock")
+                .lineLimit(1)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .contentShape(Rectangle())
         case .count(let label):
             Text(label)
                 .lineLimit(1)
@@ -1814,13 +1951,15 @@ extension VaultModel {
     /// (Folders and tags are sorted from the View menu and Settings, not the sidebar.)
     func sortLabel(for section: SidebarSection) -> String? {
         switch section {
+        case .notes where place.isCollection:
+            nil // In the list's own order.
         case .notes:
             switch sort {
             case .modified: "Date edited"
             case .created: "Date created"
             case .title: "Title"
             }
-        case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .property:
+        case .folders, .tags, .pinned, .collections, .types, .properties, .values, .images, .linkedNote, .property:
             nil
         }
     }
@@ -1844,6 +1983,8 @@ extension SidebarPlace {
         case .kind: "doc.text"
         case .lists: "list.bullet.rectangle.portrait"
         case .recent: "clock"
+        case .collection: "square.stack"
+        case .inbox: "tray.and.arrow.down"
         }
     }
 }
@@ -1853,6 +1994,7 @@ extension VaultModel {
     /// the folders are called.
     func title(for place: SidebarPlace) -> String {
         if case .folder(let path) = place, let special = store.specialFolder(at: path) { return special.title }
+        if case .collection(let id) = place, let note = store.notesByID[id] { return note.title }
         return place.title
     }
 

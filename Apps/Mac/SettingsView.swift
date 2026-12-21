@@ -172,8 +172,10 @@ struct SettingsView: View {
                 .disabled(store.browsingStyle != .twoColumns)
             }
 
-            // In the order they're in the sidebar: Bookmarks, the types chosen, Lists, Tags.
+            // In the order they're in the sidebar: All notes, Recent, Bookmarks, the types
+            // chosen, Lists, Folders, Tags.
             Section("Shown in the sidebar") {
+                Toggle(isOn: $store.showsAllNotesInSidebar) { Label("All notes", systemImage: SidebarPlace.everything.symbol) }
                 Toggle(isOn: $store.showsRecentInSidebar) { Label("Recent", systemImage: SidebarPlace.recent.symbol) }
                 Toggle(isOn: $store.showsBookmarksInSidebar) { Label("Bookmarks", systemImage: SidebarPlace.bookmarks.symbol) }
                 ForEach(store.kinds.kinds) { kind in
@@ -182,6 +184,7 @@ struct SettingsView: View {
                     }
                 }
                 Toggle(isOn: $store.showsListsInSidebar) { Label("Lists", systemImage: SidebarPlace.lists.symbol) }
+                Toggle(isOn: $store.showsFoldersInSidebar) { Label("Folders", systemImage: SidebarPlace.folder("").symbol) }
                 Toggle(isOn: $store.showsTagsInSidebar) { Label("Tags", systemImage: SidebarPlace.tags.symbol) }
                 Toggle(isOn: $store.showsTemplatesInSidebar) { Label("Templates", systemImage: VaultStore.SpecialFolder.templates.symbol) }
                 Toggle(isOn: $store.showsAttachmentsInSidebar) { Label("Attachments", systemImage: VaultStore.SpecialFolder.attachments.symbol) }

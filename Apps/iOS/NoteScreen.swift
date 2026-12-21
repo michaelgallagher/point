@@ -1734,13 +1734,13 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     }
 
     /// The properties to show, as on the Mac: all but the `title:` of a note Point named (that's
-    /// its title, above them), and a list's own keys (shown as the list, under them).
+    /// its title, above them), and a list's own keys (shown as the list, under them) but its picked notes.
     var shownProperties: [Frontmatter.Property] {
         guard let frontmatter else { return [] }
         let isDated = NoteNames.isDated(note.name)
         let isList = ListDefinition(frontmatter: frontmatter) != nil
         return frontmatter.properties.filter { property in
-            !(isDated && property.key.lowercased() == "title") && !(isList && ListDefinition.isListKey(property.key))
+            !(isDated && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
         }
     }
 

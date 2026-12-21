@@ -540,6 +540,8 @@ extension SidebarPlace {
         case .kind(_, let name): NoteKinds.plural(name)
         case .lists: "Lists"
         case .recent: "Recent"
+        case .collection: "Collection"
+        case .inbox: "Inbox"
         }
     }
 
