@@ -1,6 +1,6 @@
 # Collections and the margin: a new shape for the Mac app
 
-*21 December 2026. Agreed in outline with Mike. The collections trial and the margin's recall parts are built (in today's layout, uncommitted in part: see [Where things stand](#where-things-stand)). Mockups of each screen were made alongside, kept outside the repo.*
+*21 December 2026. Agreed in outline with Mike. The collections trial and the margin's recall parts are built, in today's layout (see [Where things stand](#where-things-stand)). Mockups of each screen were made alongside, kept outside the repo (the "Point: collections and cards" design artifact: Main, Medium, Narrow, NarrowNav, Split, Palette).*
 
 Part of [the plan](../PLAN.md).
 
@@ -8,18 +8,26 @@ Part of [the plan](../PLAN.md).
 
 *For picking this up in a new session: updated 21 December 2026.*
 
-**Branch `collections`.** The collections trial is committed and pushed (4 commits, up to "record the collections trial so far in the plan"). Everything since is **uncommitted** in the working tree: collections as settings, the sidebar and Settings page, and all the recall work below. Mike commits; don't. (`directions-links.md` at the repo root isn't part of this work.)
+**Branch `collections`, committed and pushed** (up to "record collections as settings and the recall work in the plan"), not merged. (`directions-links.md` at the repo root isn't part of this work.)
 
-**Built and uncommitted, by area:**
+**Built:**
 - **Collections as settings** (`.point/collections.json`, `VaultCollections` in IndexKit; `CollectionSettings.swift` on the Mac): the sidebar's flat list, the Settings page, the SF Symbols icon picker, drag to reorder, folding older notes per collection, Tags as one place, the breadcrumb. See [1. Collections](#1-collections).
 - **Recall in the related notes panel,** step 3 of the [order of work](#order-of-work) and the first of step 8: see [What's built](#whats-built-in-todays-related-notes-panel) below. New in IndexKit: `RecallHighlights`, `WeeklyTodos`, `RecallLastTime` (each tested); on the Mac: `RecallSummary.swift`, and `RelatedPanel.swift` (`Connections`, `RelatedList`).
 
 **Checked:** IndexKit's 141 tests pass; the Mac and iPhone apps build. The rules were measured on a copy of the real vault, and the summary tried on its meetings from the command line. **Not yet looked at in the running app:** the recall sections, the summary's look, Settings › Collections, the icon picker, Tags grouping, breadcrumbs. Real-vault details of the trial (where the copies are, what was measured) are in `.claude/collections-trial.md`.
 
-**Next, in Mike's order:**
-1. Try recall in the app and adjust.
-2. **Splits, with the widths work** ([Widths](#widths); steps 4 and 6): the Widths debug panel, the three width classes, and how the sidebar steps aside for splits, as the Medium and Narrow mockups show.
-3. **The palette** ([The palette](#the-palette)).
+**Before Mike uses it for real** (agreed 21 December), in this order:
+1. **Width classes and a Widths panel** in the Debug menu: each window, and each side of a split, knows whether it's wide, medium or narrow, with the thresholds tunable live. See [Widths](#widths). *Built 21 December (`Widths.swift`): `Widths.shared` holds the thresholds (wide from 1,200, medium from 800), the columns (212, 300), the margin (236, gap 40, the text at least 460) and a switch for each collapse; Debug › Widths… tunes them, shows the front window's width and class, and keeps them between runs in a debug build only. Each window's `VaultModel.widthClass` changes only as a threshold is crossed; `Widths.marginFits(in:)` says whether a side has room for the margin. Nothing uses them yet.*
+2. **The margin,** beside the text, in place of the bottom and side panels (Mike: the margin replaces them). What it shows is what the panel shows now, at most four items a question, then Show all.
+3. **The sidebar by width:** two columns when wide, one column with a back arrow at medium, over the note when narrow. Done before the margin, at Mike's request. *First part built 21 December: the layout chosen in Settings shows only in a wide window; medium and narrow are always one column (`VaultModel.browsingStyle`). The sidebar hides as the window narrows past the medium threshold (800), in place of Settings' own width (760, now gone). The window's minimum is the notes' alone while narrowing hides the sidebar (a minimum doesn't change mid-drag). The layout is kept while the sidebar is hidden by hand (`VaultModel.layoutClass`), and chosen before ⌘S shows it again, for the width the window will open to, so it never slides in as two columns and becomes one. After a layout change mid-resize, the sidebar is put back at that layout's saved width. Not yet: the sidebar over the note when narrow; the one column's look against the Medium mockup.*
+4. **Splits:** the notes column steps aside; each side keeps its margin only if it has room.
+5. **The properties' look:** [chips](#properties-as-chips) in place of the table.
+
+Then the palette ([The palette](#the-palette)).
+
+**Not decided yet:**
+- **When the window is too narrow for the margin.** The line under the properties that opens a popover (the Narrow mockup) is a starting point, not the answer: Mike wants something better than today's panels.
+- **How the margin scrolls.** Its own scrolling is fine in theory, but two scroll bars side by side could look ugly. Try it in the app before deciding.
 
 Smaller things noted along the way: sorting and grouping options in the sort menu (grouping by date is wanted for some collections, but not by default); a detail line for each collection's rows, set by hand; New Note in a collection, a + in the sidebar, and Make Collection from a tag; collections on the iPhone; [places that unfold](#later).
 
