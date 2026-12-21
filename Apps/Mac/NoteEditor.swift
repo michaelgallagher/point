@@ -136,9 +136,13 @@ private struct NoteHeader: View {
         if isReading { readingHeader } else { writingHeader }
     }
 
+    /// Whether the line above the title shows: the note's folders, or in a vault with
+    /// collections, its collections (every note has one, or Inbox).
+    private var showsPath: Bool { session.note.id.contains("/") || model.store.hasCollections }
+
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if session.note.id.contains("/") {
+            if showsPath {
                 PanePath(model: model, note: session.note)
                     .frame(height: 22)
                     .padding(.leading, -PanePath.padding)
@@ -150,7 +154,7 @@ private struct NoteHeader: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
-        .padding(.top, session.note.id.contains("/") ? 10 : 24)
+        .padding(.top, showsPath ? 10 : 24)
         .padding(.bottom, 22)
         .padding(.leading, 5)
         .frame(maxWidth: reader.settings.width, alignment: .leading)
@@ -163,7 +167,7 @@ private struct NoteHeader: View {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
                 // with the title's, its hover shading reaching out to the left).
-                if session.note.id.contains("/") {
+                if showsPath {
                     PanePath(model: model, note: session.note)
                         .frame(height: 22)
                         .padding(.leading, -PanePath.padding)
@@ -171,7 +175,7 @@ private struct NoteHeader: View {
                 // Its file name, which can be edited here to rename the note.
                 TitleField(note: session.note, model: model, toText: { session.focusText() })
             }
-            .padding(.top, session.note.id.contains("/") ? 10 : 16)
+            .padding(.top, showsPath ? 10 : 16)
             .padding(.bottom, shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)

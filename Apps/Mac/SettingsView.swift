@@ -13,12 +13,13 @@ struct SettingsView: View {
     @AppStorage(RelatedNotes.Placement.key) private var relatedPlacement = RelatedNotes.Placement.shared
 
     enum Page: String, CaseIterable, Identifiable {
-        case sidebar, notes, properties, templates, shortcuts, appIcon
+        case sidebar, collections, notes, properties, templates, shortcuts, appIcon
         var id: Self { self }
 
         var title: String {
             switch self {
             case .sidebar: "Sidebar"
+            case .collections: "Collections"
             case .notes: "Notes"
             case .properties: "Properties"
             case .templates: "Templates"
@@ -30,6 +31,7 @@ struct SettingsView: View {
         var symbol: String {
             switch self {
             case .sidebar: "sidebar.left"
+            case .collections: "square.stack"
             case .notes: "doc.text"
             case .properties: "list.bullet.rectangle"
             case .templates: "doc.on.doc"
@@ -54,6 +56,7 @@ struct SettingsView: View {
             Group {
                 switch page {
                 case .sidebar: sidebarPage
+                case .collections: CollectionsSettings()
                 case .notes: notesPage
                 case .properties: PropertiesSettings()
                 case .templates: scrolling { TemplatesSettings() }

@@ -177,7 +177,7 @@ extension VaultModel {
             let oneAtATime = twoColumns && treeLayout == .toggle && showsFolders && showsTags
             // With collections, they're the places: Recent, Bookmarks, types, Lists, templates
             // and attachments aren't listed beside them (the palette has them), nor pins.
-            let hasCollections = store.collectionsNoteID != nil
+            let hasCollections = store.hasCollections
             var special: [SidebarPlace] = store.showsAllNotesInSidebar ? [.everything] : []
             if !hasCollections {
                 special += (store.showsRecentInSidebar ? [.recent] : []) + (store.showsBookmarksInSidebar ? [.bookmarks] : [])
@@ -189,15 +189,16 @@ extension VaultModel {
             }
             // Tags open their own list in one column (in two, they're under folders). Types
             // are only those chosen, above; properties are managed in Settings, not here.
-            if !twoColumns, showsTags { special.append(.tags) }
+            // With collections, Tags is one more, in one column or two.
+            if (!twoColumns || hasCollections), showsTags { special.append(.tags) }
             special.append(.trash)
             if hasCollections {
                 // One list, with no headings or dividers: Inbox and the collections, then All
                 // notes, Tags and the folders where they're shown, and the trash.
                 flat = true
                 var rows = places(([.inbox] + store.collections + special.filter { $0 != .trash }).map { .place($0, depth: 0) })
-                if showsFolders { rows += places((content == .places ? [.place(.allNotes, depth: 0)] : []) + folderRows(subplaces, depth: 0)) }
-                if twoColumns, showsTags { rows += places(tagRows()) }
+                // The folders themselves, without the vault's own row: All notes is the vault.
+                if showsFolders { rows += places(folderRows(subplaces, depth: 0)) }
                 rows += places([.place(.trash, depth: 0)])
                 sections.append(rows)
             } else {
@@ -229,7 +230,7 @@ extension VaultModel {
                 addTree(.tags, places(tagRows()))
             }
             }
-        } else if place == .tags {
+        } else if place == .tags, !store.hasCollections {
             sections.append(section(.tags, places(tagRows())))
         } else if !subplaces.isEmpty {
             // Inside a folder (or tag) with folders (or tags) in it: labelled, as at the top.
@@ -262,19 +263,26 @@ extension VaultModel {
         return sections.filter { !$0.isEmpty }.enumerated().flatMap { index, rows in index == 0 ? rows : [.divider] + rows }
     }
 
-    /// A place's notes' rows. In a collection or Inbox, its older notes (by its `list-recent`,
-    /// 3 months unless set) only once asked for, after a row that says how many there are;
+    /// A place's notes' rows. In a collection or Inbox, its older notes (by the collection's
+    /// `recent`; Inbox, 3 months) only once asked for, after a row that says how many there are;
     /// notes picked by hand are never older. A collection with `list-group` heads its notes by
     /// that property.
     func placeNoteRows(_ notes: [Note]) -> [SidebarRow] {
         let list: ListDefinition?
         switch place {
-        case .collection(let id): list = store.listDefinition(of: id)
+        case .collection(let id): list = store.collection(id)?.list
         case .inbox: list = nil
+        case .tags where store.hasCollections:
+            // Under each note's first tag, as a collection grouped by tags.
+            let tags = store.tagsByNote, indexed = store.indexedTags
+            var first: [Note.ID: String] = [:]
+            for note in notes { if let tag = (tags[note.id] ?? indexed[note.id])?.first { first[note.id] = "#" + tag } }
+            return Self.grouped(notes, by: "tags", values: first)
         default: return noteRows(notes)
         }
         let byCreated = list?.olderBy == .created
-        let cutoff = (list?.recent ?? .standard).cutoff(from: Date())
+        // Inbox folds after 3 months; a collection only if it says how far back it goes.
+        let cutoff = (list?.recent ?? .standard).cutoff(from: Date(), standard: list == nil ? 90 : nil)
         func isOlder(_ note: Note) -> Bool {
             guard let cutoff, (byCreated ? note.created : note.modified) < cutoff else { return false }
             return !(list.map { CollectionMembership.isPicked(note.id, in: $0) } ?? false)
@@ -1315,6 +1323,16 @@ struct SidebarTable: NSViewRepresentable {
                 menu.addItem(item("Show in Finder") { $0.showInFinder(note) })
                 menu.addItem(.separator())
                 menu.addItem(item("Move to Trash") { $0.moveToTrash(note) })
+            case .place(.collection(let id), _, _):
+                menu.addItem(item("Rename…") { $0.editingCollection = .init(collection: id, part: .nameAndIcon) })
+                menu.addItem(item("Change Icon…") { $0.editingCollection = .init(collection: id, part: .nameAndIcon) })
+                menu.addItem(item("Edit Conditions…") { $0.editingCollection = .init(collection: id, part: .conditions) })
+                menu.addItem(.separator())
+                menu.addItem(item("New Collection…") { $0.editingCollection = .init(collection: nil, part: .nameAndIcon) })
+                menu.addItem(.separator())
+                menu.addItem(item("Remove Collection…") { $0.removeCollection(id) })
+            case .place(.inbox, _, _):
+                menu.addItem(item("New Collection…") { $0.editingCollection = .init(collection: nil, part: .nameAndIcon) })
             case .place(let place, _, _):
                 if place != .allNotes {
                     menu.addItem(item(model.isPinned(place) ? "Unpin" : "Pin to Sidebar") { $0.togglePin(place) })
@@ -1994,7 +2012,7 @@ extension VaultModel {
     /// the folders are called.
     func title(for place: SidebarPlace) -> String {
         if case .folder(let path) = place, let special = store.specialFolder(at: path) { return special.title }
-        if case .collection(let id) = place, let note = store.notesByID[id] { return note.title }
+        if case .collection(let id) = place { return store.collectionTitle(id) }
         return place.title
     }
 
@@ -2004,6 +2022,7 @@ extension VaultModel {
         case .folder(let path) where store.specialFolder(at: path) != nil: store.specialFolder(at: path)!.symbol
         case .property(let name): store.propertyTypes.type(forKey: name)?.symbol ?? guessedSymbol(name)
         case .kind(_, let name): store.kinds.kind(named: name)?.shownSymbol ?? place.symbol
+        case .collection(let id): store.collectionSymbol(id)
         default: place.symbol
         }
     }

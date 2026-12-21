@@ -119,6 +119,34 @@ final class VaultModel: ObservableObject {
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
     static let folderDragPrefix = "point-folder:"
+    /// A collection being named, given an icon or given its conditions (a sheet), or one being made.
+    @Published var editingCollection: CollectionEdit?
+
+    struct CollectionEdit: Identifiable {
+        enum Part { case nameAndIcon, conditions }
+        /// Nil for a new collection.
+        let collection: String?
+        let part: Part
+        var id: String { (collection ?? "new") + "\(part)" }
+    }
+
+    /// Asks, then takes a collection away (its notes stay as they are).
+    func removeCollection(_ id: String) {
+        let alert = NSAlert()
+        alert.messageText = "Remove “\(store.collectionTitle(id))”?"
+        alert.informativeText = "Its notes stay as they are. Notes added to it by hand won’t be in it any more."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        if place == .collection(id) { browse(.inbox) }
+        store.changeCollections("Couldn’t remove the collection") { collections in
+            let before = collections.collections.count
+            collections.collections.removeAll { $0.id == id }
+            return collections.collections.count < before
+        }
+    }
+
     /// The collections (by place key) showing their older notes, in this window.
     @Published var showsOlder: Set<String> = []
 

@@ -288,7 +288,7 @@ struct PanePath: View {
 
     var body: some View {
         // With collections, the note's collection rather than its folders.
-        if model.store.collectionsNoteID != nil {
+        if model.store.hasCollections {
             CollectionPath(model: model, note: note)
         } else {
             folderPath
@@ -446,7 +446,7 @@ struct CollectionPath: View {
                     menu.addItem(heading)
                     for id in others {
                         let item = BlockMenuItem(title(id)) { model.browse(.collection(id)) }
-                        item.image = NSImage(systemSymbolName: SidebarPlace.collection(id).symbol, accessibilityDescription: nil)
+                        item.image = NSImage(systemSymbolName: model.store.collectionSymbol(id), accessibilityDescription: nil)
                         menu.addItem(item)
                     }
                     menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
@@ -456,7 +456,7 @@ struct CollectionPath: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    private func title(_ id: Note.ID) -> String { model.store.notesByID[id]?.title ?? id }
+    private func title(_ id: String) -> String { model.store.collectionTitle(id) }
 }
 
 private struct PathButton: View {

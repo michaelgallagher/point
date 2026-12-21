@@ -22,8 +22,8 @@ import VaultKit
 /// the rest finds. A list of only picked notes (`list-notes` alone) lists just those.
 ///
 /// As a collection in the sidebar: `list-group` heads its notes by a property's values, and
-/// `list-recent` is how far back it goes before the rest fold under "Show older" (3 months
-/// unless set; `all` for none folded).
+/// `list-recent` is how far back it goes before the rest fold under "Show older" (none fold
+/// unless it's set).
 ///
 /// A note is a list if it has `list-from`, `list-tags`, `list-where` or `list-notes`. Each condition is a
 /// short line in words (`ListCondition`), built with menus in Point and readable as written.
@@ -49,7 +49,7 @@ public struct ListDefinition: Equatable, Sendable {
 
     /// How far back a collection's notes go before the older ones fold away.
     public enum Recent: Equatable, Sendable {
-        /// Unset: 3 months.
+        /// Unset: none folded (as `all`), unless whatever shows it has its own default.
         case standard
         /// None folded.
         case all
@@ -70,12 +70,25 @@ public struct ListDefinition: Equatable, Sendable {
             }
         }
 
-        /// The date before which notes are older, or nil if none are.
-        public func cutoff(from now: Date) -> Date? {
+        /// The date before which notes are older, or nil if none are. `standard`, what unset
+        /// means here: none folded, unless given.
+        public func cutoff(from now: Date, standard: Int? = nil) -> Date? {
             switch self {
             case .all: nil
-            case .standard: now.addingTimeInterval(-90 * 86_400)
+            case .standard: standard.map { now.addingTimeInterval(-Double($0) * 86_400) }
             case .days(let days): now.addingTimeInterval(-Double(days) * 86_400)
+            }
+        }
+
+        /// As written in `list-recent`: `3 months`, `all`; nil if unset.
+        public var written: String? {
+            switch self {
+            case .standard: nil
+            case .all: "all"
+            case .days(let days) where days % 365 == 0: days == 365 ? "1 year" : "\(days / 365) years"
+            case .days(let days) where days % 30 == 0: days == 30 ? "1 month" : "\(days / 30) months"
+            case .days(let days) where days % 7 == 0: days == 7 ? "1 week" : "\(days / 7) weeks"
+            case .days(let days): days == 1 ? "1 day" : "\(days) days"
             }
         }
     }
@@ -186,11 +199,7 @@ public struct ListDefinition: Equatable, Sendable {
         if !columns.isEmpty { properties.append((Key.columns, columns, true)) }
         if !notes.isEmpty { properties.append((Key.notes, notes, true)) }
         if let group { properties.append((Key.group, [group], false)) }
-        switch recent {
-        case .standard: break
-        case .all: properties.append((Key.recent, ["all"], false))
-        case .days(let days): properties.append((Key.recent, ["\(days) days"], false))
-        }
+        if let written = recent.written { properties.append((Key.recent, [written], false)) }
         return properties
     }
 

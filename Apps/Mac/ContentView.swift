@@ -169,6 +169,20 @@ struct ContentView: View {
         .sheet(isPresented: $model.isShowingUnusedImages) {
             UnusedImagesSheet()
         }
+        .sheet(item: $model.editingCollection) { edit in
+            switch edit.part {
+            case .nameAndIcon:
+                CollectionSheet(collection: edit.collection.flatMap(model.store.collection))
+            case .conditions:
+                if let id = edit.collection, let collection = model.store.collection(id) {
+                    ListFiltersSheet(store: model.store, list: collection.list) { changed in
+                        model.editingCollection = nil
+                        guard let changed else { return }
+                        model.store.changeCollection(id) { $0.list = changed }
+                    }
+                }
+            }
+        }
         .sheet(item: $model.creatingFolder) { request in
             NewFolderSheet(parent: request.parent)
         }

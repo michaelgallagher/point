@@ -17,10 +17,14 @@ struct ListDefinitionTests {
         #expect(ListDefinition.Recent(parsing: "2 weeks") == .days(14))
         #expect(ListDefinition.Recent(parsing: "1 year") == .days(365))
         #expect(ListDefinition.Recent(parsing: "soon") == nil)
-        // Unset: 3 months, by date edited.
+        // Unset: none folded, unless what shows it says otherwise (Inbox, 3 months).
         let plain = try #require(ListDefinition(frontmatter: Frontmatter.parse("---\nlist-where:\n  - type is Book\n---\n")))
         #expect(plain.recent == .standard && plain.group == nil && plain.olderBy == .modified)
-        #expect(plain.recent.cutoff(from: now) == now.addingTimeInterval(-90 * 86_400))
+        #expect(plain.recent.cutoff(from: now) == nil)
+        #expect(plain.recent.cutoff(from: now, standard: 90) == now.addingTimeInterval(-90 * 86_400))
+        // Written back as it's read.
+        #expect(ListDefinition.Recent.days(90).written == "3 months" && ListDefinition.Recent.days(14).written == "2 weeks")
+        #expect(ListDefinition.Recent.days(365).written == "1 year" && ListDefinition.Recent.all.written == "all")
     }
 
     @Test func readsConditionsWrittenInWords() {
