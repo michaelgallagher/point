@@ -12,9 +12,20 @@ import VaultKit
 ///   - read is empty
 /// list-sort: published descending
 /// list-show: [author, published]
+/// list-notes:
+///   - "[[Rebecca]]"
+/// list-group: author
+/// list-recent: 6 months
 /// ```
 ///
-/// A note is a list if it has `list-from`, `list-tags` or `list-where`. Each condition is a
+/// `list-notes` picks notes by hand: they're listed first, in that order, as well as those
+/// the rest finds. A list of only picked notes (`list-notes` alone) lists just those.
+///
+/// As a collection in the sidebar: `list-group` heads its notes by a property's values, and
+/// `list-recent` is how far back it goes before the rest fold under "Show older" (3 months
+/// unless set; `all` for none folded).
+///
+/// A note is a list if it has `list-from`, `list-tags`, `list-where` or `list-notes`. Each condition is a
 /// short line in words (`ListCondition`), built with menus in Point and readable as written.
 public struct ListDefinition: Equatable, Sendable {
     /// Folders the notes are in (or in folders inside them). Any, if empty.
@@ -29,31 +40,87 @@ public struct ListDefinition: Equatable, Sendable {
     public var sort: [NoteQuery.Sort] = []
     /// The columns shown after the title: properties, or `date created`, `date edited`, `folder`.
     public var columns: [String] = []
+    /// Notes picked by hand, as written (`[[Sam Lee]]`): listed first, in this order.
+    public var notes: [String] = []
+    /// The property its notes are headed by, as a collection, if any.
+    public var group: String?
+    /// How far back its notes go, as a collection, before the rest fold away.
+    public var recent: Recent = .standard
+
+    /// How far back a collection's notes go before the older ones fold away.
+    public enum Recent: Equatable, Sendable {
+        /// Unset: 3 months.
+        case standard
+        /// None folded.
+        case all
+        case days(Int)
+
+        /// `90 days`, `2 weeks`, `6 months`, `1 year`, `all`; nil if it's none of those.
+        public init?(parsing written: String) {
+            let words = written.lowercased().split(separator: " ").map(String.init)
+            if words == ["all"] || words == ["everything"] { self = .all; return }
+            guard words.count == 2, let count = Int(words[0]), count > 0 else { return nil }
+            let unit = words[1].hasSuffix("s") ? String(words[1].dropLast()) : words[1]
+            switch unit {
+            case "day": self = .days(count)
+            case "week": self = .days(count * 7)
+            case "month": self = .days(count * 30)
+            case "year": self = .days(count * 365)
+            default: return nil
+            }
+        }
+
+        /// The date before which notes are older, or nil if none are.
+        public func cutoff(from now: Date) -> Date? {
+            switch self {
+            case .all: nil
+            case .standard: now.addingTimeInterval(-90 * 86_400)
+            case .days(let days): now.addingTimeInterval(-Double(days) * 86_400)
+            }
+        }
+    }
+
+    /// The date its notes are judged older by: created, if that's what they're sorted by
+    /// first, else edited.
+    public var olderBy: NoteQuery.Field {
+        sort.first?.key == .field(.created) ? .created : .modified
+    }
 
     public init(folders: [String] = [], tags: [String] = [], conditions: [ListCondition] = [], matchesAny: Bool = false,
-                sort: [NoteQuery.Sort] = [], columns: [String] = []) {
+                sort: [NoteQuery.Sort] = [], columns: [String] = [], notes: [String] = []) {
         self.folders = folders
         self.tags = tags
         self.conditions = conditions
         self.matchesAny = matchesAny
         self.sort = sort
         self.columns = columns
+        self.notes = notes
     }
 
     public enum Key {
         public static let from = "list-from", tags = "list-tags", conditions = "list-where", match = "list-match"
-        public static let sort = "list-sort", columns = "list-show"
-        public static let all = [from, tags, conditions, match, sort, columns]
+        public static let sort = "list-sort", columns = "list-show", notes = "list-notes"
+        public static let group = "list-group", recent = "list-recent"
+        public static let all = [from, tags, conditions, match, sort, columns, notes, group, recent]
+        /// Those that make a note a list.
+        public static let defining = [from, tags, conditions, notes]
     }
+
+    /// Whether it finds notes by folder, tag or condition, not only by hand.
+    public var hasQuery: Bool { !folders.isEmpty || !tags.isEmpty || !conditions.isEmpty }
 
     /// Whether a property is one of a list's own.
     public static func isListKey(_ key: String) -> Bool { Key.all.contains(key.lowercased()) }
+
+    /// Whether a list note's properties view leaves a property out, as it's shown as the list
+    /// under them: all of a list's own but `list-notes`, which is edited there, as links.
+    public static func isShownAsList(_ key: String) -> Bool { isListKey(key) && key.lowercased() != Key.notes }
 
     /// The list a note's properties describe, if they describe one.
     public init?(frontmatter: Frontmatter?) {
         guard let frontmatter else { return nil }
         let values = Self.values(of: frontmatter.properties) { $0 }
-        guard values(Key.from) != nil || values(Key.tags) != nil || values(Key.conditions) != nil else { return nil }
+        guard Key.defining.contains(where: { values($0) != nil }) else { return nil }
         self.init(values: values)
     }
 
@@ -65,6 +132,9 @@ public struct ListDefinition: Equatable, Sendable {
         matchesAny = values(Key.match)?.first?.lowercased() == "any"
         sort = (values(Key.sort) ?? []).compactMap(Self.sort(parsing:))
         columns = values(Key.columns) ?? []
+        notes = values(Key.notes) ?? []
+        group = values(Key.group)?.first
+        recent = values(Key.recent)?.first.flatMap(Recent.init(parsing:)) ?? .standard
     }
 
     /// Looks up properties' values, trimmed and without blanks, by a key in `Key`: `key`
@@ -89,17 +159,19 @@ public struct ListDefinition: Equatable, Sendable {
         let folderFilters = folders.map { NoteQuery.Filter.folder($0) }
         let tagFilters = tags.map { NoteQuery.Filter.tag($0) }
         let conditions = conditions.map(\.filter)
+        // Picked notes alone: just those, not every note.
+        if !notes.isEmpty, !hasQuery { return NoteQuery([.any([])], sort: sort, picked: notes) }
         // Any: a note meeting any of them, a folder or tag as much as a condition.
         if matchesAny {
             let each = folderFilters + tagFilters + conditions
-            return NoteQuery(each.isEmpty ? [] : [each.count == 1 ? each[0] : .any(each)], sort: sort)
+            return NoteQuery(each.isEmpty ? [] : [each.count == 1 ? each[0] : .any(each)], sort: sort, picked: notes)
         }
         // All: every condition, in any one of the folders, with any one of the tags.
         var filters: [NoteQuery.Filter] = []
         if !folderFilters.isEmpty { filters.append(folderFilters.count == 1 ? folderFilters[0] : .any(folderFilters)) }
         if !tagFilters.isEmpty { filters.append(tagFilters.count == 1 ? tagFilters[0] : .any(tagFilters)) }
         filters += conditions
-        return NoteQuery(filters, sort: sort)
+        return NoteQuery(filters, sort: sort, picked: notes)
     }
 
     /// Its properties, in order, as they're written: each key with its values and whether it's
@@ -112,6 +184,13 @@ public struct ListDefinition: Equatable, Sendable {
         if matchesAny { properties.append((Key.match, ["any"], false)) }
         if !sort.isEmpty { properties.append((Key.sort, sort.map(Self.written), sort.count > 1)) }
         if !columns.isEmpty { properties.append((Key.columns, columns, true)) }
+        if !notes.isEmpty { properties.append((Key.notes, notes, true)) }
+        if let group { properties.append((Key.group, [group], false)) }
+        switch recent {
+        case .standard: break
+        case .all: properties.append((Key.recent, ["all"], false))
+        case .days(let days): properties.append((Key.recent, ["\(days) days"], false))
+        }
         return properties
     }
 

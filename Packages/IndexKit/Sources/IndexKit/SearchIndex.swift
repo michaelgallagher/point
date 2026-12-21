@@ -617,10 +617,11 @@ public actor SearchIndex {
         return result
     }
 
-    /// The notes that are lists: those with `list-from`, `list-tags` or `list-where`.
+    /// The notes that are lists: those with `list-from`, `list-tags`, `list-where` or `list-notes`.
     public func listNotes() throws -> [Note.ID] {
-        try db.query("SELECT DISTINCT n.id FROM property_names p JOIN notes n ON n.row = p.note WHERE p.lowered IN (?, ?, ?)",
-                     [ListDefinition.Key.from, ListDefinition.Key.tags, ListDefinition.Key.conditions]).compactMap { $0[0] as? String }
+        let keys = ListDefinition.Key.defining
+        return try db.query("SELECT DISTINCT n.id FROM property_names p JOIN notes n ON n.row = p.note WHERE p.lowered IN (\(keys.map { _ in "?" }.joined(separator: ", ")))",
+                            keys).compactMap { $0[0] as? String }
     }
 
     /// Every name any note links to or embeds, in lowercase: for finding images no note shows.

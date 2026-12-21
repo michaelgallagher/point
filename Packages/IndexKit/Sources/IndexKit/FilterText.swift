@@ -13,6 +13,8 @@ import VaultKit
 /// - `is:unread` and `is:read`, by each kind's `read` property (worked out by the app);
 /// - `@today`, `@yesterday`, `@thisweek`, `@thismonth`, `@thisyear`, `@7d`: edited then;
 /// - `-` before any of these turns it round (`-#draft`, `-has:read`).
+/// Terms for different things all apply; two or more for the same property (`status:draft
+/// status:idea`), or two or more tags, are either one.
 /// A term half typed (`#`, `topics:`) is left out, so the list doesn't empty while it's typed.
 public struct FilterText: Equatable, Sendable {
     /// The plain words, as typed, joined by single spaces: matched against titles.
@@ -30,6 +32,8 @@ public struct FilterText: Equatable, Sendable {
     public init(_ text: String, now: Date = Date(), calendar: Calendar = .current, isProperty: (String) -> Bool) {
         var words: [String] = []
         var filters: [NoteQuery.Filter] = []
+        // Where a term for the same property (or a tag) went already: a second is "either".
+        var alternatives: [String: Int] = [:]
         var unread: Bool?
         for token in Self.tokens(text) {
             var body = token
@@ -43,7 +47,18 @@ public struct FilterText: Equatable, Sendable {
             case .unread(let value):
                 unread = negated ? !value : value
             case .filter(let filter):
-                filters.append(negated ? .not(filter) : filter)
+                if negated {
+                    filters.append(.not(filter))
+                } else if let key = Self.alternativeKey(body) {
+                    if let index = alternatives[key] {
+                        if case .any(let some) = filters[index] { filters[index] = .any(some + [filter]) } else { filters[index] = .any([filters[index], filter]) }
+                    } else {
+                        alternatives[key] = filters.count
+                        filters.append(filter)
+                    }
+                } else {
+                    filters.append(filter)
+                }
             }
         }
         self.words = words.joined(separator: " ")
@@ -64,6 +79,15 @@ public struct FilterText: Equatable, Sendable {
 
     private static let periods: [String: String] = ["thisweek": "week", "thismonth": "month", "thisyear": "year"]
     private static let facts: Set<String> = ["title", "folder", "tag", "tags", "in", "has", "is"]
+
+    /// What a term is one of the alternatives for: tags, or a property's values
+    /// (`status:draft`); nil for one that narrows on its own (`published>2020`, `@today`).
+    private static func alternativeKey(_ token: String) -> String? {
+        if token.hasPrefix("#") { return "#" }
+        guard let mark = token.firstIndex(where: { ":<>".contains($0) }), token[mark] == ":" else { return nil }
+        let name = token[..<mark].lowercased()
+        return name == "tag" || name == "tags" ? "#" : name
+    }
 
     private static func term(_ token: String, now: Date, calendar: Calendar, isProperty: (String) -> Bool) -> Term {
         if token == "#" || token == "@" { return .partial }

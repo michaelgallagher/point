@@ -26,7 +26,7 @@ extension ListDefinition {
     /// A block's keys, and the list note's properties they stand for.
     static let blockKeys: [String: String] = [
         "from": Key.from, "tags": Key.tags, "where": Key.conditions,
-        "match": Key.match, "sort": Key.sort, "show": Key.columns,
+        "match": Key.match, "sort": Key.sort, "show": Key.columns, "notes": Key.notes,
     ]
 
     /// The list a block's body describes. Nil if any of it can't be read, so a mistake shows
@@ -124,8 +124,8 @@ extension ListDefinition {
 extension ListDefinition {
     /// What to write in a list note's properties to make it this list: each `list-` property
     /// that changed, by its spelling in the note, its values (nil: removed). A list with
-    /// nothing left to choose by keeps an empty `list-where`, so it stays a list (of every
-    /// note). Applied in order, as one edit.
+    /// nothing left to choose by (no picked notes either) keeps an empty `list-where`, so it
+    /// stays a list (of every note). Applied in order, as one edit.
     public func propertyChanges(over frontmatter: Frontmatter?) -> [(key: String, values: [String]?, isList: Bool)] {
         let current = ListDefinition(frontmatter: frontmatter)
         let spelled = Dictionary((frontmatter?.properties ?? []).map { ($0.key.lowercased(), $0.key) }, uniquingKeysWith: { first, _ in first })
@@ -139,7 +139,7 @@ extension ListDefinition {
         for key in Key.all where !kept.contains(key) && spelled[key] != nil {
             changes.append((key, nil, false))
         }
-        if folders.isEmpty, tags.isEmpty, conditions.isEmpty {
+        if !hasQuery, notes.isEmpty {
             changes.removeAll { $0.key == Key.conditions }
             changes.append((Key.conditions, [], true))
         }

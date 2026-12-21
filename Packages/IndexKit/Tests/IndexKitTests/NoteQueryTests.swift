@@ -172,10 +172,30 @@ struct NoteQueryTests {
         let data = try JSONEncoder().encode(query)
         #expect(try JSONDecoder().decode(NoteQuery.self, from: data) == query)
     }
+
+    @Test func pickedNotesRoundTripAndOldQueriesStillRead() throws {
+        let picked = NoteQuery([.any([])], sort: [], picked: ["[[Week]]"])
+        #expect(try JSONDecoder().decode(NoteQuery.self, from: JSONEncoder().encode(picked)) == picked)
+        // Saved before there were picked notes.
+        let old = #"{"filters":[],"sort":[{"key":{"field":{"_0":"title"}},"descending":false}]}"#
+        #expect(try JSONDecoder().decode(NoteQuery.self, from: Data(old.utf8)) == NoteQuery([], sort: [NoteQuery.Sort(.title)]))
+        // Not written when there are none, so a query without them saves as it did.
+        #expect(!String(decoding: try JSONEncoder().encode(NoteQuery()), as: UTF8.self).contains("picked"))
+    }
 }
 
 /// The filter field's words and terms (`FilterText`), read and then asked of an index.
 struct FilterTextTests {
+    @Test func valuesOfOnePropertyAreEitherAndDifferentPropertiesBoth() {
+        let text = FilterText("status:draft status:idea topics:design -status:dropped #a tag:b published>2020", isProperty: { ["status", "topics", "published"].contains($0) })
+        #expect(text.filters.count == 5)
+        guard case .any(let statuses) = text.filters[0], case .any(let tags) = text.filters[3] else {
+            Issue.record("expected either-or for status and tags: \(text.filters)"); return
+        }
+        #expect(statuses.count == 2 && tags.count == 2)
+        if case .not = text.filters[2] {} else { Issue.record("expected the negated status on its own") }
+    }
+
     let properties: Set<String> = ["status", "rating", "published", "people", "topics"]
     func read(_ text: String, now: Date = Date()) -> FilterText {
         FilterText(text, now: now) { properties.contains($0.lowercased()) }

@@ -11,11 +11,35 @@ public struct NoteQuery: Codable, Sendable, Equatable, Hashable {
     /// stable.
     public var sort: [Sort]
     public var limit: Int?
+    /// Notes picked by hand, by name as a link gives it (`Sam Lee`, or `People/Sam Lee` with a
+    /// folder): found as well as those the filters find, and first, in this order, whatever
+    /// the sort. A list note's `list-notes`.
+    public var picked: [String]
 
-    public init(_ filters: [Filter] = [], sort: [Sort] = [Sort(.modified, descending: true)], limit: Int? = nil) {
+    public init(_ filters: [Filter] = [], sort: [Sort] = [Sort(.modified, descending: true)], limit: Int? = nil, picked: [String] = []) {
         self.filters = filters
         self.sort = sort
         self.limit = limit
+        self.picked = picked
+    }
+
+    private enum CodingKeys: String, CodingKey { case filters, sort, limit, picked }
+
+    // Written out so a query saved before `picked` still reads.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        filters = try container.decode([Filter].self, forKey: .filters)
+        sort = try container.decode([Sort].self, forKey: .sort)
+        limit = try container.decodeIfPresent(Int.self, forKey: .limit)
+        picked = try container.decodeIfPresent([String].self, forKey: .picked) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(filters, forKey: .filters)
+        try container.encode(sort, forKey: .sort)
+        try container.encodeIfPresent(limit, forKey: .limit)
+        if !picked.isEmpty { try container.encode(picked, forKey: .picked) }
     }
 
     /// A fact about a note itself, not one of its properties.
@@ -98,14 +122,55 @@ extension NoteQuery {
     /// The statement finding the query's notes (their IDs, in order), and its bindings.
     func sql(now: Date = Date(), calendar: Calendar = .current) -> (String, [Any?]) {
         var bindings: [Any?] = []
+        let picked = Self.uniqued(picked.map(Self.pickedPath).filter { !$0.isEmpty })
+        // Bound in the order they're written: picked notes, then the filters.
+        let found = picked.map { Self.pickedSQL($0, &bindings) }
         let conditions = filters.map { $0.sql(&bindings, now: now, calendar: calendar) }
         var sql = "SELECT n.id FROM notes n"
-        if !conditions.isEmpty { sql += " WHERE " + conditions.joined(separator: " AND ") }
-        var order = sort.map { $0.sql(&bindings) }
+        if picked.isEmpty {
+            if !conditions.isEmpty { sql += " WHERE " + conditions.joined(separator: " AND ") }
+        } else {
+            // A picked note, or one the filters find (every note, if there are none).
+            sql += " WHERE " + found.joined(separator: " OR ")
+                + (conditions.isEmpty ? " OR 1" : " OR (" + conditions.joined(separator: " AND ") + ")")
+        }
+        var order: [String] = []
+        if !picked.isEmpty {
+            // Picked notes first, in their order.
+            let cases = picked.enumerated().map { "WHEN \(Self.pickedSQL($0.element, &bindings)) THEN \($0.offset)" }
+            order.append("CASE " + cases.joined(separator: " ") + " ELSE \(picked.count) END")
+        }
+        order += sort.map { $0.sql(&bindings) }
         order.append("n.title COLLATE NOCASE, n.id")
         sql += " ORDER BY " + order.joined(separator: ", ")
         if let limit { sql += " LIMIT \(max(0, limit))" }
         return (sql, bindings)
+    }
+
+    /// A picked note's path in the vault, as a link gives it, without `.md`: `[[People/Sam
+    /// Lee|Sam]]` is `People/Sam Lee`.
+    public static func pickedPath(_ written: String) -> String {
+        var name = written.trimmingCharacters(in: .whitespaces)
+        if name.hasPrefix("[["), name.hasSuffix("]]") { name = String(name.dropFirst(2).dropLast(2)) }
+        name = name.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? name
+        name = name.split(separator: "#", omittingEmptySubsequences: false).first.map(String.init) ?? name
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+        if name.lowercased().hasSuffix(".md") { name = String(name.dropLast(3)) }
+        return name
+    }
+
+    /// Whether a note is the one a picked path names: the note of that name in any folder, or
+    /// at that path. Ignoring case, as links do (SQLite's LIKE ignores it for A to Z only).
+    private static func pickedSQL(_ path: String, _ bindings: inout [Any?]) -> String {
+        let escaped = SearchIndex.escapedLike(path) + ".md"
+        bindings += [escaped, "%/" + escaped]
+        return "(n.id LIKE ? ESCAPE '\\' OR n.id LIKE ? ESCAPE '\\')"
+    }
+
+    /// The paths, each once, the first time it's given (ignoring case).
+    private static func uniqued(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        return paths.filter { seen.insert($0.lowercased()).inserted }
     }
 
     /// A value as the index stores it for comparing: a date's time since 1970, or a number.
