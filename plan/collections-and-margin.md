@@ -41,6 +41,44 @@ The mockups drew notes as white cards on a grey window, after Rex. That look isn
 
 **First, a trial with no new interface:** define 8 to 12 collections as list notes on the real vault and use them in today's two-column layout for a week. That tests whether finding things without folders works before anything is built.
 
+**Ready for the trial** (21 December, branch `collections`): a list note can now pick notes by hand in `list-notes`, a list of links. Picked notes come first, in the order written, then whatever the list's query finds, so Now is a list note with `list-notes` alone, and a query collection can pin a few notes to its top. `list-notes` shows in the properties view, so notes are added and reordered there, or in the Markdown. 
+
+**The collections column** (21 December, same branch): the Mac sidebar has a Collections section, above Pinned and Folders, in one column and two. It lists the collections a list note named Collections picks in its `list-notes`, in that order, so Now is whichever comes first, and reordering is editing one note. Clicking one shows its notes in the notes column as a folder's are, in the list's own order (no date headings, no sort menu). Folders stay below; fold the section to keep them out of the way.
+
+**Add to Collection…** (21 December, same branch): in the palette, as a command for the note being viewed and as an action on any note (⌘K). It lists the collections, ticking those the note is in with why ("By topics", "By hand"). Picking one puts the note in it; picking a ticked one takes it out. The rules are in `CollectionMembership` (IndexKit), tested:
+
+- **Adding writes the properties the collection's query asks for,** only if that puts the note in it: a value added to a list property (`topics`), a property the note doesn't have, a tag. It never changes a value already there (a note's `type`) and never moves a note to another folder. Otherwise the note is added by hand, to the collection's `list-notes`. A notice says which, and which properties.
+- **Taking out** removes the link if it was added by hand, or a value from a list property or tag, if that's enough to take it out. It won't remove a single value (a `type`), and says so.
+- The note's edited date is kept, so adding doesn't reorder lists sorted by it.
+
+**Inbox** (21 December, same branch): first in the Collections section, the notes in none of the collections, newest as the notes list sorts. List notes, templates and attachments are left out. It's worked out from what each collection finds, kept until the notes or the collections change, and empty for a moment until every collection's notes are known. Not yet: notes missing what their kind needs (a meeting with no people).
+
+**The sidebar, for the trial** (21 December, same branch):
+
+- Settings › Sidebar has switches for All notes and Folders (beside Tags and the rest), so collections can be the only way in.
+- Drag a collection to reorder it: its link moves in the Collections note, every other line as it was. The Collections note is storage; it isn't meant to be edited by hand.
+- Drop notes on a collection to add them, by the same rules as Add to Collection….
+
+**How the old places fit** (agreed in outline): types, lists and pins become collections (a kind stays as icon, template and detail line, not a sidebar section); Bookmarks folds into Now, which is mostly picked by hand (the weekly note's links might feed it later, but won't be all of it); Recent, Properties, Templates and Attachments move to the palette and Settings; Tags stays, switchable, until the trial says otherwise. Collections are defined in the vault (list notes), changed in the sidebar (drag, and later right-click to rename, hide or edit, and + for a new one), with a Settings pane only for which places show.
+
+**Folder rules** (`FolderRules`, IndexKit, tested): what a vault's folders mean, as JSON (`.point/folder-rules.json`): topics added to a folder's notes (and, unless `"inherits": false`, those in folders inside it), properties set on a folder's own notes where they have none, values renamed, and folders named Archive left as they are, their notes archived. Each change is checked: the text after a note's properties must be exactly as it was. Dry run, then applied, on a copy of the real vault (21 December): every note checked against the snapshot afterwards, none changed below its properties.
+
+**Older notes, the old places, headings and the breadcrumb** (21 December, same branch):
+
+- No archive. A collection shows its recent notes, then "Show 240 older" for the rest: notes edited (or, sorted by date created, created) more than 3 months ago, or as far back as its `list-recent` says (`6 months`, `2 weeks`, `all`). Notes picked by hand are never older. Inbox folds the same way. Status, where a note has one (published, done), is information about it, not a place.
+- Once a vault has a Collections note, the sidebar lists only All notes (if shown), the collections, Folders (if shown) and Trash: Recent, Bookmarks, the types chosen, Lists, templates, attachments and pins aren't listed beside them. A vault without collections is as before.
+- `list-group: topics` heads a collection's notes by a property: each note under its first value besides any the collection asks of all of them (so a Work collection's notes go under their topic other than Work), headings in alphabetical order, notes without one last.
+- The breadcrumb above a note shows its collection: the one it was opened from, else the first it's in, else Inbox; then "+2" for the others it's in, a menu of them. With no collections, the folder path as before.
+- Sub-collections (a collection inside another, narrowing it) are possible as `list-in`, but wait until grouping has been tried.
+
+**Flattening the folders** (planned): every note to the top level, but for the attachments and templates folders, which stay. Names must be unique first (rename or merge the few that clash); links by path are rewritten; a kind's folder for new notes, and Obsidian bases and Dataview queries that ask by folder, are fixed by hand. Dry run on a fresh copy of the trial vault, then applied to it, 21 December: every moved note checked against the copy before, none changed but the links rewritten and the one merge. Not done on the real vault.
+
+**Filtering and the one list** (21 December): filter chips for the same property, or two tags, are either one (status draft or idea); different properties still narrow. With collections the sidebar is one list, no headings or dividers.
+
+**Next: collections as settings.** Collections move out of list notes into `.point/collections.json` (synced with the vault, so the iPhone has them), managed from the sidebar. Notes added by hand are kept by file name and followed when Point renames them.
+
+Not yet: Undo for either; New Note in a collection makes a note at the vault's top level, not in it; the iPhone has no collections.
+
 ## Metadata: Point does the legwork
 
 Collections only work if the frontmatter is right, and filling it in by hand takes time. So Point fills it, in two tiers that never mix:
