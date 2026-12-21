@@ -9,14 +9,13 @@ struct ContentView: View {
 
     /// The sidebar and the notes, in the window's own split view (see `SidebarSplitController`).
     private var splitView: some View {
-        let twoColumns = model.browsingStyle == .twoColumns
+        let style = model.browsingStyle
         return SidebarSplitView(
             controller: model.sidebarSplit,
             sidebar: AnyView(sidebar.environmentObject(model).environmentObject(store).environmentObject(model.filterTools)),
             detail: AnyView(detail.environmentObject(model).environmentObject(store)),
-            // Two columns start at half as wide again as one column, split 40/60 (see `sidebar`).
-            widths: twoColumns ? (300, 360, 760) : (180, 240, 400),
-            widthKey: twoColumns ? "sidebarWidth.twoColumns" : "sidebarWidth.singleColumn",
+            widths: style.sidebarWidths,
+            widthKey: style.sidebarWidthKey,
             showsSidebar: model.showsNoteList
         )
         .ignoresSafeArea(.container, edges: .top)

@@ -159,6 +159,8 @@ final class SidebarSplitController: NSSplitViewController {
         applyWidths()
         NotificationCenter.default.addObserver(self, selector: #selector(splitViewResized(_:)),
                                                name: NSSplitView.didResizeSubviewsNotification, object: splitView)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowEndedLiveResize(_:)),
+                                               name: NSWindow.didEndLiveResizeNotification, object: nil)
         // A drag of the divider ends with the mouse's release.
         mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
             self?.widthAtDragStart = nil
@@ -259,6 +261,29 @@ final class SidebarSplitController: NSSplitViewController {
         sidebarItem.maximumThickness = widths.max
         if sidebarItem.isCollapsed { rest() } else { splitView.setPosition(savedWidth, ofDividerAt: 0) }
         reportWidth()
+        // Changed as the window is resized by hand (its width class changing the layout), the
+        // split view's own layout for the resize can undo the new position, leaving two
+        // columns at one column's width: so again once that pass is over, and when the
+        // resize ends.
+        DispatchQueue.main.async { [weak self] in self?.settleWidth() }
+        widthToSettle = true
+    }
+
+    /// Whether the sidebar's width was just changed for a new layout, and may need setting again
+    /// at the end of a resize of the window by hand (see `applyWidths`).
+    private var widthToSettle = false
+
+    /// Puts the shown sidebar at its width for the layout in use, if it isn't.
+    private func settleWidth() {
+        guard isViewLoaded, !isResizing, !sidebarItem.isCollapsed, let shown = shownWidth else { return }
+        if shown != savedWidth { splitView.setPosition(savedWidth, ofDividerAt: 0) }
+        if !(view.window?.inLiveResize ?? false) { widthToSettle = false }
+    }
+
+    @objc private func windowEndedLiveResize(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === view.window else { return }
+        if widthToSettle { settleWidth() }
+        widthToSettle = false
     }
 
     private func reportWidth() {
@@ -301,7 +326,10 @@ final class SidebarSplitController: NSSplitViewController {
         placeSidebarButton()
         placeDividerGrip()
         guard !isResizing else { return }
-        let isDragging = NSEvent.pressedMouseButtons & 1 != 0
+        // The divider being dragged: the mouse down, but not on the window's edge (resizing the
+        // window, the split view's widths aren't chosen, and a layout change on the way was
+        // kept as if they were).
+        let isDragging = NSEvent.pressedMouseButtons & 1 != 0 && !(view.window?.inLiveResize ?? false)
         if isDragging, widthAtDragStart == nil, !sidebarItem.isCollapsed { widthAtDragStart = savedWidth }
         // Hidden or shown by dragging the divider, not by this: the contents rest at the
         // sidebar's size while hidden, and fill it again once it's dragged open (they stayed at

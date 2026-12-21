@@ -1189,10 +1189,6 @@ final class VaultStore: ObservableObject {
     @Published var autoHidesSidebar = UserDefaults.standard.object(forKey: "autoHidesSidebar") == nil || UserDefaults.standard.bool(forKey: "autoHidesSidebar") {
         didSet { UserDefaults.standard.set(autoHidesSidebar, forKey: "autoHidesSidebar") }
     }
-    /// The window width, in points, below which the sidebar hides.
-    @Published var sidebarAutoHideWidth: Double = UserDefaults.standard.object(forKey: "sidebarAutoHideWidth") == nil ? 760 : UserDefaults.standard.double(forKey: "sidebarAutoHideWidth") {
-        didSet { UserDefaults.standard.set(sidebarAutoHideWidth, forKey: "sidebarAutoHideWidth") }
-    }
     /// In groups unless chosen otherwise, or unless dates were turned off (when they were on
     /// or off, before they could be grouped).
     @Published var listDateStyle = VaultModel.ListDateStyle(rawValue: UserDefaults.standard.string(forKey: "listDateStyle") ?? "")

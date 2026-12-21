@@ -34,6 +34,7 @@ struct PointApp: App {
             #if DEBUG
             CommandMenu("Debug") {
                 Button("Tune Bar Blur…") { BarBlurTuner.show() }
+                Button("Widths…") { WidthsTuner.show() }
             }
             #endif
         }

@@ -195,19 +195,9 @@ struct SettingsView: View {
 
             Section("Showing and hiding") {
                 Toggle("Hide when the window is narrow", isOn: $store.autoHidesSidebar)
-                LabeledContent("Narrower than") {
-                    HStack(spacing: 6) {
-                        TextField("Width", value: $store.sidebarAutoHideWidth, format: .number)
-                            .labelsHidden()
-                            .frame(width: 56)
-                            .multilineTextAlignment(.trailing)
-                        Stepper("Width", value: $store.sidebarAutoHideWidth, in: 600...2400, step: 20)
-                            .labelsHidden()
-                        Text("points")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!store.autoHidesSidebar)
+                Text("In a medium-width window, the sidebar is one column.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Sorting") {
