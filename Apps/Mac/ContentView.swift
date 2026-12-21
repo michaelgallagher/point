@@ -92,6 +92,16 @@ struct ContentView: View {
                 Group {
                     splitView
                 }
+                // In a narrow window, the sidebar over the note (see `VaultModel.toggleNoteList`).
+                .overlay(alignment: .topLeading) {
+                    if model.showsSidebarOverlay {
+                        SidebarOverlay(filterTools: model.filterTools)
+                            .transition(.move(edge: .leading).combined(with: .opacity))
+                    }
+                }
+                .animation(.spring(duration: 0.28, bounce: 0.05), value: model.showsSidebarOverlay)
+                // Opening a note from it puts it away.
+                .onChange(of: model.selectedNote?.id) { _ in model.showsSidebarOverlay = false }
                 .navigationTitle(windowTitle)
                 // The window's toolbar holds only the system's sidebar button (the split view
                 // controller adds it), which gives the top row its standard height and puts the
@@ -242,6 +252,54 @@ private struct WindowMinimum: ViewModifier {
     func body(content: Content) -> some View {
         content.frame(minWidth: slide.isSliding ? SidebarSplitController.minimumNotesWidth : model.minimumWindowWidth,
                       minHeight: 400)
+    }
+}
+
+/// The sidebar over the note, in a narrow window: one column (collections, then a
+/// collection's notes), on a panel down the window's left side below the title bar, leaving
+/// the window its width. A click on the note beside it, Escape, or opening a note puts it away.
+private struct SidebarOverlay: View {
+    @EnvironmentObject private var model: VaultModel
+    @ObservedObject var filterTools: FilterToolsState
+    @ObservedObject private var widths = Widths.shared
+    @State private var escapeMonitor: Any?
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .topLeading) {
+                // The note beside it: a click there puts it away.
+                Color.black.opacity(0.06)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.showsSidebarOverlay = false }
+                NoteList(filterTools: filterTools)
+                    .frame(width: min(CGFloat(widths.notesColumn), geometry.size.width - 40))
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.16), radius: 15, x: 8)
+                    .padding(.top, model.topBarHeight)
+                    .padding([.leading, .bottom], 8)
+            }
+        }
+        .onAppear(perform: watchEscape)
+        .onDisappear {
+            if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+            escapeMonitor = nil
+        }
+    }
+
+    /// Escape puts it away, unless something in it takes Escape first (the filter field
+    /// being typed in, a sheet).
+    private func watchEscape() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
+            guard event.keyCode == 53,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad]).isEmpty,
+                  model.showsSidebarOverlay, let window = model.window, event.window === window,
+                  window.attachedSheet == nil, !(window.firstResponder is NSText) else { return event }
+            model.showsSidebarOverlay = false
+            return nil
+        }
     }
 }
 

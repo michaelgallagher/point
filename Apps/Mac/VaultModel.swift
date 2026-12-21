@@ -520,10 +520,7 @@ final class VaultModel: ObservableObject {
             guard let self, self.showsNoteList == collapsed else { return }
             self.setSidebarAutomatically(!collapsed)
         }
-        split.onToggle = { [weak self] in
-            guard let self else { return }
-            self.showsNoteList.toggle()
-        }
+        split.onToggle = { [weak self] in self?.toggleNoteList() }
         return split
     }()
 
@@ -629,11 +626,37 @@ final class VaultModel: ObservableObject {
             Trace.mark("width class \(found.rawValue) at \(Int(window.frame.width))")
             widthClass = found
         }
+        if found != .narrow, showsSidebarOverlay { showsSidebarOverlay = false }
         // The sidebar's layout follows only while it shows and isn't sliding in or out.
         if showsNoteList, !isSidebarSliding, layoutClass != found {
             Trace.mark("sidebar layout for \(found.rawValue)")
             layoutClass = found
         }
+    }
+
+    // MARK: The sidebar over the note
+
+    /// The sidebar over the note, in a narrow window: there, showing it doesn't widen the
+    /// window (or squeeze the note), it slides over the note. Escape, a click on the note, or
+    /// opening a note puts it away.
+    @Published var showsSidebarOverlay = false {
+        didSet { if showsSidebarOverlay != oldValue { Trace.mark("sidebar over the note \(showsSidebarOverlay ? "shown" : "put away")") } }
+    }
+
+    /// Whether the sidebar shows, beside the note or over it: what the menus say.
+    var isSidebarVisible: Bool { showsNoteList || showsSidebarOverlay }
+
+    /// ⌘S, the menu, the palette and the sidebar button: shows or hides the sidebar; in a
+    /// narrow window, over the note.
+    func toggleNoteList() {
+        if showsSidebarOverlay { return showsSidebarOverlay = false }
+        if !showsNoteList, widthClass == .narrow, Widths.shared.collapsesAtNarrow {
+            // One column, whatever it was laid out for when it hid.
+            if layoutClass != .narrow { layoutClass = .narrow }
+            showsSidebarOverlay = true
+            return
+        }
+        showsNoteList.toggle()
     }
 
     /// The width class the sidebar is laid out for: the window's, but kept while the sidebar
@@ -1439,6 +1462,7 @@ final class VaultModel: ObservableObject {
             updateSidebarButton()
             lastToggleWasAutomatic = isAutoToggling
             if !isAutoToggling { sidebarAutoHidden = false } // Shown or hidden by hand.
+            if showsNoteList { showsSidebarOverlay = false }
             // Laid out for the width it will open to, before it's laid out for the change.
             if showsNoteList, !isAutoToggling { layOutSidebarForShowing() }
             // Sliding from now, before anything is laid out for the change (the split view says
