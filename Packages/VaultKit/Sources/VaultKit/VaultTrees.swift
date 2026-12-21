@@ -133,10 +133,15 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
     case tags
     /// A kind's notes: those whose property (`type`, usually) is its name.
     case kind(String, String)
-    /// Every list note (with `list-from`, `list-tags` or `list-where`), wherever it is.
+    /// Every list note (with `list-from`, `list-tags`, `list-where` or `list-notes`), wherever it is.
     case lists
     /// The notes opened lately, the newest first.
     case recent
+    /// A collection: a list note, by ID, its notes in the list's order. Listed in the sidebar
+    /// in the order the vault's Collections note gives.
+    case collection(String)
+    /// The notes in none of the collections: what's still to be put somewhere.
+    case inbox
 
     /// For storing pins: `folder:Work`, `tag:work/imprint`.
     public var key: String {
@@ -155,6 +160,8 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
         case .kind(let property, let name): "kind:" + property + "\u{1F}" + name
         case .lists: "lists"
         case .recent: "recent"
+        case .collection(let id): "collection:" + id
+        case .inbox: "inbox"
         }
     }
 
@@ -168,6 +175,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
         else if key == "tags" { self = .tags }
         else if key == "lists" { self = .lists }
         else if key == "recent" { self = .recent }
+        else if key == "inbox" { self = .inbox }
         else if key.hasPrefix("kind:"), let split = key.dropFirst(5).firstIndex(of: "\u{1F}") {
             self = .kind(String(key.dropFirst(5)[..<split]), String(key.dropFirst(5)[key.index(after: split)...]))
         }
@@ -175,6 +183,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
         else if key.hasPrefix("value:"), let split = key.dropFirst(6).firstIndex(of: "\u{1F}") {
             self = .propertyValue(String(key.dropFirst(6)[..<split]), String(key.dropFirst(6)[key.index(after: split)...]))
         }
+        else if key.hasPrefix("collection:") { self = .collection(String(key.dropFirst(11))) }
         else if key.hasPrefix("folder:") { self = .folder(String(key.dropFirst(7))) }
         else if key.hasPrefix("tag:") { self = .tag(String(key.dropFirst(4))) }
         else { return nil }
@@ -185,7 +194,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
     public var parent: SidebarPlace {
         switch self {
         case .allNotes, .everything, .bookmarks, .trash, .properties, .types, .tags, .lists, .recent: .allNotes
-        case .kind: .allNotes
+        case .kind, .collection, .inbox: .allNotes
         case .property: .properties
         case .propertyValue(let name, _): .property(name)
         case .folder(let path):

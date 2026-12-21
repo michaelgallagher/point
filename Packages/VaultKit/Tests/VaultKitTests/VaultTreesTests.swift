@@ -62,7 +62,8 @@ struct TagTreeTests {
 struct SidebarPlaceTests {
     @Test func keysRoundTrip() {
         for place in [SidebarPlace.allNotes, .folder("Work/Projects"), .tag("work/imprint"), .properties, .property("status"),
-                      .propertyValue("people", "[[Sam: Lee]]"), .propertyValue("a", ""), .types, .tags, .kind("type", "Blog post")] {
+                      .propertyValue("people", "[[Sam: Lee]]"), .propertyValue("a", ""), .types, .tags, .kind("type", "Blog post"),
+                      .collection("Collections/Housing.md"), .inbox] {
             #expect(SidebarPlace(key: place.key) == place)
         }
     }
