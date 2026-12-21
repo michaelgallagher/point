@@ -138,9 +138,10 @@ public struct RelatedNotes: Sendable, Equatable {
     /// meetings · last on 9 September", "23 notes on Org design"). Without, the links and what
     /// kinds they are: "12 links (articles by this person, mentions, and meetings with this
     /// person)". Nil with nothing to show.
-    public func readout(ownType: String?, unlinkedMentions: Int, now: Date = Date()) -> String? {
+    /// Without `showsLastDay`, no "last on": when last time is said otherwise.
+    public func readout(ownType: String?, unlinkedMentions: Int, showsLastDay: Bool = true, now: Date = Date()) -> String? {
         if let recall, sharedTotal > 0 {
-            let lastDay = recall.basis == .people ? newestSharedDay : nil
+            let lastDay = recall.basis == .people && showsLastDay ? newestSharedDay : nil
             return recall.summary(count: sharedTotal + sharedBeyondLimit, lastDay: lastDay, now: now)
         }
         let all = LinkGroups(links.groups.flatMap(\.backlinks))

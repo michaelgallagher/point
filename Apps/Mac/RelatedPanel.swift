@@ -20,10 +20,69 @@ final class Connections: ObservableObject {
     /// Links and unlinked mentions together.
     var count: Int { backlinks.count + mentions.count }
     let note: Note
+    /// The newest earlier note with the same people (last time), and what's worth seeing again
+    /// in it (see `RecallHighlights`): nil by topics, or with no earlier note.
+    @Published private(set) var lastTime: LastTime?
+    /// Unticked to-dos across the earlier notes with the same people, newest first.
+    @Published private(set) var stillOpen: [RecallHighlights.Carried] = []
+    /// Unticked to-dos in the weekly notes naming the note's people or topics (see `WeeklyTodos`).
+    @Published private(set) var weeklyOpen: [WeeklyTodos.Found] = []
+    var openCount: Int { stillOpen.count + weeklyOpen.count }
+
+    struct LastTime: Equatable {
+        let id: Note.ID
+        let day: String?
+        let highlights: RecallHighlights
+        /// Its text, to summarise.
+        let text: String
+        /// Whether it's the same meeting (by title or people), so truly last time; else only
+        /// the earlier note most like this one, called by its title.
+        let isSameMeeting: Bool
+        /// Its title without its day.
+        let title: String
+
+        /// "Last time · 14 December", or "Steering group · 18 September".
+        var heading: String {
+            (isSameMeeting ? "Last time" : title) + (day.map { " · " + Recall.shown(day: $0) } ?? "")
+        }
+
+        /// In the line under the properties: "Last time 14 December", "Before: Steering group, 18 September".
+        var readout: String {
+            let when = day.map { Recall.shown(day: $0) }
+            return isSameMeeting ? "Last time" + (when.map { " " + $0 } ?? "") : "Before: " + title + (when.map { ", " + $0 } ?? "")
+        }
+    }
+
+    /// Apple Intelligence's summary of last time, once asked for (see `summariseLastTime()`).
+    @Published private(set) var lastSummary: RecallSummary?
+    /// Last time, as the readout says it.
+    private var lastTimeReadout: String?
+    @Published private(set) var isSummarising = false
+
+    /// Summarises last time, if it hasn't been: as the panel shows it, not before.
+    func summariseLastTime() async {
+        guard let last = lastTime else { return }
+        if let saved = RecallSummaries.shared.saved(for: last.text) {
+            if saved != lastSummary { lastSummary = saved }
+            return
+        }
+        guard RecallSummary.isAvailable, !isSummarising else { return }
+        isSummarising = true
+        let summary = await RecallSummaries.shared.summary(of: last.text)
+        isSummarising = false
+        // Still the same last time.
+        if lastTime?.text == last.text { lastSummary = summary }
+    }
+
+    /// How many earlier notes are read for what's still open: the newest.
+    static let notesReadForOpen = 20
+
     /// Whether it has been asked once, so the panel can say "Nothing related" rather than nothing.
     @Published private(set) var isLoaded = false
     /// What it shares, as its frontmatter says (see `take(_:name:)`), and its own type.
     private(set) var recall: Recall?
+    /// How last time is chosen, as its frontmatter says.
+    private var lastTimeRule: RecallLastTime?
     private(set) var ownType: String?
     /// What the recall's query found, newest first, and their values.
     private var sharedIDs: [Note.ID] = []
@@ -63,13 +122,15 @@ final class Connections: ObservableObject {
     func take(_ frontmatter: Frontmatter?, name: String) {
         guard let model else { return }
         let recall = model.store.recall(of: frontmatter, name: name)
+        let lastTimeRule = model.store.lastTime(of: frontmatter, name: name)
         let typeProperty = model.store.kinds.property
         let ownType = frontmatter?.properties.first { $0.key.caseInsensitiveCompare(typeProperty) == .orderedSame }?
             .values.first?.trimmingCharacters(in: .whitespaces)
         let typeChanged = ownType != self.ownType
         self.ownType = ownType?.isEmpty == false ? ownType : nil
-        if recall != self.recall {
+        if recall != self.recall || lastTimeRule != self.lastTimeRule {
             self.recall = recall
+            self.lastTimeRule = lastTimeRule
             // While it's being typed; the editor's first refresh, as it loads, comes sooner.
             refresh(after: 0.3)
         } else if typeChanged {
@@ -96,7 +157,60 @@ final class Connections: ObservableObject {
                 let ranked = Array(sharedIDs.prefix(RelatedNotes.sharedLimit + backlinks.count))
                 sharedValues = (try? await index.propertyValues(RecallDetails.keys(for: recall, typeProperty: typeProperty), of: ranked)) ?? [:]
             }
+            // Last time: the earlier note most like this one (see `RecallLastTime`), and its
+            // useful lines, read from its file (off the main thread).
+            var lastTime: LastTime?
+            if let rule = self.lastTimeRule {
+                var ids = Array(((try? await index.notes(matching: rule.query)) ?? []).prefix(RecallLastTime.weighed))
+                let found = Set(ids)
+                // Those with the same title, sharing nothing it says.
+                ids += notes.lazy.filter { $0.id != note.id && !found.contains($0.id)
+                    && $0.name.localizedCaseInsensitiveContains(rule.title) && rule.hasSameTitle($0.name) }.map(\.id)
+                ids.removeAll { $0 == note.id }
+                let values = (try? await index.propertyValues(rule.keys, of: ids)) ?? [:]
+                if let (best, isSame) = rule.pick(among: ids, name: { model.note($0)?.name }, values: values),
+                   let bestNote = model.note(best) {
+                    let url = bestNote.url
+                    let text = await Task.detached(priority: .userInitiated) { try? NoteReader.read(contentsOf: url) }.value
+                    if let text {
+                        let day = values[best]?["date"]?.lazy.compactMap(Recall.day).first ?? model.note(best).flatMap { Recall.day($0.name) }
+                        let title = RecallLastTime.shownTitle(of: bestNote.title)
+                        lastTime = LastTime(id: best, day: day, highlights: RecallHighlights(text: text), text: text,
+                                            isSameMeeting: isSame, title: title.isEmpty ? bestNote.title : title)
+                    }
+                }
+            }
+            // By people: what's still open in the earlier meetings with them.
+            var stillOpen: [RecallHighlights.Carried] = []
+            if self.recall?.basis == .people, !sharedIDs.isEmpty {
+                let files = sharedIDs.prefix(Self.notesReadForOpen).compactMap { id in model.note(id).map { (id, $0.url) } }
+                let texts = await Task.detached(priority: .userInitiated) {
+                    files.compactMap { id, url in (try? NoteReader.read(contentsOf: url)).map { (id: id, text: $0) } }
+                }.value
+                stillOpen = RecallHighlights.stillOpen(in: texts)
+            }
+            // What's still open in the weekly notes about its people or topics.
+            var weeklyOpen: [WeeklyTodos.Found] = []
+            if let recall = self.recall {
+                let typed = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.type))]))) ?? [])
+                let weeks = WeeklyTodos.newestFirst(notes.filter { $0.id != note.id && (typed.contains($0.id) || WeeklyTodos.isWeekly(name: $0.name)) }
+                    .map { (id: $0.id, name: $0.name, modified: $0.modified) })
+                let files = weeks.prefix(WeeklyTodos.weeksRead).compactMap { id in model.note(id).map { (id, $0.url) } }
+                let people = recall.basis == .people ? recall.names : []
+                let topics = recall.basis == .topics ? recall.names : []
+                weeklyOpen = await Task.detached(priority: .userInitiated) {
+                    let texts = files.compactMap { id, url in (try? NoteReader.read(contentsOf: url)).map { (id: id, text: $0) } }
+                    return WeeklyTodos.about(WeeklyTodos.open(in: texts), people: people, topics: topics)
+                }.value
+            }
             guard !Task.isCancelled else { return }
+            if weeklyOpen != self.weeklyOpen { self.weeklyOpen = weeklyOpen }
+            if lastTime != self.lastTime {
+                if lastTime?.text != self.lastTime?.text { lastSummary = lastTime.flatMap { RecallSummaries.shared.saved(for: $0.text) } }
+                self.lastTime = lastTime
+            }
+            self.lastTimeReadout = lastTime?.readout
+            if stillOpen != self.stillOpen { self.stillOpen = stillOpen }
             self.backlinks = backlinks
             self.mentions = mentions
             self.sharedIDs = sharedIDs
@@ -121,7 +235,12 @@ final class Connections: ObservableObject {
         }
         let related = type == nil ? all : make(type)
         if related != self.related { self.related = related }
-        let readout = all.readout(ownType: ownType, unlinkedMentions: mentions.count)
+        // "Last time 14 December · 4 earlier meetings · 2 still open".
+        var readout = all.readout(ownType: ownType, unlinkedMentions: mentions.count, showsLastDay: lastTimeReadout == nil)
+        if let last = lastTimeReadout {
+            readout = ([last] + (readout.map { [$0] } ?? [])).joined(separator: " · ")
+        }
+        if let shown = readout, openCount > 0 { readout = shown + " · \(openCount.formatted()) still open" }
         if readout != self.readout { self.readout = readout }
         readoutIsRecall = all.sharedTotal > 0
     }
@@ -297,6 +416,13 @@ struct RelatedList: View {
     var showsChips = false
     @EnvironmentObject private var model: VaultModel
     @State private var folded: Set<String> = []
+    /// Groups showing every line, not only the first few.
+    @State private var showingAll: Set<String> = []
+    /// Whether the summary shows the line each point came from.
+    @State private var showsSources = false
+
+    /// How many lines a group of last time's or still open shows before "Show all".
+    static let linesShown = 4
 
     var body: some View {
         let related = connections.related
@@ -306,6 +432,43 @@ struct RelatedList: View {
                 TypeChips(types: related.types, selection: $connections.type)
                     .padding(.horizontal, 8)
                     .padding(.bottom, 6)
+            }
+            if connections.type == nil {
+                if let last = connections.lastTime {
+                    let title = last.heading
+                    let summary = (connections.lastSummary?.points ?? []).map { point in
+                        (id: "summary " + point.id, text: point.text, context: point.source,
+                         open: { if let range = point.range { model.open(last.id, revealing: range) } else { open(last.id) } })
+                    }
+                    let found = last.highlights.lines.filter { line in
+                        // Not again, when the summary has it.
+                        !(connections.lastSummary?.points.contains { $0.location == line.range.location } ?? false)
+                    }.map { line in
+                        (id: line.id.description, text: line.text, context: Self.label(line.kind),
+                         open: { model.open(last.id, revealing: line.range) })
+                    }
+                    if !summary.isEmpty || !found.isEmpty || connections.isSummarising {
+                        lines(title, key: "last time", items: found, summary: summary, isSummarising: connections.isSummarising)
+                    } else {
+                        Color.clear.frame(height: 0)
+                            .task(id: last.text) { await connections.summariseLastTime() }
+                    }
+                }
+                if connections.openCount > 0 {
+                    // The weekly notes' first: that's where to-dos are kept.
+                    let weekly = connections.weeklyOpen.map { found in
+                        let week = model.note(found.item.noteID)?.title ?? "Weekly note"
+                        let from = week + (found.match == .firstName ? " · by first name" : "")
+                        return (id: found.id, text: found.item.text, context: Optional(from),
+                                open: { model.open(found.item.noteID, revealing: found.item.range) })
+                    }
+                    let meetings = connections.stillOpen.map { carried in
+                        let from = model.note(carried.noteID).flatMap { note in Recall.day(note.name).map { "From " + Recall.shown(day: $0) } ?? "From " + note.title }
+                        return (id: carried.id, text: carried.line.text, context: from,
+                                open: { model.open(carried.noteID, revealing: carried.line.range) })
+                    }
+                    lines("Still open", key: "still open", items: weekly + meetings)
+                }
             }
             ForEach(related.tiers) { tier in
                 let key = "shared \(tier.sharedCount)"
@@ -358,6 +521,71 @@ struct RelatedList: View {
 
     private func open(_ id: Note.ID) {
         model.open(id, inPane: paneID, as: NSEvent.modifierFlags.contains(.command) ? .newTab : .here)
+    }
+
+    /// Lines from earlier notes under a heading: the first few, then "Show all". Each opens its
+    /// note at the line.
+    @ViewBuilder
+    private func lines(_ title: String, key: String, items: [(id: String, text: String, context: String?, open: () -> Void)],
+                       summary: [(id: String, text: String, context: String?, open: () -> Void)] = [],
+                       isSummarising: Bool = false) -> some View {
+        heading(title, count: summary.count + items.count, key: key)
+            .task(id: title) { if key == "last time" { await connections.summariseLastTime() } }
+        if !folded.contains(key) {
+            if isSummarising {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("Summarising…")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+            if !summary.isEmpty {
+                // Apple Intelligence's: tinted and marked, each with the line it came from.
+                VStack(alignment: .leading, spacing: 1) {
+                    Label("Summary", systemImage: "apple.intelligence")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.tint)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
+                    ForEach(summary, id: \.id) { point in
+                        ConnectionRow(title: point.text, context: showsSources ? point.context : nil, isLine: true, onOpen: point.open)
+                    }
+                    Button(showsSources ? "Hide the lines it used" : "Show the lines it used") { showsSources.toggle() }
+                        .buttonStyle(.link)
+                        .font(.callout)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                }
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.07)))
+                .padding(.bottom, 4)
+            }
+            let all = showingAll.contains(key)
+            ForEach(all ? items : Array(items.prefix(Self.linesShown)), id: \.id) { item in
+                ConnectionRow(title: item.text, context: item.context, isLine: true, onOpen: item.open)
+            }
+            if items.count > Self.linesShown {
+                Button(all ? "Show fewer" : "Show all \(items.count.formatted())") {
+                    if all { showingAll.remove(key) } else { showingAll.insert(key) }
+                }
+                .buttonStyle(.link)
+                .font(.callout)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    /// What a line is, under it: decisions and to-dos say so; lines under a next-steps heading
+    /// need nothing.
+    static func label(_ kind: RecallHighlights.Kind) -> String? {
+        switch kind {
+        case .open: "To do"
+        case .decision: "Decided"
+        case .action: nil
+        }
     }
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
@@ -803,6 +1031,8 @@ private struct ConnectionRow: View {
     var type: String?
     var date: Date?
     var context: String?
+    /// A line from a note, not a note's title: plain weight, and it opens the note at the line.
+    var isLine = false
     let onOpen: () -> Void
     var onLink: (() -> Void)?
     @State private var isHovering = false
@@ -813,8 +1043,8 @@ private struct ConnectionRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(title)
-                            .fontWeight(.medium)
-                            .lineLimit(2)
+                            .fontWeight(isLine ? .regular : .medium)
+                            .lineLimit(isLine ? 3 : 2)
                         Spacer(minLength: 4)
                         // The type and date whole, the title wrapping instead.
                         if let type {
@@ -844,7 +1074,7 @@ private struct ConnectionRow: View {
             }
             .buttonStyle(.plain)
             .withoutFocusRing() // No ring on the first row as the panel opens.
-            .help("Open “\(title)” (⌘-click: in a new tab)")
+            .help(isLine ? "Open the note at this line" : "Open “\(title)” (⌘-click: in a new tab)")
             if let onLink {
                 Button("Link", action: onLink)
                     .controlSize(.small)

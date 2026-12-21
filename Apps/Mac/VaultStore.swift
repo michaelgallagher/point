@@ -2053,6 +2053,13 @@ final class VaultStore: ObservableObject {
                       personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
     }
 
+    /// Which earlier note is last time for a note (see `RecallLastTime`).
+    func lastTime(of frontmatter: Frontmatter?, name: String) -> RecallLastTime? {
+        let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map(\.key)
+        return RecallLastTime(frontmatter: frontmatter, name: name, typeProperty: kinds.property,
+                              personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
+    }
+
     /// The first line of each of some notes' text, read off the main thread.
     func firstLines(of ids: [Note.ID]) async -> [Note.ID: String] {
         let urls = ids.compactMap { id in notesByID[id].map { (id, $0.url) } }
