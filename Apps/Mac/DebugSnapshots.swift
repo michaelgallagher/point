@@ -2084,6 +2084,14 @@ final class FrameLog: NSObject {
     case "open": model.selection = rest
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
     case "properties": model.toggleProperties()
+    case "movetop": // "folder:Blog>everything": as dragged there; no ">", to the end.
+        let keys = rest.split(separator: ">").map(String.init)
+        let shown = model.sidebarRows(collapsed: []).compactMap(model.topKey(of:))
+        model.store.changeSidebar("Couldn’t move it") { $0.moveAtTop(keys[0], before: keys.count > 1 ? keys[1] : nil, shown: shown) }
+        Trace.mark("top: \(model.sidebarRows(collapsed: []).compactMap(model.topKey(of:)))")
+    case "room": // How much the note's text leaves for the margin.
+        func texts(in view: NSView) -> [MarkdownTextView] { (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap(texts) }
+        Trace.mark("room \(model.window?.contentView.map(texts)?.map(\.trailingReserve) ?? [])")
     case "reader": model.toggleReaderMode()
     case "palette":
         let words = rest.split(separator: " ", maxSplits: 1).map(String.init)

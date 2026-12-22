@@ -62,3 +62,10 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 6. The palette. *Built 22 December: a compact panel under a ⌘ button in the note's bar, with a footer of keys and Change Keybinding (⌘↩). ⌘1 to ⌘4 still narrow it, and a menu in the field shows them. A start page keeps the roomier version. Not done: submenus beside the palette; a further step still replaces the list.*
 
 Later: the iPhone; the margin when there's no room for it; splits; file names; topic suggestions; the look.
+
+## After the plan
+
+- **Hand order.** The top level can be dragged into any order, but for Inbox (first) and Trash (last). It's `order` in `.point/sidebar.json`; a place it doesn't name follows the one it usually would.
+- **Folding.** Each folder's cutoff for older notes is in Settings › Sidebar too, not only its right-click menu.
+- **People in chips** are a first name and initial ("Sam L"), unless two people would be alike.
+- **The margin** takes room only when the note has something for it.

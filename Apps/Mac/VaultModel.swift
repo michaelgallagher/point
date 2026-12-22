@@ -179,6 +179,8 @@ final class VaultModel: ObservableObject {
 
     /// What a dragged saved filter carries: this and its ID.
     static let savedDragPrefix = "point-saved:"
+    /// Anything else at the sidebar's top level, dragged to reorder it.
+    static let placeDragPrefix = "point-place:"
 
     /// Notes for Move to Folder's sheet: one, or several picked in the list.
     struct NotesToMove: Identifiable {

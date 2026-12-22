@@ -112,13 +112,16 @@ struct PropertyChipsRow: View {
         let kind = model.store.pointTypes.definition(forKey: key)
         let values = PropertyValue.items(of: property, as: type)
         let shown = values.map(NoteKinds.shownValue).filter { !$0.isEmpty }
-        let few = shown.prefix(3).joined(separator: ", ") + (shown.count > 3 ? " +\(shown.count - 3)" : "")
+        // People by first name and initial; the help has their full names.
+        let isPeople = kind?.type == .person || lowered == "people"
+        let names = isPeople ? shown.map(model.store.shortNames.shown) : shown
+        let few = names.prefix(3).joined(separator: ", ") + (shown.count > 3 ? " +\(shown.count - 3)" : "")
         var look = PropertyChipView.Look(text: few, help: "\(key): \(shown.joined(separator: ", "))")
         if model.store.isNoteTypeProperty(key) {
             look.symbol = model.store.kinds.kind(named: values.first ?? "")?.shownSymbol
         } else if lowered == "status" {
             look.tint = Self.statusTint(values.first ?? "")
-        } else if kind?.type == .person || lowered == "people" {
+        } else if isPeople {
             look.tint = .accentColor
         } else if kind?.type == .rating {
             look.text = String(repeating: "★", count: max(0, min(Int(Double(values.first ?? "") ?? 0), 10)))

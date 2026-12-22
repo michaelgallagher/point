@@ -154,6 +154,20 @@ struct SettingsView: View {
         }
     }
 
+    /// The folders that can fold their older notes away, as paths ("" is All notes).
+    private var foldingFolders: [String] {
+        let top = store.folderTree.subfolders(of: "")
+        let set = store.sidebar.folders.filter { $0.value.older != nil }.map(\.key)
+        return [""] + Set(top + set.filter { !$0.isEmpty && store.folderTree.noteCounts[$0] != nil })
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func older(_ path: String) -> Binding<String?> {
+        Binding { store.sidebar.folders[path]?.older } set: { value in
+            store.changeSidebar("Couldn’t change the folder") { $0.setLook(of: path) { $0.older = value } }
+        }
+    }
+
     private var sidebarPage: some View {
         Form {
             Section {
@@ -218,6 +232,22 @@ struct SettingsView: View {
                 // The line under a title its kind gives it (in the kinds file).
                 Toggle("Show details under titles", isOn: $store.showsDetailInList)
                 Toggle("Show tags", isOn: $store.showsTagsInList)
+            }
+
+            // A folder's older notes, out of the way until asked for: each top-level folder, and
+            // any other that has a setting (from its right-click menu).
+            Section("Fold away older notes") {
+                ForEach(foldingFolders, id: \.self) { path in
+                    Picker(selection: older(path)) {
+                        ForEach(SidebarSettings.FolderLook.olderChoices, id: \.title) { Text($0.title).tag($0.value) }
+                        // One written in the file by hand.
+                        if let own = store.sidebar.folders[path]?.older, !SidebarSettings.FolderLook.olderChoices.contains(where: { $0.value == own }) {
+                            Text("After \(own)").tag(String?.some(own))
+                        }
+                    } label: {
+                        Label(path.isEmpty ? "All notes" : path, systemImage: store.sidebar.folders[path]?.icon ?? (path.isEmpty ? SidebarPlace.everything : .folder(path)).symbol)
+                    }
+                }
             }
 
             Section("Trash") {

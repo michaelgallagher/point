@@ -139,3 +139,48 @@ struct GoodFiltersTests {
         #expect(facets.goodFilters(among: 100, keeping: ["team", "gone"]) == ["format", "topics", "status"])
     }
 }
+
+struct SidebarOrderTests {
+    private let usual = ["everything", "recent", "saved:a", "folder:Blog", "folder:Work"]
+
+    @Test func usualUntilDragged() {
+        #expect(SidebarSettings().arranged(usual) == usual)
+        #expect(SidebarSettings(order: ["folder:Work", "saved:a"]).arranged(["saved:a", "folder:Work"]) == ["folder:Work", "saved:a"])
+    }
+
+    @Test func draggedAboveAnotherOrToTheEnd() {
+        var settings = SidebarSettings()
+        let did1 = settings.moveAtTop("folder:Work", before: "saved:a", shown: usual)
+        #expect(did1)
+        #expect(settings.arranged(usual) == ["everything", "recent", "folder:Work", "saved:a", "folder:Blog"])
+        let did2 = settings.moveAtTop("everything", before: nil, shown: settings.arranged(usual))
+        #expect(did2)
+        #expect(settings.arranged(usual) == ["recent", "folder:Work", "saved:a", "folder:Blog", "everything"])
+        let did3 = settings.moveAtTop("gone", before: nil, shown: usual)
+        #expect(!did3)
+        // To where it is already.
+        let did4 = settings.moveAtTop("recent", before: "folder:Work", shown: settings.arranged(usual))
+        #expect(!did4)
+    }
+
+    @Test func aNewPlaceFollowsItsUsualNeighbour() {
+        let settings = SidebarSettings(order: ["folder:Work", "folder:Blog", "recent"])
+        #expect(settings.arranged(["recent", "folder:Blog", "folder:Food", "folder:Work"]) == ["folder:Work", "folder:Blog", "folder:Food", "recent"])
+    }
+
+    @Test func aHiddenPlaceKeepsItsPosition() {
+        var settings = SidebarSettings(order: ["folder:Work", "recent", "folder:Blog", "everything"])
+        settings.moveAtTop("everything", before: "folder:Work", shown: ["folder:Work", "folder:Blog", "everything"])
+        #expect(settings.order == ["everything", "folder:Work", "recent", "folder:Blog"])
+    }
+
+    @Test func followsARenamedFolderAndIsKept() throws {
+        var settings = SidebarSettings(order: ["pin:folder:Work/Old", "folder:Work", "folder:Workshop"])
+        let did5 = settings.movingFolder("Work", to: "Job")
+        #expect(did5)
+        #expect(settings.order == ["pin:folder:Job/Old", "folder:Job", "folder:Workshop"])
+        #expect(try SidebarSettings(json: settings.json()) == settings)
+        // Nothing written until something's dragged.
+        #expect(!String(decoding: try SidebarSettings().json(), as: UTF8.self).contains("order"))
+    }
+}

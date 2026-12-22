@@ -79,17 +79,20 @@ struct PaneView: View {
     /// whether the margin fits, so the readout under its properties shows or hides the margin
     /// rather than opening the list over the note.
     private func pageWithMargin(_ pane: VaultModel.NotePane, index: Int, underBar: CGFloat, marginNote: Note?, marginFits: Bool) -> some View {
-        let reserve = marginNote != nil ? RelatedMargin.reserve : 0
-        // The room either side of the text and margin together, as the editor works it out.
-        let side = max(RelatedMargin.minimumSide, ((paneWidth - reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
-        return page(pane, index: index, underBar: underBar)
-            .environment(\.marginFits, marginFits)
-            .environment(\.marginReserve, reserve)
-            .overlay {
-                if let marginNote {
-                    RelatedMargin(connections: model.connections(for: marginNote), paneID: paneID, edgeInset: side)
+        let connections = marginNote.map { model.connections(for: $0) }
+        return MarginRoom(content: connections?.marginContent ?? .none) { hasContent in
+            let reserve = connections != nil && hasContent ? RelatedMargin.reserve : 0
+            // The room either side of the text and margin together, as the editor works it out.
+            let side = max(RelatedMargin.minimumSide, ((paneWidth - reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
+            page(pane, index: index, underBar: underBar)
+                .environment(\.marginFits, marginFits)
+                .environment(\.marginReserve, reserve)
+                .overlay {
+                    if let connections {
+                        RelatedMargin(connections: connections, paneID: paneID, edgeInset: side)
+                    }
                 }
-            }
+        }
     }
 
     /// Whether your notes show beside the note: while it's read, unless they're hidden. Nil for

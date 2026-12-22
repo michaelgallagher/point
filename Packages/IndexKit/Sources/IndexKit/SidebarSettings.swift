@@ -18,6 +18,9 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
     public var filters: [SavedFilter]
     /// By path. "" is every note (All notes).
     public var folders: [String: FolderLook]
+    /// The top level's places in the order they've been dragged into, by key; nil until then.
+    /// One that isn't in it (a new folder) is where it would be otherwise: see `arranged`.
+    public var order: [String]?
 
     /// A filter kept: a folder's notes (those in folders inside it too), or all the vault's,
     /// that meet its terms.
@@ -52,19 +55,26 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         /// How old its notes are before they fold away (`3 months`); nil for never.
         public var older: String?
 
+        /// What `older` can be set to in the app, and how each reads.
+        public static let olderChoices: [(title: String, value: String?)] = [
+            ("Never", nil), ("After 1 month", "1 month"), ("After 3 months", "3 months"),
+            ("After 6 months", "6 months"), ("After 1 year", "1 year"),
+        ]
+
         public init(icon: String? = nil, filters: [String]? = nil, older: String? = nil) {
             (self.icon, self.filters, self.older) = (icon, filters, older)
         }
     }
 
-    public init(filters: [SavedFilter] = [], folders: [String: FolderLook] = [:]) {
-        (self.filters, self.folders) = (filters, folders)
+    public init(filters: [SavedFilter] = [], folders: [String: FolderLook] = [:], order: [String]? = nil) {
+        (self.filters, self.folders, self.order) = (filters, folders, order)
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         filters = try container.decodeIfPresent([SavedFilter].self, forKey: .filters) ?? []
         folders = try container.decodeIfPresent([String: FolderLook].self, forKey: .folders) ?? [:]
+        order = try container.decodeIfPresent([String].self, forKey: .order)
     }
 
     public init(json: Data) throws { self = try JSONDecoder().decode(Self.self, from: json) }
@@ -120,6 +130,50 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         return filters != before
     }
 
+    /// Places in the order they've been dragged into. Any that order doesn't have follow the
+    /// one they'd usually follow.
+    public func arranged(_ keys: [String]) -> [String] {
+        guard let order else { return keys }
+        return Self.arrange(keys, by: order)
+    }
+
+    private static func arrange(_ keys: [String], by order: [String]) -> [String] {
+        let present = Set(keys), known = Set(order)
+        var result = order.filter(present.contains)
+        for (index, key) in keys.enumerated() where !known.contains(key) {
+            if index > 0, let before = result.firstIndex(of: keys[index - 1]) {
+                result.insert(key, at: before + 1)
+            } else {
+                result.insert(key, at: 0)
+            }
+        }
+        return result
+    }
+
+    /// Moves a place at the top level to just before another, or after them all (nil). `shown`
+    /// is what's there now, in order. False if nothing moves.
+    @discardableResult
+    public mutating func moveAtTop(_ key: String, before target: String?, shown: [String]) -> Bool {
+        guard key != target, shown.contains(key) else { return false }
+        var moved = shown.filter { $0 != key }
+        if let target {
+            guard let index = moved.firstIndex(of: target) else { return false }
+            moved.insert(key, at: index)
+        } else {
+            moved.append(key)
+        }
+        guard moved != shown else { return false }
+        // What isn't shown now (Recent, switched off) keeps its place for when it is.
+        let known = order ?? []
+        let hidden = Set(known).subtracting(moved)
+        for (index, key) in known.enumerated() where hidden.contains(key) {
+            let after = index > 0 ? moved.firstIndex(of: known[index - 1]).map { $0 + 1 } : nil
+            moved.insert(key, at: after ?? 0)
+        }
+        order = moved
+        return true
+    }
+
     /// Follows a folder renamed or moved, and those inside it. False if nothing is about them.
     @discardableResult
     public mutating func movingFolder(_ old: String, to new: String) -> Bool {
@@ -129,6 +183,11 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         let before = self
         for index in filters.indices { filters[index].folder = filters[index].folder.map(moved) }
         folders = Dictionary(folders.map { (moved($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        // "folder:…", or pinned, "pin:folder:…".
+        order = order?.map { key in
+            guard let mark = key.range(of: "folder:"), ["", "pin:"].contains(key[..<mark.lowerBound]) else { return key }
+            return key[..<mark.upperBound] + moved(String(key[mark.upperBound...]))
+        }
         return self != before
     }
 }

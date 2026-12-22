@@ -2341,6 +2341,17 @@ final class VaultStore: ObservableObject {
         personNoteIDs = (try? await index.notes(matching: NoteQuery([.property(kinds.property, .equals(kind.name))]))) ?? []
     }
 
+    /// People's names cut short, for a note's chips, as clear as they can be among everyone
+    /// the vault names.
+    var shortNames: ShortNames {
+        if let cached = shortNamesCache, cached.version == listVersion { return cached.names }
+        let linked = (propertyValues["people"] ?? []).map { NoteKinds.shownValue($0.value) }
+        let names = ShortNames(people: people + linked)
+        shortNamesCache = (listVersion, names)
+        return names
+    }
+    private var shortNamesCache: (version: Int, names: ShortNames)?
+
     /// People, by their notes' titles: notes of the person kind, notes in the people folder,
     /// and whoever's linked in a property of the person kind, most linked first.
     var people: [String] {

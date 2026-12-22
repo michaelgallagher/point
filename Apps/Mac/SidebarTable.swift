@@ -173,8 +173,7 @@ extension VaultModel {
             }
             // The folders themselves, without the vault's own row: Inbox is what's in none.
             if store.showsFoldersInSidebar { rows += places(folderRows(subplaces, depth: 0)) }
-            rows += places([.place(.trash, depth: 0)])
-            sections.append(rows)
+            sections.append(arrangedAtTop(rows) + places([.place(.trash, depth: 0)]))
         } else if place == .tags {
             sections.append(section(.tags, places(tagRows())))
         } else if !subplaces.isEmpty {
@@ -208,6 +207,32 @@ extension VaultModel {
         // Thin dividers between sections (but for the one list at the top).
         if flat, !filtering { return sections.flatMap { $0 } }
         return sections.filter { !$0.isEmpty }.enumerated().flatMap { index, rows in index == 0 ? rows : [.divider] + rows }
+    }
+
+    /// What a row at the top level is called in the order they're dragged into; nil for Inbox and
+    /// Trash, which stay first and last, and for what's unfolded beneath another. (A folder
+    /// can be there twice: in the tree, and pinned.)
+    func topKey(of row: SidebarRow) -> String? {
+        guard case .place(let place, 0, let inTree) = row, place != .inbox, place != .trash else { return nil }
+        return (!inTree && pins.contains(place) ? "pin:" : "") + place.key
+    }
+
+    /// The top level's rows in the order they've been dragged into, each with what's unfolded
+    /// beneath it.
+    private func arrangedAtTop(_ rows: [SidebarRow]) -> [SidebarRow] {
+        guard store.sidebar.order != nil else { return rows }
+        var first: [SidebarRow] = [], keys: [String] = [], groups: [String: [SidebarRow]] = [:]
+        for row in rows {
+            if let key = topKey(of: row), groups[key] == nil {
+                keys.append(key)
+                groups[key] = [row]
+            } else if let key = keys.last {
+                groups[key]?.append(row)
+            } else {
+                first.append(row)
+            }
+        }
+        return first + store.sidebar.arranged(keys).flatMap { groups[$0] ?? [] }
     }
 
     /// A place's notes' rows. In a folder set to fold its older notes away, those only once
@@ -1088,8 +1113,33 @@ struct SidebarTable: NSViewRepresentable {
             case .note(let id): return id as NSString
             case .place(.folder(let path), _, _): return (VaultModel.folderDragPrefix + path) as NSString
             case .place(.saved(let id), _, _): return (VaultModel.savedDragPrefix + id) as NSString
-            default: return nil
+            case let row:
+                guard isAtTop, let key = model.topKey(of: row) else { return nil }
+                return (VaultModel.placeDragPrefix + key) as NSString
             }
+        }
+
+        /// Whether the list is the sidebar's top level, whole: what can be put in another order.
+        private var isAtTop: Bool {
+            rows.contains(.place(.inbox, depth: 0)) && rows.contains(.place(.trash, depth: 0))
+        }
+
+        /// The top-level row being dragged, by its key (see `topKey`).
+        private var draggedKey: String?
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, willBeginAt screenPoint: NSPoint, forRowIndexes rowIndexes: IndexSet) {
+            draggedKey = isAtTop && rowIndexes.count == 1 ? rowIndexes.first.flatMap { rows.indices.contains($0) ? model.topKey(of: rows[$0]) : nil } : nil
+        }
+
+        func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+            draggedKey = nil
+        }
+
+        /// The gap a dragged top-level row would go in: above another, or above Trash (last).
+        /// Below an unfolded folder's own row is inside it, so not between places.
+        private func isGapAtTop(_ row: Int) -> Bool {
+            guard isAtTop, rows.indices.contains(row) else { return false }
+            return rows[row] == .place(.trash, depth: 0) || model.topKey(of: rows[row]) != nil
         }
 
         /// Where a dragged saved filter can go: above another listed with it, or just below the
@@ -1110,7 +1160,16 @@ struct SidebarTable: NSViewRepresentable {
             // folder to move, even if it reads like one.
             guard info.draggingSource != nil else { return [] }
             let dragged = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
-            // A saved filter, between the others, to reorder them.
+            // Something at the top level, between the others there, to reorder them.
+            if draggedKey != nil, operation == .above, isGapAtTop(row) { return .move }
+            if dragged.contains(where: { $0.hasPrefix(VaultModel.placeDragPrefix) }) { return [] }
+            if draggedKey != nil, dragged.contains(where: { $0.hasPrefix(VaultModel.savedDragPrefix) }) {
+                // A filter goes in no folder: over a row, it's the gap above.
+                guard isGapAtTop(row) else { return [] }
+                tableView.setDropRow(row, dropOperation: .above)
+                return .move
+            }
+            // A saved filter in a folder, between the others, to reorder them.
             if let first = dragged.first(where: { $0.hasPrefix(VaultModel.savedDragPrefix) }) {
                 guard dragged.count == 1, let target = savedDropRow(row, dragging: String(first.dropFirst(VaultModel.savedDragPrefix.count))) else { return [] }
                 tableView.setDropRow(target, dropOperation: .above)
@@ -1133,6 +1192,10 @@ struct SidebarTable: NSViewRepresentable {
             // Every row dragged: several notes picked go together.
             let dragged = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
             guard info.draggingSource != nil, !dragged.isEmpty else { return false }
+            if let key = draggedKey, dropOperation == .above {
+                guard isGapAtTop(row) else { return false }
+                return moveAtTop(key, before: model.topKey(of: rows[row]))
+            }
             if let first = dragged.first, first.hasPrefix(VaultModel.savedDragPrefix) {
                 let id = String(first.dropFirst(VaultModel.savedDragPrefix.count))
                 let under = model.store.savedFilter(id)?.listedUnder
@@ -1150,6 +1213,12 @@ struct SidebarTable: NSViewRepresentable {
             for item in dragged { model.drop(item, onFolder: folder) }
             if dragged.count > 1 { model.listSelection = [] }
             return true
+        }
+
+        @discardableResult
+        func moveAtTop(_ key: String, before target: String?) -> Bool {
+            let shown = rows.compactMap(model.topKey(of:))
+            return model.store.changeSidebar("Couldn’t move it") { $0.moveAtTop(key, before: target, shown: shown) }
         }
 
         // MARK: Right-click menus
@@ -1238,8 +1307,8 @@ struct SidebarTable: NSViewRepresentable {
                 if let path = place == .everything ? "" : path, place != .allNotes {
                     let older = NSMenu()
                     let current = model.store.sidebar.folders[path]?.older
-                    for (title, value) in [("Never", nil), ("After 1 Month", "1 month"), ("After 3 Months", "3 months"), ("After 6 Months", "6 months"), ("After 1 Year", "1 year")] as [(String, String?)] {
-                        let entry = item(title) { $0.store.changeSidebar("Couldn’t change the folder") { $0.setLook(of: path) { $0.older = value } } }
+                    for (title, value) in SidebarSettings.FolderLook.olderChoices {
+                        let entry = item(title.capitalized) { $0.store.changeSidebar("Couldn’t change the folder") { $0.setLook(of: path) { $0.older = value } } }
                         entry.state = current == value ? .on : .off
                         older.addItem(entry)
                     }

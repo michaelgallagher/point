@@ -79,6 +79,8 @@ final class Connections: ObservableObject {
 
     /// Whether it has been asked once, so the panel can say "Nothing related" rather than nothing.
     @Published private(set) var isLoaded = false
+    /// Whether there's anything for the margin, for the page laid out around it.
+    let marginContent = MarginContent()
     /// What it shares, as its frontmatter says (see `take(_:name:)`), and its own type.
     private(set) var recall: Recall?
     /// How last time is chosen, as its frontmatter says.
@@ -243,6 +245,10 @@ final class Connections: ObservableObject {
         if let shown = readout, openCount > 0 { readout = shown + " · \(openCount.formatted()) still open" }
         if readout != self.readout { self.readout = readout }
         readoutIsRecall = all.sharedTotal > 0
+        if isLoaded {
+            let hasContent = !(all.isEmpty && mentions.isEmpty && lastTime == nil)
+            if marginContent.isPresent != hasContent { marginContent.isPresent = hasContent }
+        }
     }
 
     /// Opens a note linking here, at its first link to this note.
@@ -946,6 +952,29 @@ enum SidePanel {
     /// What the note keeps beside a panel, at least; past that, the panel narrows (to 200 at most).
     static let noteRoom: CGFloat = 320
     static let animation = RelatedPanel.animation
+}
+
+/// Whether a note has anything for its margin; nil until it's known. Apart from `Connections`,
+/// so the page around the margin is laid out again only when this changes.
+@MainActor final class MarginContent: ObservableObject {
+    @Published var isPresent: Bool?
+    /// For a page with no margin.
+    static let none = MarginContent()
+}
+
+/// Lays a page out with room for the note's margin only if there's something in it. While a
+/// note opening hasn't said, it's as it was for the last one: going between notes that both
+/// have a margin (or both don't), the text stays put.
+struct MarginRoom<Page: View>: View {
+    @ObservedObject var content: MarginContent
+    @ViewBuilder let page: (_ hasContent: Bool) -> Page
+    @State private var last = true
+
+    var body: some View {
+        page(content.isPresent ?? last)
+            .onAppear { if let isPresent = content.isPresent { last = isPresent } }
+            .onChange(of: content.isPresent) { if let isPresent = $0 { last = isPresent } }
+    }
 }
 
 /// The margin beside a note's text: what Point knows about the note (last time, still open,
