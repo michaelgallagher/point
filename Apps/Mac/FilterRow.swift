@@ -57,6 +57,28 @@ extension VaultModel {
         return Array((filterPicks[filterHome.key] ?? []).prefix(filterLimit))
     }
 
+    // MARK: Any or all
+
+    /// Whether a note must have every value picked of a property, not just one of them.
+    func matchesAll(of property: String) -> Bool { hasFilterToken(FilterText.term(matchingAll: property)) }
+
+    func setMatchesAll(_ all: Bool, of property: String) {
+        guard all != matchesAll(of: property) else { return }
+        toggleFilterToken(FilterText.term(matchingAll: property))
+    }
+
+    /// Whether any or all is worth asking: with two or more values picked, of a property a note
+    /// can have several of. (A note has one type.)
+    func offersMatchingAll(of property: String) -> Bool {
+        property.lowercased() != store.kinds.property.lowercased() && terms(of: property).count { FilterText.reading($0)?.value != nil } > 1
+    }
+
+    /// Takes away what filters by a property.
+    func clearFilter(of property: String) {
+        let own = Set(terms(of: property))
+        filterTokens.removeAll { own.contains($0) }
+    }
+
     /// Point's own picks, from what the notes here have.
     func pickFilters(from facets: FilterFacets, among count: Int) {
         // Nothing known of them yet (the vault's still being read): the last picks stand.
@@ -127,7 +149,8 @@ extension VaultModel {
     /// show; asked of the index off the main thread.
     func choices(of property: String) async -> PropertyChoices? {
         guard let index = store.index else { return nil }
-        let own = Set(terms(of: property))
+        // Where a note must have every value, each narrows what's left to add to it.
+        let own = matchesAll(of: property) ? [] : Set(terms(of: property))
         let others = filterTokens.filter { !own.contains($0) } + [noteFilter]
         let filter = FilterText(others.joined(separator: " ")) { self.isProperty($0) }
         let onlyUnread = filter.unread ?? (showsOnlyUnread ? true : nil)
@@ -154,7 +177,7 @@ extension VaultModel {
 
     /// Everything filtering the list, as terms to keep.
     var termsToSave: [String] {
-        filterTokens + (showsOnlyUnread ? ["is:unread"] : []) + FilterText.tokens(noteFilter)
+        FilterText.withoutIdleMatchingAll(filterTokens + (showsOnlyUnread ? ["is:unread"] : []) + FilterText.tokens(noteFilter))
     }
 
     /// Where a filter saved here would look, and what else makes it this place's (a tag, a
@@ -202,7 +225,8 @@ extension VaultModel {
 
     /// A name to start from: "Housing, Sam Lee".
     static func suggestedName(for terms: [String]) -> String {
-        let name = terms.map { term -> String in
+        let name = terms.compactMap { term -> String? in
+            if FilterText.propertyMatchingAll(term) != nil { return nil }
             if let (property, value, _) = FilterText.reading(term) { return value ?? "No " + property }
             return FilterText.label(of: term)
         }.joined(separator: ", ")
@@ -213,8 +237,8 @@ extension VaultModel {
 // MARK: The row
 
 /// What a place's notes can be filtered by, above them: Unread where they're marked read, up
-/// to three properties, each with its values, then anything else filtering the list, ⋯ for the
-/// rest, and Save while something filters it.
+/// to three properties, each with its values, then anything else filtering the list, and at the
+/// row's end, Clear while something does.
 struct FilterRow: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
@@ -222,14 +246,12 @@ struct FilterRow: View {
     /// In one column, the terms are in the field too, so only the properties' show here.
     var showsOtherTerms = true
 
-    /// In two columns, the row is asked for (the bar's button), so search is in it, and ⋯ even
-    /// where Point offers no filters.
-    var hasSearch = false
-    var alwaysOffersMore = false
+    /// In two columns, ⋯ is beside the search field above; in one, it's in the row.
+    var hasOptions = false
 
     /// Whether there's anything to show for the place.
     static func isShown(for model: VaultModel) -> Bool {
-        !model.offeredFilters.isEmpty || !model.filterTokens.isEmpty || model.showsOnlyUnread || model.canSaveFilter
+        !model.offeredFilters.isEmpty || !model.filterTokens.isEmpty || model.tracksReading(model.place) || model.canClearFilters
     }
 
     var body: some View {
@@ -238,17 +260,19 @@ struct FilterRow: View {
         let tracks = model.tracksReading(model.place)
         let others = !showsOtherTerms ? [] : model.filterTokens.filter { term in
             if tracks, term.lowercased() == "is:unread" { return false }
+            if FilterText.propertyMatchingAll(term) != nil { return false }
             return !(FilterText.reading(term).map { shown.contains($0.property) } ?? false)
         }
-        ChipFlowLayout(spacing: 6, lineSpacing: 6) {
-            if tracks { UnreadPill() }
-            ForEach(offered, id: \.self) { PropertyPill(property: $0) }
-            ForEach(others, id: \.self) { FilterChip(term: $0) }
-            if hasSearch { FilterSearchButton() }
-            if !offered.isEmpty || alwaysOffersMore { MoreFiltersButton() }
-            if model.canSaveFilter { SaveFilterButton() }
+        HStack(alignment: .top, spacing: 6) {
+            ChipFlowLayout(spacing: 6, lineSpacing: 6) {
+                if tracks { UnreadPill() }
+                ForEach(offered, id: \.self) { PropertyPill(property: $0) }
+                ForEach(others, id: \.self) { FilterChip(term: $0) }
+                if hasOptions { MoreFiltersButton() }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if model.canClearFilters { ClearFiltersButton() }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         // Asked for as the row shows, for ⋯ and to pick the filters.
         .onAppear { _ = model.filterFacets }
         .onChange(of: model.place) { _ = model.filterFacets }
@@ -258,18 +282,24 @@ struct FilterRow: View {
     }
 }
 
-/// After the two-column list's chips: shows or hides the search field under them.
-private struct FilterSearchButton: View {
+/// At the row's end: takes every filter away at once. In a saved filter that's been changed, Reset.
+private struct ClearFiltersButton: View {
     @EnvironmentObject private var model: VaultModel
-    @EnvironmentObject private var filterTools: FilterToolsState
+    @State private var isHovering = false
 
     var body: some View {
-        let isOn = filterTools.isSearching
-        Button { model.setFilterSearch(shown: !isOn) } label: { PillIcon(symbol: "magnifyingglass", isOn: isOn) }
-            .buttonStyle(.plain)
-            .help(isOn ? "Hide search" : "Search these notes (⇧⌘F)")
-            .accessibilityLabel("Search these notes")
-            .accessibilityAddTraits(isOn ? .isSelected : [])
+        Button { model.clearAllFilters() } label: {
+            Text(model.place.isSaved ? "Reset" : "Clear")
+                .font(.callout)
+                .foregroundStyle(isHovering ? .primary : .secondary)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .frame(height: FilterChip.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(model.place.isSaved ? "Back to the filter as saved" : "Clear every filter (Escape)")
     }
 }
 
@@ -296,6 +326,9 @@ private struct PillLabel: View {
     let text: String
     let isOn: Bool
     var arrow = true
+    /// Room for × at its end.
+    var hasRemove = false
+    static let removeWidth: CGFloat = 20
     @State private var isHovering = false
 
     var body: some View {
@@ -310,7 +343,8 @@ private struct PillLabel: View {
             }
         }
         .font(.callout)
-        .padding(.horizontal, 8)
+        .padding(.leading, 8)
+        .padding(.trailing, hasRemove ? Self.removeWidth : 8)
         .frame(height: FilterChip.height)
         .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
         .background(isOn ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(Color.primary.opacity(isHovering ? 0.1 : 0.05)), in: Capsule())
@@ -332,21 +366,46 @@ private struct UnreadPill: View {
     }
 }
 
-/// `Topics ▾`, or while it filters, what by: `Housing ▾`, `Housing +1 ▾`.
+/// `Topics ▾`, or while it filters, what by, and × to stop: `Housing ×`, `Housing or Repairs ×`,
+/// `Housing +2 ×`.
 private struct PropertyPill: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var filterTools: FilterToolsState
     let property: String
     @State private var isOpen = false
 
+    /// What it filters by: one value, two with what joins them, or the first and how many more.
+    private static func label(of terms: [String], matchingAll: Bool) -> String? {
+        let names = terms.compactMap { FilterText.reading($0) }.map { $0.value ?? "No " + $0.property }
+        switch names.count {
+        case 0: return nil
+        case 1: return names[0]
+        case 2: return names.map { $0.count > 18 ? $0.prefix(17).trimmingCharacters(in: .whitespaces) + "…" : $0 }.joined(separator: matchingAll ? " and " : " or ")
+        default: return "\(names[0]) +\(names.count - 1)"
+        }
+    }
+
     static func name(_ property: String) -> String { property.prefix(1).uppercased() + property.dropFirst() }
 
     var body: some View {
         let terms = model.terms(of: property)
-        let first = terms.first.flatMap { FilterText.reading($0) }.map { $0.value ?? "No " + property.lowercased() }
-        let label = first.map { terms.count > 1 ? "\($0) +\(terms.count - 1)" : $0 } ?? Self.name(property)
-        Button { isOpen.toggle() } label: { PillLabel(text: label, isOn: !terms.isEmpty) }
+        let label = Self.label(of: terms, matchingAll: model.matchesAll(of: property)) ?? Self.name(property)
+        Button { isOpen.toggle() } label: { PillLabel(text: label, isOn: !terms.isEmpty, arrow: terms.isEmpty, hasRemove: !terms.isEmpty) }
             .buttonStyle(.plain)
+            .overlay(alignment: .trailing) {
+                if !terms.isEmpty {
+                    Button { model.clearFilter(of: property) } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .frame(width: PillLabel.removeWidth, height: FilterChip.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove")
+                    .accessibilityLabel("Remove \(label)")
+                }
+            }
             .help(terms.isEmpty ? "Filter by \(property.lowercased())" : terms.map { FilterText.label(of: $0) }.joined(separator: ", "))
             .accessibilityLabel(terms.isEmpty ? "Filter by \(property)" : "\(Self.name(property)): \(label)")
             #if DEBUG
@@ -361,7 +420,8 @@ private struct PropertyPill: View {
 }
 
 /// A property's values to filter by, most used first, each with how many notes it would show:
-/// a click (or Return) picks one, a ⌘-click several. With many, a field finds one.
+/// a click (or Return) picks one, and a click on its tick, or a ⌘-click, several. With many, a
+/// field finds one; with two or more picked, any or all of them is asked at the foot.
 private struct PropertyValuesList: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var filterTools: FilterToolsState
@@ -400,8 +460,8 @@ private struct PropertyValuesList: View {
         model.hasFilterToken(row.value.map { FilterText.term(property: property, is: $0) } ?? FilterText.term(without: property))
     }
 
-    private func pick(_ row: Row) {
-        let adding = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+    private func pick(_ row: Row, adding: Bool = false) {
+        let adding = adding || NSApp.currentEvent?.modifierFlags.contains(.command) == true
         model.pick(row.value, of: property, adding: adding)
         if !adding { close() }
     }
@@ -441,7 +501,7 @@ private struct PropertyValuesList: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 ValueRow(label: row.label, count: row.count, isOn: isOn(row), isQuiet: row.value == nil,
-                                         isHighlighted: highlighted == index) { pick(row) }
+                                         isHighlighted: highlighted == index, add: { pick(row, adding: true) }) { pick(row) }
                                     .frame(height: Self.rowHeight)
                             }
                         }
@@ -456,6 +516,10 @@ private struct PropertyValuesList: View {
                     }
                 }
             }
+            if model.offersMatchingAll(of: property) {
+                Divider()
+                MatchChoice(property: property)
+            }
         }
         .frame(width: 260)
         .task(id: model.filterTokens) { if let found = await model.choices(of: property) { choices = found } }
@@ -468,12 +532,50 @@ private struct PropertyValuesList: View {
     }
 }
 
+/// At the foot of a property's values: `Match any all`, the one that applies darker.
+private struct MatchChoice: View {
+    @EnvironmentObject private var model: VaultModel
+    @EnvironmentObject private var filterTools: FilterToolsState
+    let property: String
+
+    var body: some View {
+        let isAll = model.matchesAll(of: property)
+        HStack(spacing: 0) {
+            Text("Match").foregroundStyle(.secondary).padding(.trailing, 4)
+            choice("any", isOn: !isAll, help: "Notes with at least one of these") { model.setMatchesAll(false, of: property) }
+            choice("all", isOn: isAll, help: "Only notes with every one of these") { model.setMatchesAll(true, of: property) }
+            Spacer(minLength: 0)
+        }
+        .font(.caption)
+        // In line with the values' names.
+        .padding(.leading, 8 + ValueRow.sidePadding + ValueRow.tickWidth + ValueRow.spacing)
+        .frame(height: 26)
+    }
+
+    private func choice(_ label: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .fontWeight(isOn ? .semibold : .regular)
+                .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, 4)
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel("Match " + label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 private struct ValueRow: View {
     let label: String
     let count: Int
     let isOn: Bool
     let isQuiet: Bool
     let isHighlighted: Bool
+    /// Picks it as well as what's picked: a click on its tick.
+    let add: () -> Void
     let action: () -> Void
     @State private var isHovering = false
 
@@ -485,9 +587,10 @@ private struct ValueRow: View {
         let isLit = isHovering || isHighlighted
         Button(action: action) {
             HStack(spacing: Self.spacing) {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .opacity(isOn ? 1 : 0)
+                // A ring where a tick can go, under the pointer.
+                Image(systemName: isOn ? "checkmark" : "circle")
+                    .font(.system(size: 10, weight: isOn ? .semibold : .regular))
+                    .opacity(isOn ? 1 : isLit ? 0.7 : 0)
                     .frame(width: Self.tickWidth)
                 Text(label)
                     .lineLimit(1)
@@ -506,13 +609,20 @@ private struct ValueRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .leading) {
+            Button(action: add) { Color.clear.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .frame(width: Self.sidePadding + Self.tickWidth + Self.spacing / 2)
+                .help(isOn ? "Take this away" : "Add this to what’s picked")
+                .accessibilityHidden(true)
+        }
         .onHover { isHovering = $0 }
-        .help("⌘-click to pick several")
+        .accessibilityAction(named: isOn ? "Take away" : "Add") { add() }
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
-/// ⋯: every other way to filter these notes, and which show in the row.
+/// ⋯, in one column's row: every other way to filter these notes, and saving what does.
 private struct MoreFiltersButton: View {
     @EnvironmentObject private var model: VaultModel
     @State private var anchor = MenuAnchor.Holder()
@@ -520,18 +630,46 @@ private struct MoreFiltersButton: View {
     var body: some View {
         Button {
             guard let view = anchor.view else { return }
-            menu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
+            FilterOptions.menu(for: model).popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
         } label: {
             PillIcon(symbol: "ellipsis")
                 .background(MenuAnchor(holder: anchor))
         }
         .buttonStyle(.plain)
-        .help("More filters")
-        .accessibilityLabel("More filters")
+        .help("Save and more filters")
+        .accessibilityLabel("Filter options")
     }
+}
 
-    private func menu() -> NSMenu {
-        let menu = FilterMenuButton.menu(for: model)
+/// ⋯, beside the search field: what's wanted now and then. Saving the filter, every other way
+/// to filter these notes, and which filters show under the field.
+struct FilterOptionsButton: View {
+    @EnvironmentObject private var model: VaultModel
+    @EnvironmentObject private var filterTools: FilterToolsState
+
+    var body: some View {
+        BarMenu("Filter options", systemImage: "ellipsis", help: "Save and more filters") { FilterOptions.menu(for: model) }
+    }
+}
+
+@MainActor private enum FilterOptions {
+    static func menu(for model: VaultModel) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if case .saved = model.place, model.savedFilterChanged {
+            let update = BlockMenuItem("Update “\(model.title(for: model.place))”") { model.updateSavedFilter() }
+            update.isEnabled = model.canSaveFilter
+            menu.addItem(update)
+            let another = BlockMenuItem("Save as New Filter…") { model.saveFilterAs() }
+            another.isEnabled = model.canSaveFilter
+            menu.addItem(another)
+        } else if !model.place.isSaved, model.savingPlace != nil {
+            let save = BlockMenuItem("Save Filter…") { model.saveFilterAs() }
+            save.isEnabled = model.canSaveFilter
+            menu.addItem(save)
+        }
+        if !menu.items.isEmpty { menu.addItem(.separator()) }
+        FilterMenuButton.addFilters(to: menu, for: model)
         guard let folder = model.filterFolder, let facets = model.filterFacets else { return menu }
         let offered = model.offeredFilters
         let choose = NSMenu()
@@ -550,37 +688,6 @@ private struct MoreFiltersButton: View {
         menu.addItem(.separator())
         menu.addItem(parent)
         return menu
-    }
-}
-
-/// Save, at the row's end: names the filter and puts it in the sidebar; in a saved filter
-/// that's been changed, updates it or saves another.
-private struct SaveFilterButton: View {
-    @EnvironmentObject private var model: VaultModel
-    @State private var anchor = MenuAnchor.Holder()
-
-    var body: some View {
-        Button(action: save) {
-            Text("Save")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 6)
-                .frame(height: FilterChip.height)
-                .background(MenuAnchor(holder: anchor))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(model.place.isSaved ? "Update this filter, or save another" : "Keep this filter in the sidebar")
-    }
-
-    private func save() {
-        guard case .saved = model.place, let view = anchor.view else { return model.saveFilterAs() }
-        let menu = NSMenu()
-        menu.addItem(BlockMenuItem("Update “\(model.title(for: model.place))”") { model.updateSavedFilter() })
-        menu.addItem(BlockMenuItem("Save as New…") { model.saveFilterAs() })
-        menu.addItem(.separator())
-        menu.addItem(BlockMenuItem("Undo Changes") { model.browse(model.place) })
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
     }
 }
 

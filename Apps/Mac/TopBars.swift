@@ -1103,6 +1103,11 @@ struct FilterMenuButton: View {
 
     static func menu(for model: VaultModel) -> NSMenu {
         let menu = NSMenu()
+        addFilters(to: menu, for: model)
+        return menu
+    }
+
+    static func addFilters(to menu: NSMenu, for model: VaultModel) {
         func item(_ title: String, term: String, count: Int? = nil) -> NSMenuItem {
             let item = BlockMenuItem(title) { model.toggleFilterToken(term) }
             item.state = model.hasFilterToken(term) ? .on : model.hasFilterToken(FilterText.toggled(term)) ? .mixed : .off
@@ -1149,13 +1154,12 @@ struct FilterMenuButton: View {
                 menu.addItem(submenu(property.name.prefix(1).uppercased() + property.name.dropFirst(), items))
             }
         }
-        if model.isFiltering || model.showsOnlyUnread {
+        if model.canClearFilters {
             menu.addItem(.separator())
-            menu.addItem(BlockMenuItem(model.appliedFilterCount > 1 ? "Clear Filters" : "Clear Filter") {
+            menu.addItem(BlockMenuItem(model.place.isSaved ? "Reset to Saved" : model.appliedFilterCount > 1 ? "Clear Filters" : "Clear Filter") {
                 model.clearAllFilters()
             })
         }
-        return menu
     }
 
     var body: some View {

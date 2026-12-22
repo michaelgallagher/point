@@ -380,6 +380,15 @@ enum DebugSnapshots {
                     case "pick":
                         let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
                         model.pick(parts.count > 1 ? parts[1] : nil, of: parts[0], adding: false)
+                    case "add": // `add topics=Housing`, and `all topics` (or back to any), as the pop-out does.
+                        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+                        model.pick(parts[1], of: parts[0], adding: true)
+                    case "all": model.setMatchesAll(!model.matchesAll(of: rest), of: rest)
+                    case "clear": model.clearAllFilters()
+                    case "focus": model.focusSearch()
+                    case "filters":
+                        Trace.mark("filters: shown \(model.listCount.shown ?? -1), terms \(model.filterTokens), text “\(model.noteFilter)”")
+                        Trace.mark("filters: typing \(model.window?.firstResponder is NSText), can clear \(model.canClearFilters), save \(model.canSaveFilter), suggests \(model.filterSuggestions().map(\.label))")
                     case "unread": model.toggleOnlyUnread()
                     case "type": model.noteFilter = rest
                     case "choices":
@@ -456,8 +465,6 @@ enum DebugSnapshots {
                         model.focusSearch()
                     } else if action == "tools" {
                         model.setFilterTools(shown: !model.showsFilterTools)
-                    } else if action == "search" {
-                        model.setFilterSearch(shown: !model.filterTools.isSearching)
                     } else if action.hasPrefix("browse:") {
                         if let place = SidebarPlace(key: String(action.dropFirst(7))) { model.browse(place) }
                     } else if action == "unread" {
@@ -481,7 +488,7 @@ enum DebugSnapshots {
                         NSApp.sendEvent(event)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        Trace.mark("keys \(action): tools \(model.showsFilterTools) search \(model.filterTools.isSearching) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
+                        Trace.mark("keys \(action): tools \(model.showsFilterTools) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
                     }
                 }
             }

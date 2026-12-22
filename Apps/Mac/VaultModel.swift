@@ -1657,15 +1657,15 @@ final class VaultModel: ObservableObject {
 
     /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
     func focusSearch() {
-        if browsingStyle == .twoColumns, Self.filtersAtTop, !filterTools.isSearching {
-            setFilterSearch(shown: true) // Which focuses the field as it appears.
-            if showsNoteList { return }
-        }
+        if browsingStyle == .twoColumns, Self.filtersAtTop { setFilterTools(shown: true) }
+        let wasHidden = !showsNoteList
         searchFocusRequest += 1
+        // Asked again once the sidebar has slid in: a field on its way in doesn't take the keyboard.
+        if wasHidden { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.searchFocusRequest += 1 } }
     }
 
-    /// Whether the two-column list's filters show, pinned under its top bar: a row of chips, and
-    /// under it, only once asked for, the search field. Hidden, what's filtering stays, and the
+    /// Whether the two-column list's filters show, pinned under its top bar: the search
+    /// field, and under it a row of chips. Hidden, what's filtering stays, and the
     /// bar's button is coloured. Its own object, watched by the notes column and its bar alone: a change
     /// here doesn't redraw the rest of the window, as one published by the model would.
     let filterTools = FilterToolsState()
@@ -1675,23 +1675,12 @@ final class VaultModel: ObservableObject {
 
     var showsFilterTools: Bool { filterTools.isShown }
 
-    /// Shows or hides the row of filters, sliding down or up: kept for next time. The search
-    /// field goes with it, unless something's typed there.
+    /// Shows or hides the row of filters, with the search field, sliding down or up: kept for
+    /// next time.
     func setFilterTools(shown: Bool) {
         guard shown != showsFilterTools else { return }
         withAnimation(.easeInOut(duration: Self.filterToolsDuration)) {
             filterTools.isShown = shown
-            if !shown, noteFilter.isEmpty { filterTools.isSearching = false }
-        }
-    }
-
-    /// Shows or hides the search field under the filters (and them with it). Shown, it takes the
-    /// keyboard (see `NoteList`); hidden, what's typed is cleared, so nothing unseen filters.
-    func setFilterSearch(shown: Bool) {
-        guard shown != filterTools.isSearching || (shown && !showsFilterTools) else { return }
-        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) {
-            if shown { filterTools.isShown = true } else { noteFilter = "" }
-            filterTools.isSearching = shown
         }
     }
 
@@ -1754,7 +1743,14 @@ final class VaultModel: ObservableObject {
     /// Cleared, as the text is, on going to another place. In `filterTools`, as the text is.
     var filterTokens: [String] {
         get { filterTools.tokens }
-        set { if newValue != filterTools.tokens { filterTools.tokens = newValue } }
+        set {
+            // `all:topics` goes with the last of the topics it was about.
+            let kept = newValue.filter { term in
+                guard let property = FilterText.propertyMatchingAll(term) else { return true }
+                return newValue.contains { property == "tags" ? $0.hasPrefix("#") : FilterText.reading($0)?.property == property }
+            }
+            if kept != filterTools.tokens { filterTools.tokens = kept }
+        }
     }
 
     /// Whether the vault has a property by this name (any case).
@@ -1812,11 +1808,19 @@ final class VaultModel: ObservableObject {
 
     /// How many things filter the list: each term, Only Unread, and any words typed.
     var appliedFilterCount: Int {
-        filterTokens.count + (showsOnlyUnread ? 1 : 0) + (noteFilter.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)
+        filterTokens.count { FilterText.propertyMatchingAll($0) == nil } + (showsOnlyUnread ? 1 : 0) + (noteFilter.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)
     }
 
-    /// Takes every filter away, Only Unread included.
+    /// Whether Clear has anything to do: in a saved filter, only once it's been changed.
+    var canClearFilters: Bool { place.isSaved ? savedFilterChanged : isFiltering || showsOnlyUnread }
+
+    /// Takes every filter away, Only Unread included; a saved filter goes back to how it was saved.
     func clearAllFilters() {
+        if case .saved(let id) = place {
+            noteFilter = ""
+            filterTokens = store.savedFilter(id)?.terms ?? []
+            return
+        }
         clearFilter()
         if showsOnlyUnread { toggleOnlyUnread() }
     }
@@ -1864,6 +1868,8 @@ final class VaultModel: ObservableObject {
 
     func filterSuggestions(limit: Int = 8) -> [FilterSuggestion] {
         let text = noteFilter
+        // In the field at the top with nothing typed: what's most used of each filter offered.
+        if text.isEmpty, browsingStyle == .twoColumns, Self.filtersAtTop { return startingSuggestions(limit: limit) }
         guard let last = text.last, !last.isWhitespace else { return [] }
         let word = FilterText.tokens(text).last ?? ""
         let negated = word.hasPrefix("-") && word.count > 1
@@ -1923,6 +1929,21 @@ final class VaultModel: ObservableObject {
             }
         }
         return Array(found.prefix(limit))
+    }
+
+    /// The most used values of each property offered here, a few of each, that aren't picked.
+    private func startingSuggestions(limit: Int) -> [FilterSuggestion] {
+        guard let facets = filterFacets else { return [] }
+        let offered = offeredFilters.compactMap { facets.property($0) }
+        guard !offered.isEmpty else { return [] }
+        return offered.flatMap { property in
+            property.values.lazy.map { value in
+                let term = FilterText.term(property: property.name, is: value.value)
+                return FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: "list.bullet", count: value.count)
+            }
+            .filter { !self.hasFilterToken($0.term) }
+            .prefix(max(2, limit / offered.count))
+        }
     }
 
     /// Picks a suggestion: the word being typed becomes its token.
@@ -2008,7 +2029,6 @@ final class VaultModel: ObservableObject {
     func browse(_ place: SidebarPlace) {
         Trace.mark("browse \(place.key)")
         noteFilter = ""
-        if filterTools.isSearching { filterTools.isSearching = false }
         // A saved filter's terms, to see and change.
         if case .saved(let id) = place { filterTokens = store.savedFilter(id)?.terms ?? [] } else { filterTokens = [] }
         if place == .trash { store.refreshTrash() } // Obsidian may have added to it.
@@ -2122,8 +2142,6 @@ final class SidebarSlide: ObservableObject {
     @Published var isShown = UserDefaults.standard.bool(forKey: "showsFilters") {
         didSet { UserDefaults.standard.set(isShown, forKey: "showsFilters") }
     }
-    /// The search field, under the row of filters: away until asked for, in each place.
-    @Published var isSearching = false
     @Published var text = ""
     @Published var tokens: [String] = []
 }
