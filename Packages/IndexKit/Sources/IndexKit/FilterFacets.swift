@@ -32,6 +32,39 @@ public struct FilterFacets: Equatable, Sendable {
     }
 }
 
+extension FilterFacets {
+    /// The properties worth filtering these notes by, best first (at most `limit`): many of the
+    /// notes have one, its values repeat, and no one value takes in nearly all of them. Dates,
+    /// numbers, links and prose fail on their values, which differ note by note, or don't read
+    /// as things to pick. `keeping` stay, in their order, while they're still any use, so a
+    /// row of filters doesn't change as notes come and go.
+    public func goodFilters(among noteCount: Int, limit: Int = 3, keeping kept: [String] = []) -> [String] {
+        guard noteCount >= 8, limit > 0 else { return [] }
+        func coverage(_ property: Property) -> Double {
+            // A note may give several values, so this is at most how many have it.
+            Double(min(property.noteCount, property.values.reduce(0) { $0 + $1.count })) / Double(noteCount)
+        }
+        func isGood(_ property: Property, leastCoverage: Double) -> Bool {
+            let given = property.values.reduce(0) { $0 + $1.count }
+            guard FilterText.canWrite(property: property.name), property.values.count >= 2, coverage(property) >= leastCoverage,
+                  Double(given) / Double(property.values.count) >= 2,
+                  Double(property.values[0].count) <= Double(given) * 0.9 else { return false }
+            let numbers = property.values.reduce(0) { $0 + (Self.isNumberOrDate($1.value) ? $1.count : 0) }
+            return numbers * 2 < given
+        }
+        let staying = kept.filter { name in property(name).map { isGood($0, leastCoverage: 0.15) } ?? false }
+        let found = properties.filter { property in
+            isGood(property, leastCoverage: 0.25) && !staying.contains { $0.caseInsensitiveCompare(property.name) == .orderedSame }
+        }.sorted { coverage($0) > coverage($1) }.map(\.name)
+        return Array((staying + found).prefix(limit))
+    }
+
+    /// `2026`, `3.5`, `2026-12-22`, `true`: nothing to look for by name.
+    private static func isNumberOrDate(_ value: String) -> Bool {
+        ["true", "false"].contains(value.lowercased()) || value.allSatisfy { $0.isNumber || "-/.:, T".contains($0) }
+    }
+}
+
 extension SearchIndex {
     /// The tags and property values of these notes (all the vault's when nil).
     public func facets(of ids: [Note.ID]?) throws -> FilterFacets {

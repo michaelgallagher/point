@@ -178,18 +178,12 @@ struct ContentView: View {
         .sheet(isPresented: $model.isShowingUnusedImages) {
             UnusedImagesSheet()
         }
-        .sheet(item: $model.editingCollection) { edit in
-            switch edit.part {
-            case .nameAndIcon:
-                CollectionSheet(collection: edit.collection.flatMap(model.store.collection))
-            case .conditions:
-                if let id = edit.collection, let collection = model.store.collection(id) {
-                    ListFiltersSheet(store: model.store, list: collection.list) { changed in
-                        model.editingCollection = nil
-                        guard let changed else { return }
-                        model.store.changeCollection(id) { $0.list = changed }
-                    }
-                }
+        .sheet(item: $model.editingSidebar) { edit in
+            switch edit {
+            case .newFilter(let folder, let terms): SavedFilterSheet(saved: nil, folder: folder, terms: terms)
+            case .filter(let id):
+                if let saved = model.store.savedFilter(id) { SavedFilterSheet(saved: saved, folder: saved.folder ?? "", terms: saved.terms) }
+            case .folderIcon(let path): FolderIconSheet(folder: path)
             }
         }
         .sheet(item: $model.creatingFolder) { request in
@@ -255,8 +249,8 @@ private struct WindowMinimum: ViewModifier {
     }
 }
 
-/// The sidebar over the note, in a narrow window: one column (collections, then a
-/// collection's notes), on a panel down the window's left side below the title bar, leaving
+/// The sidebar over the note, in a narrow window: one column (folders, then a
+/// folder's notes), on a panel down the window's left side below the title bar, leaving
 /// the window its width. A click on the note beside it, Escape, or opening a note puts it away.
 private struct SidebarOverlay: View {
     @EnvironmentObject private var model: VaultModel
@@ -326,7 +320,14 @@ private struct NoteList: View {
         VStack(spacing: 0) {
             // In two columns, the name and sort are in the column's top bar (see
             // `NoteListTopBar`).
-            if includesPlaces, model.place != .allNotes { PlaceHeader() }
+            if includesPlaces, model.place != .allNotes {
+                PlaceHeader()
+                if FilterRow.isShown(for: model) {
+                    FilterRow(showsOtherTerms: false)
+                        .padding(.horizontal, Self.fieldPadding)
+                        .padding(.vertical, 6)
+                }
+            }
             // In two columns, pinned at the top under the column's bar, with what's filtering
             // as chips below; in one, at the foot, floating over the list's end. Either way the
             // list scrolls on beneath, blurred (drawn by the list's scroll view).
@@ -446,7 +447,7 @@ private struct NoteList: View {
     private var topControls: some View {
         let suggestions = suggestions
         return VStack(spacing: 0) {
-            if filterTools.isShown {
+            if showsTopControls {
                 topTools(suggestions: suggestions)
                     // Down out of the bar, and back up into it.
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -457,18 +458,25 @@ private struct NoteList: View {
         .padding(.top, model.topBarHeight)
     }
 
+    /// Whether anything's pinned at the top: the field (behind the bar's button), or the row of
+    /// filters, there whenever the place has any.
+    private var showsTopControls: Bool { filterTools.isShown || FilterRow.isShown(for: model) }
+
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         ZStack(alignment: .top) {
-            let hasChips = !model.filterTokens.isEmpty || model.showsOnlyUnread
+            let hasRow = FilterRow.isShown(for: model)
             VStack(alignment: .leading, spacing: 0) {
-                // Under the last of them, field or chips, as much room as the field has from
+                // Under the last of them, field or row, as much room as the field has from
                 // the column's edge.
-                controlsRow(suggestions: suggestions, atTop: true)
-                    .padding(.top, Self.topControlsGap)
-                    .padding(.bottom, hasChips ? Self.topControlsPadding - Self.topControlsGap : Self.fieldPadding)
-                if hasChips {
-                    FilterChips()
+                if filterTools.isShown {
+                    controlsRow(suggestions: suggestions, atTop: true)
+                        .padding(.top, Self.topControlsGap)
+                        .padding(.bottom, hasRow ? Self.topControlsPadding - Self.topControlsGap : Self.fieldPadding)
+                }
+                if hasRow {
+                    FilterRow()
                         .padding(.horizontal, Self.fieldPadding)
+                        .padding(.top, filterTools.isShown ? 0 : Self.topControlsGap)
                         .padding(.bottom, Self.fieldPadding)
                 }
             }
@@ -493,17 +501,22 @@ private struct NoteList: View {
     /// Pins, folders (or nested tags), tags and notes for the current place.
     private var browser: some View {
         SidebarTable(model: model, content: content, bottomInset: filterAtTop ? 0 : Self.footHeight,
-                     topInset: filterAtTop && filterTools.isShown ? controlsHeight : 0,
+                     topInset: filterAtTop && showsTopControls ? controlsHeight : 0,
                      onHasItems: { listHasItems = $0 }, onNoteCount: { [listCount = model.listCount] in listCount.shown = $0 },
                      filter: filterTools.tokens + [filterTools.text])
             .overlay {
-                if model.place == .trash ? model.store.trashedNotes.isEmpty : model.notes(in: model.place).isEmpty, model.store.images(in: model.place).isEmpty, !listsPlaces || model.subplaces(of: model.place).isEmpty, model.place != .allNotes {
+                if model.isFiltering || model.place.isSaved {
+                    if !listHasItems, !model.isAwaitingMatches {
+                        Text("No matches")
+                            .foregroundStyle(.secondary)
+                    }
+                } else if model.place == .trash ? model.store.trashedNotes.isEmpty : model.notes(in: model.place).isEmpty, model.store.images(in: model.place).isEmpty, !listsPlaces || model.subplaces(of: model.place).isEmpty, model.place != .allNotes || content == .notes {
                     if let message = emptyMessage {
                         Text(message)
                             .foregroundStyle(.secondary)
                     }
-                } else if model.isFiltering || content == .notes && model.showsOnlyUnread, !listHasItems {
-                    Text(model.isFiltering ? "No matches" : "No unread notes")
+                } else if content == .notes, model.showsOnlyUnread, !listHasItems {
+                    Text("No unread notes")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -525,6 +538,8 @@ extension NoteList {
             if case .property = model.place { return "No notes have this property." }
             if case .kind = model.place { return "No notes are of this type." }
             return "No notes have this value."
+        case .inbox, .allNotes: return "Nothing in Inbox."
+        case .folder(let path) where model.store.noteCount(of: .folder(path)) > 0: return "Its notes are in the folders inside it."
         default: return "This folder has no notes."
         }
     }
@@ -556,7 +571,7 @@ private struct PlaceHeader: View {
             }
             if model.place == .trash {
                 EmptyTrashButton()
-            } else if model.place != .everything && model.place != .bookmarks {
+            } else if model.place != .everything && model.place != .bookmarks && model.place != .inbox && !model.place.isSaved {
                 Button { model.togglePin(model.place) } label: {
                     Image(systemName: model.isPinned(model.place) ? "pin.fill" : "pin")
                 }
@@ -611,7 +626,7 @@ extension SidebarPlace {
         case .kind(_, let name): NoteKinds.plural(name)
         case .lists: "Lists"
         case .recent: "Recent"
-        case .collection: "Collection"
+        case .saved: "Filter"
         case .inbox: "Inbox"
         }
     }
@@ -751,71 +766,8 @@ private struct FilterField: View {
     @State private var deleteMonitor: Any?
 }
 
-/// What's filtering the list, below the controls at its top: each term as a chip with its
-/// whole name (wrapping onto more lines rather than shortening), and Only Unread as one too.
-/// A chip's × takes it away; a click on its name offers to leave those notes out instead (or
-/// include them again). With two or more, Clear filters follows, taking them all away.
-private struct FilterChips: View {
-    @EnvironmentObject private var model: VaultModel
-    /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
-    @EnvironmentObject private var filterTools: FilterToolsState
-
-    var body: some View {
-        ChipFlowLayout(spacing: 6, lineSpacing: 6) {
-            if model.showsOnlyUnread {
-                FilterChip(label: "Unread", negated: false, help: "Only unread notes, kept for this place") {
-                    model.toggleOnlyUnread()
-                }
-            }
-            ForEach(model.filterTokens, id: \.self) { term in
-                FilterChip(term: term)
-            }
-            // Two or more: all of them at once (words typed too).
-            if model.filterTokens.count + (model.showsOnlyUnread ? 1 : 0) > 1 {
-                Button("Clear filters") { model.clearAllFilters() }
-                    .buttonStyle(.plain)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 4)
-                    .frame(height: FilterChip.height)
-                    .contentShape(Rectangle())
-                    .help("Remove every filter")
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// What filters the list, as chips at its top, scrolling with the notes, while the filter
-/// tools are away: drawn only (a click on the row shows the tools, to change them).
-struct FilterSummaryView: View {
-    let items: [FilterSummaryItem]
-
-    var body: some View {
-        ChipFlowLayout(spacing: 6, lineSpacing: 6) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                Text(item.label)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, 8)
-                    .frame(height: FilterChip.height)
-                    .foregroundStyle(item.negated ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
-                    .background(Color.accentColor.opacity(item.negated ? 0.08 : 0.15), in: Capsule())
-            }
-        }
-        // In line with the count above (the row's own padding), and room below before the notes.
-        .padding(.horizontal, 6)
-        .padding(.top, 2)
-        .padding(.bottom, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Filtered by " + items.map(\.label).joined(separator: ", "))
-    }
-}
-
 /// One chip: its name (a click offers Leave Out or Include, and Remove, for a term), and ×.
-private struct FilterChip: View {
+struct FilterChip: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
     @EnvironmentObject private var filterTools: FilterToolsState

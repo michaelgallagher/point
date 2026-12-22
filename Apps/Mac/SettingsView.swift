@@ -13,13 +13,12 @@ struct SettingsView: View {
     @AppStorage(RelatedNotes.Placement.key) private var relatedPlacement = RelatedNotes.Placement.shared
 
     enum Page: String, CaseIterable, Identifiable {
-        case sidebar, collections, notes, properties, templates, shortcuts, appIcon
+        case sidebar, notes, properties, templates, shortcuts, appIcon
         var id: Self { self }
 
         var title: String {
             switch self {
             case .sidebar: "Sidebar"
-            case .collections: "Collections"
             case .notes: "Notes"
             case .properties: "Properties"
             case .templates: "Templates"
@@ -31,7 +30,6 @@ struct SettingsView: View {
         var symbol: String {
             switch self {
             case .sidebar: "sidebar.left"
-            case .collections: "square.stack"
             case .notes: "doc.text"
             case .properties: "list.bullet.rectangle"
             case .templates: "doc.on.doc"
@@ -56,7 +54,6 @@ struct SettingsView: View {
             Group {
                 switch page {
                 case .sidebar: sidebarPage
-                case .collections: CollectionsSettings()
                 case .notes: notesPage
                 case .properties: PropertiesSettings()
                 case .templates: scrolling { TemplatesSettings() }
@@ -168,15 +165,9 @@ struct SettingsView: View {
                     Text("Comfortable").tag(VaultModel.SidebarDensity.comfortable)
                     Text("Compact").tag(VaultModel.SidebarDensity.compact)
                 }
-                Picker("Folders and tags", selection: $store.treeLayout) {
-                    Text("Folders above tags").tag(VaultModel.TreeLayout.stacked)
-                    Text("One at a time").tag(VaultModel.TreeLayout.toggle)
-                }
-                .disabled(store.browsingStyle != .twoColumns)
             }
 
-            // In the order they're in the sidebar: All notes, Recent, Bookmarks, the types
-            // chosen, Lists, Folders, Tags.
+            // In the order they're in the sidebar, after Inbox.
             Section("Shown in the sidebar") {
                 Toggle(isOn: $store.showsAllNotesInSidebar) { Label("All notes", systemImage: SidebarPlace.everything.symbol) }
                 Toggle(isOn: $store.showsRecentInSidebar) { Label("Recent", systemImage: SidebarPlace.recent.symbol) }
@@ -187,10 +178,10 @@ struct SettingsView: View {
                     }
                 }
                 Toggle(isOn: $store.showsListsInSidebar) { Label("Lists", systemImage: SidebarPlace.lists.symbol) }
-                Toggle(isOn: $store.showsFoldersInSidebar) { Label("Folders", systemImage: SidebarPlace.folder("").symbol) }
-                Toggle(isOn: $store.showsTagsInSidebar) { Label("Tags", systemImage: SidebarPlace.tags.symbol) }
                 Toggle(isOn: $store.showsTemplatesInSidebar) { Label("Templates", systemImage: VaultStore.SpecialFolder.templates.symbol) }
                 Toggle(isOn: $store.showsAttachmentsInSidebar) { Label("Attachments", systemImage: VaultStore.SpecialFolder.attachments.symbol) }
+                Toggle(isOn: $store.showsTagsInSidebar) { Label("Tags", systemImage: SidebarPlace.tags.symbol) }
+                Toggle(isOn: $store.showsFoldersInSidebar) { Label("Folders", systemImage: SidebarPlace.folder("").symbol) }
             }
 
             Section("Showing and hiding") {

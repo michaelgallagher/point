@@ -1,8 +1,8 @@
 import SwiftUI
 import VaultKit
 
-/// The two-column view's left column: the special places, pinned items, then folders (or
-/// tags) as a tree. The same AppKit table as the one-column sidebar, showing its top level
+/// The two-column view's left column: Inbox, the other special places, saved filters and
+/// folders, as one list that unfolds. The same AppKit table as the one-column sidebar, showing its top level
 /// only: a SwiftUI list here made every frame of the sidebar sliding in or out take twice as
 /// long (the window laid it out again each frame), so the slide ran at half speed.
 struct PlaceTreeColumn: View {
@@ -10,40 +10,6 @@ struct PlaceTreeColumn: View {
 
     var body: some View {
         SidebarTable(model: model, content: .places)
-            .onChange(of: model.treeLayout) { _ in model.matchPlaceToTree() }
-            .onAppear { model.matchPlaceToTree() }
-    }
-}
-
-/// A two-way switch the full width of its column, with fully rounded ends. In one column it's
-/// only drawn: the sidebar's table takes the click (see `SidebarTable`).
-struct CapsuleToggle: View {
-    @Binding var selection: VaultModel.TreeKind
-
-    var body: some View {
-        HStack(spacing: 2) {
-            segment("Folders", .folders)
-            segment("Tags", .tags)
-        }
-        .padding(2)
-        .background(Capsule().fill(.quaternary))
-    }
-
-    private func segment(_ title: String, _ kind: VaultModel.TreeKind) -> some View {
-        let isSelected = selection == kind
-        return Button { selection = kind } label: {
-            Text(title)
-                .font(.callout.weight(isSelected ? .semibold : .regular))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(isSelected ? Color(nsColor: .textBackgroundColor) : .clear)
-                    .shadow(color: .black.opacity(isSelected ? 0.15 : 0), radius: 1, y: 0.5))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(isSelected ? .primary : .secondary)
     }
 }
 

@@ -84,7 +84,6 @@ final class VaultModel: ObservableObject {
         set { store.browsingStyle = newValue }
     }
     var tagOrder: TagOrder { get { store.tagOrder } set { store.tagOrder = newValue } }
-    var treeLayout: TreeLayout { get { store.treeLayout } set { store.treeLayout = newValue } }
     var sidebarDensity: SidebarDensity { get { store.sidebarDensity } set { store.sidebarDensity = newValue } }
     var sortedTagEntries: [TagTree.Entry] { store.sortedTagEntries }
 
@@ -124,39 +123,57 @@ final class VaultModel: ObservableObject {
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
     static let folderDragPrefix = "point-folder:"
-    /// A collection being named, given an icon or given its conditions (a sheet), or one being made.
-    @Published var editingCollection: CollectionEdit?
+    /// A saved filter being made or changed, or a folder being given an icon (a sheet).
+    @Published var editingSidebar: SidebarEdit?
 
-    struct CollectionEdit: Identifiable {
-        enum Part { case nameAndIcon, conditions }
-        /// Nil for a new collection.
-        let collection: String?
-        let part: Part
-        var id: String { (collection ?? "new") + "\(part)" }
+    enum SidebarEdit: Identifiable {
+        /// A filter to save: where it looks ("" for every note), and its terms.
+        case newFilter(folder: String, terms: [String])
+        case filter(String)
+        case folderIcon(String)
+
+        var id: String {
+            switch self {
+            case .newFilter: "new"
+            case .filter(let id): "filter:" + id
+            case .folderIcon(let path): "folder:" + path
+            }
+        }
     }
 
-    /// Asks, then takes a collection away (its notes stay as they are).
-    func removeCollection(_ id: String) {
+    /// Asks, then takes a saved filter out of the sidebar (its notes stay as they are).
+    func removeSavedFilter(_ id: String) {
+        guard let saved = store.savedFilter(id) else { return }
         let alert = NSAlert()
-        alert.messageText = "Remove “\(store.collectionTitle(id))”?"
-        alert.informativeText = "Its notes stay as they are. Notes added to it by hand won’t be in it any more."
+        alert.messageText = "Remove the filter “\(saved.name)”?"
+        alert.informativeText = "The notes it finds stay as they are."
         alert.addButton(withTitle: "Remove")
         alert.addButton(withTitle: "Cancel")
         alert.buttons[0].hasDestructiveAction = true
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        if place == .collection(id) { browse(.inbox) }
-        store.changeCollections("Couldn’t remove the collection") { collections in
-            let before = collections.collections.count
-            collections.collections.removeAll { $0.id == id }
-            return collections.collections.count < before
-        }
+        let place = enclosing(.saved(id))
+        guard store.changeSidebar("Couldn’t remove the filter", { $0.filters.removeAll { $0.id == id } }) else { return }
+        if self.place == .saved(id) { browse(place) }
     }
 
-    /// The collections (by place key) showing their older notes, in this window.
+    /// Saves a filter, and shows it, its folder unfolded.
+    func saveFilter(named name: String, icon: String?, folder: String, atTop: Bool, terms: [String]) {
+        let new = SidebarSettings.SavedFilter(name: name, icon: icon, folder: folder, atTop: atTop, terms: terms)
+        guard store.changeSidebar("Couldn’t save the filter", { $0.filters.append(new) }) else { return }
+        if var under = new.listedUnder {
+            let key = "expandedSidebarFolders"
+            var open = Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init))
+            while !under.isEmpty { open.insert(under); under = FolderTree.parent(of: under) }
+            UserDefaults.standard.set(open.sorted().joined(separator: "\n"), forKey: key)
+        }
+        browse(.saved(new.id))
+    }
+
+    /// The places (by key) showing their older notes, in this window.
     @Published var showsOlder: Set<String> = []
 
-    /// What a dragged collection carries: this and its list note's ID.
-    static let collectionDragPrefix = "point-collection:"
+    /// What a dragged saved filter carries: this and its ID.
+    static let savedDragPrefix = "point-saved:"
 
     /// Notes for Move to Folder's sheet: one, or several picked in the list.
     struct NotesToMove: Identifiable {
@@ -439,7 +456,14 @@ final class VaultModel: ObservableObject {
             return pane
         }
         if restored.isEmpty { restored = [NotePane()] }
-        if let place = SidebarPlace(key: saved.place) { self.place = place }
+        if let place = SidebarPlace(key: saved.place) {
+            if case .saved(let id) = place {
+                // Gone, if another device removed it: then where the window starts.
+                if let filter = store.savedFilter(id) { self.place = place; filterTokens = filter.terms }
+            } else {
+                self.place = place
+            }
+        }
         panes = restored
         activePane = min(max(saved.activePane, 0), restored.count - 1)
     }
@@ -1216,6 +1240,15 @@ final class VaultModel: ObservableObject {
     func createNote(text: String = "", titled title: String? = nil) {
         var folder = ""
         if case .folder(let path) = place { folder = path }
+        // In a saved filter: made to be found by it, as far as a new note can be.
+        if case .saved(let id) = place, let saved = store.savedFilter(id), text.isEmpty, title == nil {
+            var list = FilterText.newNoteList(terms: saved.terms, folder: saved.folder ?? "")
+            list.conditions = list.conditions.map { condition in
+                let name = store.propertySummaries.first { $0.id == condition.subject.lowercased() }?.name ?? condition.subject
+                return ListCondition(name, .is, store.writtenValue(condition.value, of: name))
+            }
+            return createNote(for: list)
+        }
         createNote(text: text, titled: title, inFolder: folder)
     }
 
@@ -1395,7 +1428,7 @@ final class VaultModel: ObservableObject {
             let texts = store.templates(of: kind).map { (try? NoteReader.read(contentsOf: $0.url)) ?? "" }
             if let best = new.bestTemplate(among: texts) { rendered = Templates.render(texts[best], title: "", settings: settings) }
         }
-        let text = new.text(from: rendered, kinds: store.kinds)
+        let text = new.text(from: rendered, kinds: store.kinds) { store.propertyTypes.type(forKey: $0) == .list }
         guard let id = store.createNote(text: text, inFolder: new.folder) else { return NSSound.beep() }
         namingNoteID = id
         freshNoteID = nil
@@ -1503,7 +1536,7 @@ final class VaultModel: ObservableObject {
 
     /// Searching and commands (Search Vault, ⌘E), only commands (Run Command), browsing folders and tags (Browse Folders),
     /// only the open tabs (⌃Tab), or the folders to move the note to (Move Note).
-    enum PaletteMode { case search, commands, browse, tabs, moveNote, applyTemplate, addToCollection }
+    enum PaletteMode { case search, commands, browse, tabs, moveNote, applyTemplate }
     /// ⌃Tab pressed again while the tabs palette shows: it moves to the next tab down.
     @Published private(set) var paletteCycleRequest = 0
     /// The keys let go while the tabs palette shows: it goes to the tab highlighted.
@@ -1571,13 +1604,6 @@ final class VaultModel: ObservableObject {
         isPaletteShown = true
     }
 
-    /// The palette, listing the collections to put the note in (or take it out of).
-    func addToCollectionInPalette() {
-        guard selectedNote != nil else { return NSSound.beep() }
-        paletteMode = .addToCollection
-        isPaletteShown = true
-    }
-
     /// Shows the palette in a mode, or hides it if it's already showing that.
     func togglePalette(_ mode: PaletteMode) {
         if mode == .tabs {
@@ -1637,18 +1663,6 @@ final class VaultModel: ObservableObject {
     func setFilterTools(shown: Bool) {
         guard shown != showsFilterTools else { return }
         withAnimation(.easeInOut(duration: Self.filterToolsDuration)) { filterTools.isShown = shown }
-    }
-
-    /// What filters the list, for the chips at its top while the tools are away (none while
-    /// they show, which have their own): Only Unread, each term, and any words typed.
-    var filterSummary: [FilterSummaryItem] {
-        guard !showsFilterTools, browsingStyle == .twoColumns, Self.filtersAtTop else { return [] }
-        var items: [FilterSummaryItem] = []
-        if showsOnlyUnread { items.append(FilterSummaryItem(label: "Unread", negated: false)) }
-        items += filterTokens.map { FilterSummaryItem(label: FilterText.label(of: $0), negated: $0.hasPrefix("-")) }
-        let typed = noteFilter.trimmingCharacters(in: .whitespaces)
-        if !typed.isEmpty { items.append(FilterSummaryItem(label: "\u{201C}\(typed)\u{201D}", negated: false)) }
-        return items
     }
 
     /// Whether the two-column list's filter is at its top, behind the bar's button (unless
@@ -1715,13 +1729,8 @@ final class VaultModel: ObservableObject {
 
     /// Whether the vault has a property by this name (any case).
     func isProperty(_ name: String) -> Bool {
-        if propertyNamesCache?.version != store.listVersion {
-            propertyNamesCache = (store.listVersion, Set(store.propertySummaries.map(\.id)))
-        }
-        return propertyNamesCache?.names.contains(name.lowercased()) ?? false
+        store.isProperty(name)
     }
-
-    private var propertyNamesCache: (version: Int, names: Set<String>)?
 
     /// The filter field, tokens and typed text, read: plain words for titles, and terms for
     /// what else notes must be. Read once until it, or the vault's properties, change.
@@ -1788,19 +1797,22 @@ final class VaultModel: ObservableObject {
     var filterFacets: FilterFacets? {
         // Asked again when the notes here change in number, as when they first load, as well
         // as when the index does.
-        let key = place.key + "|" + String(noteCount(of: place)), generation = store.indexGeneration
+        let place = place, scope = filterScope
+        let key = place.key + "|" + String(scope.count), generation = store.indexGeneration
         let asking = key + "|" + String(generation)
         if facetsCache?.key != key || facetsCache?.generation != generation, let index = store.index, runningFacets != asking {
             runningFacets = asking
-            let ids = notes(in: place).map(\.id)
+            // Every note: asked without naming them all.
+            let ids = scope.count == notes.count ? nil : scope.map(\.id)
             Task {
                 let started = Date()
                 let facets = try? await index.facets(of: ids)
-                Trace.mark("facets \(key): \(ids.count) notes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+                Trace.mark("facets \(key): \(scope.count) notes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 guard let facets, runningFacets == asking else { return }
                 runningFacets = nil
                 // The last answer stands for another place until its own comes.
                 facetsCache = (key, generation, facets)
+                if self.place == place { pickFilters(from: facets, among: scope.count) }
                 objectWillChange.send()
             }
         }
@@ -1855,7 +1867,7 @@ final class VaultModel: ObservableObject {
                 }
             }
             all.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.value.count > $1.value.count }
-                .prefix(limit).forEach { add(FilterText.term(property: $0.property, value: $0.value.value), "list.bullet", $0.value.count) }
+                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), "list.bullet", $0.value.count) }
         }
         if body.hasPrefix("#") {
             tags(String(body.dropFirst()), limit: limit)
@@ -1906,6 +1918,13 @@ final class VaultModel: ObservableObject {
         return filterMatchesCache?.ids ?? []
     }
 
+    /// Whether the index has yet to answer the filter for the first time: nothing found isn't
+    /// "No matches" until it has.
+    var isAwaitingMatches: Bool {
+        let filters = filterText.filters
+        return !filters.isEmpty && store.noteIDs(matching: NoteQuery(filters, sort: [])) == nil
+    }
+
     private var filterMatchesCache: (query: NoteQuery, version: Int, count: Int, ids: Set<Note.ID>)?
 
     // MARK: Only unread
@@ -1919,7 +1938,7 @@ final class VaultModel: ObservableObject {
         let version = (store.listVersion, store.queryVersion)
         if readingCache.version != version { readingCache = (version, [:]) }
         if let known = readingCache.places[place.key] { return known }
-        let tracks = notes(in: place).contains { store.canMarkRead($0.id) }
+        let tracks = (place.isSaved ? filterScope : notes(in: place)).contains { store.canMarkRead($0.id) }
         readingCache.places[place.key] = tracks
         return tracks
     }
@@ -1928,9 +1947,11 @@ final class VaultModel: ObservableObject {
 
     /// Whether this place shows only its unread notes: turned on for it, and kept for it in
     /// this vault, until turned off.
-    var showsOnlyUnread: Bool { onlyUnreadPlaces.contains(place.key) && tracksReading(place) }
+    /// (A saved filter's is one of its terms instead.)
+    var showsOnlyUnread: Bool { !place.isSaved && onlyUnreadPlaces.contains(place.key) && tracksReading(place) }
 
     func toggleOnlyUnread() {
+        if place.isSaved { return toggleFilterToken("is:unread") }
         var places = onlyUnreadPlaces
         if places.contains(place.key) { places.remove(place.key) } else { places.insert(place.key) }
         objectWillChange.send()
@@ -1956,11 +1977,17 @@ final class VaultModel: ObservableObject {
 
     func browse(_ place: SidebarPlace) {
         Trace.mark("browse \(place.key)")
-        if place.isTag { lastTagPlace = place } else { lastFolderPlace = place }
         noteFilter = ""
-        filterTokens = []
+        // A saved filter's terms, to see and change.
+        if case .saved(let id) = place { filterTokens = store.savedFilter(id)?.terms ?? [] } else { filterTokens = [] }
         if place == .trash { store.refreshTrash() } // Obsidian may have added to it.
         self.place = place
+    }
+
+    /// What a place is in: a saved filter, the folder it's listed under.
+    func enclosing(_ place: SidebarPlace) -> SidebarPlace {
+        guard case .saved(let id) = place else { return place.parent }
+        return store.savedFilter(id)?.listedUnder.map { .folder($0) } ?? .allNotes
     }
 
     /// Back up to the enclosing folder or parent tag. In two columns, from a kind, tag or
@@ -1968,7 +1995,7 @@ final class VaultModel: ObservableObject {
     /// places of their own there, but sections of the tree.
     func goUp() {
         guard place != .allNotes else { return NSSound.beep() }
-        let up = place.parent
+        let up = enclosing(place)
         let isSection = switch up {
         case .tags, .types, .property, .properties: true
         default: false
@@ -2018,7 +2045,6 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    enum TreeKind: String { case folders, tags }
     enum TagOrder: String { case name, modified }
     /// How tightly the sidebar's rows are packed. The same heights in one column and in both
     /// columns of two, so the layouts match.
@@ -2035,33 +2061,6 @@ final class VaultModel: ObservableObject {
         /// The line between sections, with room above it.
         var dividerHeight: CGFloat { self == .compact ? 11 : 19 }
     }
-
-    /// The two-column view's left column: folders and tags stacked, or one at a time.
-    enum TreeLayout: String { case stacked, toggle }
-
-    /// What the two-column view's left column shows, in this window.
-    @Published var treeKind = TreeKind(rawValue: UserDefaults.standard.string(forKey: "treeKind") ?? "") ?? .folders {
-        didSet {
-            UserDefaults.standard.set(treeKind.rawValue, forKey: "treeKind") // The default for new windows.
-            guard treeKind != oldValue else { return }
-            matchPlaceToTree()
-        }
-    }
-
-    /// With one tree showing at a time, shows what was last chosen in that tree, so the
-    /// highlight and the notes match. (Stacked, both trees show, so anything goes.)
-    func matchPlaceToTree() {
-        guard browsingStyle == .twoColumns, treeLayout == .toggle else { return }
-        switch treeKind {
-        case .folders:
-            if place.isTag { browse(lastFolderPlace) }
-        case .tags:
-            if !place.isTag { browse(lastTagPlace ?? tagTree.entries.first.map { .tag($0.tag) } ?? .allNotes) }
-        }
-    }
-    /// The folder (or top level) and tag last browsed, to return to when switching trees.
-    private var lastFolderPlace: SidebarPlace = .allNotes
-    private var lastTagPlace: SidebarPlace?
 
     /// A folder or tag in the two-column view's tree.
     struct PlaceNode: Identifiable, Hashable {

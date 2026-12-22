@@ -8,6 +8,8 @@ import VaultKit
 /// - `property:value`, a property containing the value (`topics:"service design"`,
 ///   `format:book`), only for a property the vault has; else it's plain words, so a title
 ///   like `Re: plans` still matches;
+/// - `property=value`, a property that is exactly the value (`topics=Design` and not `Service
+///   design`): what picking a value writes;
 /// - `property>value` and `property<value`, for numbers and dates (`published>2020`);
 /// - `has:property`, given a value; `in:folder`; `title:`, `folder:` and `tag:` as facts;
 /// - `is:unread` and `is:read`, by each kind's `read` property (worked out by the app);
@@ -80,11 +82,14 @@ public struct FilterText: Equatable, Sendable {
     private static let periods: [String: String] = ["thisweek": "week", "thismonth": "month", "thisyear": "year"]
     private static let facts: Set<String> = ["title", "folder", "tag", "tags", "in", "has", "is"]
 
+    /// What comes between a property and its value.
+    private static let marks = ":=<>"
+
     /// What a term is one of the alternatives for: tags, or a property's values
     /// (`status:draft`); nil for one that narrows on its own (`published>2020`, `@today`).
     private static func alternativeKey(_ token: String) -> String? {
         if token.hasPrefix("#") { return "#" }
-        guard let mark = token.firstIndex(where: { ":<>".contains($0) }), token[mark] == ":" else { return nil }
+        guard let mark = token.firstIndex(where: { marks.contains($0) }), ":=".contains(token[mark]) else { return nil }
         let name = token[..<mark].lowercased()
         return name == "tag" || name == "tags" ? "#" : name
     }
@@ -97,8 +102,9 @@ public struct FilterText: Equatable, Sendable {
         if token.hasPrefix("@") {
             return edited(String(token.dropFirst()).lowercased(), now: now, calendar: calendar).map(Term.filter) ?? .word
         }
-        // `name:value`, `name>value`, `name<value`: the first of these marks, outside quotes.
-        guard let mark = token.firstIndex(where: { ":<>".contains($0) }), mark != token.startIndex,
+        // `name:value`, `name=value`, `name>value`, `name<value`: the first of these marks,
+        // outside quotes.
+        guard let mark = token.firstIndex(where: { marks.contains($0) }), mark != token.startIndex,
               !token[..<mark].contains("\"") else { return .word }
         let name = String(token[..<mark]).lowercased()
         let value = unquoted(String(token[token.index(after: mark)...]))
@@ -108,6 +114,7 @@ public struct FilterText: Equatable, Sendable {
         switch token[mark] {
         case ">": return .filter(ListCondition(name, .greater, value).filter(now: now, calendar: calendar))
         case "<": return .filter(ListCondition(name, .less, value).filter(now: now, calendar: calendar))
+        case "=" where !facts.contains(name): return .filter(ListCondition(name, .is, value).filter(now: now, calendar: calendar))
         default: break
         }
         switch name {
@@ -196,12 +203,48 @@ extension FilterText {
         return property.lowercased() + ":" + (value.contains(where: \.isWhitespace) ? "\"\(value)\"" : value)
     }
 
+    /// `topics=design`, or `topics="service design"`: a property that is exactly a value.
+    public static func term(property: String, is value: String) -> String {
+        let value = value.replacingOccurrences(of: "\"", with: "")
+        return property.lowercased() + "=" + (value.contains(where: \.isWhitespace) ? "\"\(value)\"" : value)
+    }
+
+    /// `-has:topics`: without a property.
+    public static func term(without property: String) -> String { "-has:" + property.lowercased() }
+
+    /// What a term says of a property: the value it is or contains, or nil for not having it
+    /// (`-has:topics`). Nil for a term about anything else, or one that leaves notes out.
+    public static func reading(_ term: String) -> (property: String, value: String?, isExact: Bool)? {
+        if term.lowercased().hasPrefix("-has:") { return (String(term.dropFirst(5)).lowercased(), nil, true) }
+        guard !term.hasPrefix("-"), !term.hasPrefix("#"), !term.hasPrefix("@"),
+              let mark = term.firstIndex(where: { marks.contains($0) }), ":=".contains(term[mark]) else { return nil }
+        let name = term[..<mark].lowercased()
+        guard !name.isEmpty, !facts.contains(name) else { return nil }
+        return (name, unquoted(String(term[term.index(after: mark)...])), term[mark] == "=")
+    }
+
+    /// The list whose notes meet these terms, as far as a new note can be made to: in the
+    /// folder, with the values and tags asked for. (Where several would do, the first.)
+    public static func newNoteList(terms: [String], folder: String) -> ListDefinition {
+        var list = ListDefinition()
+        if !folder.isEmpty { list.folders = [folder] }
+        var seen = Set<String>()
+        for term in terms {
+            if term.hasPrefix("#"), term.count > 1 {
+                if seen.insert("#").inserted { list.tags = [String(term.dropFirst())] }
+            } else if let (property, value, isExact) = reading(term), isExact, let value, seen.insert(property).inserted {
+                list.conditions.append(ListCondition(property, .is, value))
+            }
+        }
+        return list
+    }
+
     /// `#tag`.
     public static func term(tag: String) -> String { "#" + tag.trimmingCharacters(in: CharacterSet(charactersIn: "#")) }
 
     /// Whether a property's name can be written in a term (no spaces or marks).
     public static func canWrite(property name: String) -> Bool {
-        !name.isEmpty && !name.contains(where: { $0.isWhitespace || ":<>\"#@-".contains($0) })
+        !name.isEmpty && !name.contains(where: { $0.isWhitespace || ":=<>\"#@-".contains($0) })
     }
 
     /// The term turned round: `#draft` and `-#draft`.
@@ -227,7 +270,7 @@ extension FilterText {
                 ?? (word.hasSuffix("d") && Int(word.dropLast()) != nil ? "in the last \(word.dropLast()) days" : word)
             return (negated ? "Not edited " : "Edited ") + when
         }
-        guard let mark = body.firstIndex(where: { ":<>".contains($0) }) else { return term }
+        guard let mark = body.firstIndex(where: { marks.contains($0) }) else { return term }
         let name = String(body[..<mark]).lowercased()
         let value = unquoted(String(body[body.index(after: mark)...]))
         switch (name, body[mark]) {

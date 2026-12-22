@@ -137,10 +137,10 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
     case lists
     /// The notes opened lately, the newest first.
     case recent
-    /// A collection: a list note, by ID, its notes in the list's order. Listed in the sidebar
-    /// in the order the vault's Collections note gives.
-    case collection(String)
-    /// The notes in none of the collections: what's still to be put somewhere.
+    /// A saved filter, by ID (see `SidebarSettings`): a folder's notes, or all the vault's,
+    /// that meet its terms.
+    case saved(String)
+    /// The notes in no folder, at the vault's top level: what's still to be put somewhere.
     case inbox
 
     /// For storing pins: `folder:Work`, `tag:work/imprint`.
@@ -160,7 +160,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
         case .kind(let property, let name): "kind:" + property + "\u{1F}" + name
         case .lists: "lists"
         case .recent: "recent"
-        case .collection(let id): "collection:" + id
+        case .saved(let id): "saved:" + id
         case .inbox: "inbox"
         }
     }
@@ -183,7 +183,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
         else if key.hasPrefix("value:"), let split = key.dropFirst(6).firstIndex(of: "\u{1F}") {
             self = .propertyValue(String(key.dropFirst(6)[..<split]), String(key.dropFirst(6)[key.index(after: split)...]))
         }
-        else if key.hasPrefix("collection:") { self = .collection(String(key.dropFirst(11))) }
+        else if key.hasPrefix("saved:") { self = .saved(String(key.dropFirst(6))) }
         else if key.hasPrefix("folder:") { self = .folder(String(key.dropFirst(7))) }
         else if key.hasPrefix("tag:") { self = .tag(String(key.dropFirst(4))) }
         else { return nil }
@@ -194,7 +194,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
     public var parent: SidebarPlace {
         switch self {
         case .allNotes, .everything, .bookmarks, .trash, .properties, .types, .tags, .lists, .recent: .allNotes
-        case .kind, .collection, .inbox: .allNotes
+        case .kind, .saved, .inbox: .allNotes
         case .property: .properties
         case .propertyValue(let name, _): .property(name)
         case .folder(let path):

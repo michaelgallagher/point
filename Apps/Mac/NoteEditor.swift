@@ -139,9 +139,8 @@ private struct NoteHeader: View {
         if isReading { readingHeader } else { writingHeader }
     }
 
-    /// Whether the line above the title shows: the note's folders, or in a vault with
-    /// collections, its collections (every note has one, or Inbox).
-    private var showsPath: Bool { session.note.id.contains("/") || model.store.hasCollections }
+    /// Whether the line above the title shows: the note's folders.
+    private var showsPath: Bool { session.note.id.contains("/") }
 
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {

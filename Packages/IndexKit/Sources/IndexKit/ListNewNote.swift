@@ -96,10 +96,11 @@ public struct ListNewNote: Equatable, Sendable {
     }
 
     /// The note's text, from a template filled in (or nothing): its kind set (as a note of the
-    /// kind always is), then each value, over what the template has, and its tags.
-    public func text(from rendered: String = "", kinds: NoteKinds) -> String {
+    /// kind always is), then each value, over what the template has, and its tags. `isList`
+    /// says which properties are written as lists even with one value (as the vault's are).
+    public func text(from rendered: String = "", kinds: NoteKinds, isList: (String) -> Bool = { _ in false }) -> String {
         var text = kind.map { kinds.text(for: $0, from: rendered) } ?? rendered
-        for value in values { text = Self.setting(value.key, to: [value.value], in: text) }
+        for value in values { text = Self.setting(value.key, to: [value.value], in: text, isList: isList(value.key) ? true : nil) }
         if !tags.isEmpty {
             let existing = Frontmatter.parse(text)?.properties.first { $0.key.lowercased() == "tags" }
             var all = existing?.values.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? []

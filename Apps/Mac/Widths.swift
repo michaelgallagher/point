@@ -142,7 +142,7 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
                     Toggle("Collapse at narrow", isOn: $widths.collapsesAtNarrow)
                 }
                 Section("Columns") {
-                    row("Collections", $widths.collectionsColumn, 150...320)
+                    row("Sidebar", $widths.collectionsColumn, 150...320)
                     row("Notes", $widths.notesColumn, 200...440)
                 }
                 Section("Margin") {

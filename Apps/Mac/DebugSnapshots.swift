@@ -363,6 +363,56 @@ enum DebugSnapshots {
                 }
             }
         }
+        // `-PointPlaceSteps "browse folder:Blog|pick status=draft|choices status|save Drafts|new"`:
+        // each in turn, 1.5 seconds apart, tracing how long the main thread was held, the
+        // filters offered, how many notes show and the sidebar's list.
+        if let spec = UserDefaults.standard.string(forKey: "PointPlaceSteps") {
+            for (step, action) in spec.split(separator: "|").map(String.init).enumerated() {
+                let words = action.split(separator: " ", maxSplits: 1).map(String.init)
+                let rest = words.count > 1 ? words[1] : ""
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5 + Double(step) * 1.5) {
+                    let start = Date()
+                    DispatchQueue.main.async { DispatchQueue.main.async {
+                        Trace.mark("step \(action) held \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
+                    } }
+                    switch words[0] {
+                    case "browse": if let place = SidebarPlace(key: rest) { model.browse(place) }
+                    case "pick":
+                        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+                        model.pick(parts.count > 1 ? parts[1] : nil, of: parts[0], adding: false)
+                    case "unread": model.toggleOnlyUnread()
+                    case "type": model.noteFilter = rest
+                    case "choices":
+                        Task {
+                            let asked = Date()
+                            let found = await model.choices(of: rest)
+                            Trace.mark("choices of \(rest) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(found?.values.prefix(8).map { "\($0.value) \($0.count)" }.joined(separator: ", ") ?? "none"); without \(found?.without ?? -1)")
+                        }
+                    case "save":
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, icon: nil, folder: saving.folder, atTop: false, terms: saving.terms + model.termsToSave) }
+                    case "savetop":
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, icon: "star", folder: saving.folder, atTop: true, terms: saving.terms + model.termsToSave) }
+                    case "opensaved": if let saved = model.store.sidebar.filters.first(where: { $0.name == rest }) { model.browse(.saved(saved.id)) }
+                    case "update": model.updateSavedFilter()
+                    case "sheet": model.saveFilterAs()
+                    case "new": model.createNote()
+                    default: break
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6.3 + Double(step) * 1.5) {
+                    let start = Date()
+                    let rows = model.sidebarRows(collapsed: [], content: .notes)
+                    let took = Date().timeIntervalSince(start) * 1000
+                    Trace.mark("after \(action): \(model.title(for: model.place)), offers [\(model.offeredFilters.joined(separator: ", "))], reading \(model.tracksReading(model.place)), terms \(model.filterTokens), \(rows.compactMap(\.noteID).count) notes (label \(model.listCountLabel(shown: rows.compactMap(\.noteID).count))), can save \(model.canSaveFilter), rows in \(String(format: "%.1f", took)) ms")
+                    if step == 0 || words[0].hasPrefix("save") {
+                        let expanded = Set((UserDefaults.standard.string(forKey: "expandedSidebarFolders") ?? "").split(separator: "\n").map(String.init))
+                        for case .place(let place, let depth, _) in model.sidebarRows(collapsed: [], expanded: expanded, content: .places) {
+                            Trace.mark("  sidebar: \(String(repeating: "  ", count: depth))\(model.title(for: place)) \(model.store.sidebarCount(of: place)) (\(model.symbol(for: place)))")
+                        }
+                    }
+                }
+            }
+        }
         // `-PointFilters "#work|status:draft|is:unread"`: types each in the filter field in turn,
         // a second apart (so the index answers), and traces the notes left and how long the
         // rows took; the last stays typed.
