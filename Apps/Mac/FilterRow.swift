@@ -150,32 +150,47 @@ extension VaultModel {
     }
 
     /// A property's values among the notes the other filters leave, with how many each would
-    /// show; asked of the index off the main thread.
+    /// show; asked of the index off the main thread. What's ticked is always among them, even
+    /// where nothing's found, to be unticked.
     func choices(of property: String) async -> PropertyChoices? {
-        guard let index = store.index else { return nil }
+        let own = terms(of: property)
+        guard let left = await notes(filteredBy: filterTokens.filter { !own.contains($0) }), let index = store.index else { return nil }
+        let has = FilterText("has:" + property.lowercased()) { _ in true }
+        guard let facets = try? await index.facets(of: left),
+              let having = try? await index.notes(matching: NoteQuery(has.filters, sort: [])) else { return nil }
+        let ids = Set(having)
+        var values = facets.property(property)?.values ?? []
+        var without = left.count { !ids.contains($0) }
+        let offersWithout = without > 0 || hasFilterToken(FilterText.term(without: property))
         // Where a note must have every value, each narrows what's left to add to it.
-        let own = matchesAll(of: property) ? [] : Set(terms(of: property))
-        let others = filterTokens.filter { !own.contains($0) } + [noteFilter]
-        let filter = FilterText(others.joined(separator: " ")) { self.isProperty($0) }
+        if matchesAll(of: property), !own.isEmpty {
+            guard let narrowed = await notes(filteredBy: filterTokens), let found = try? await index.facets(of: narrowed) else { return nil }
+            let counts = Dictionary((found.property(property)?.values ?? []).map { ($0.value.lowercased(), $0.count) }) { a, _ in a }
+            for at in values.indices { values[at].count = counts[values[at].value.lowercased()] ?? 0 }
+            without = narrowed.count { !ids.contains($0) }
+        }
+        for ticked in own.compactMap({ FilterText.reading($0)?.value }) where !values.contains(where: { $0.value.caseInsensitiveCompare(ticked) == .orderedSame }) {
+            values.append(FilterFacets.Value(value: ticked, count: 0))
+        }
+        return PropertyChoices(values: values, without: without, offersWithout: offersWithout)
+    }
+
+    /// The notes here that these terms, what's typed and Only Unread leave.
+    private func notes(filteredBy terms: [String]) async -> [Note.ID]? {
+        guard let index = store.index else { return nil }
+        let filter = FilterText((terms + [noteFilter]).joined(separator: " ")) { self.isProperty($0) }
         let onlyUnread = filter.unread ?? (showsOnlyUnread ? true : nil)
         let looks = store.listLooks
-        var left = filterScope.filter { note in
+        let left = filterScope.filter { note in
             guard filter.matchesTitle(note.title) else { return false }
             guard let onlyUnread else { return true }
             let look = looks[note.id]
             return onlyUnread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true
-        }
-        if !filter.filters.isEmpty {
-            guard let found = try? await index.notes(matching: NoteQuery(filter.filters, sort: [])) else { return nil }
-            let ids = Set(found)
-            left = left.filter { ids.contains($0.id) }
-        }
-        let has = FilterText("has:" + property.lowercased()) { _ in true }
-        guard let facets = try? await index.facets(of: left.map(\.id)),
-              let having = try? await index.notes(matching: NoteQuery(has.filters, sort: [])) else { return nil }
-        let ids = Set(having)
-        let without = left.count { !ids.contains($0.id) }
-        return PropertyChoices(values: facets.property(property)?.values ?? [], without: without, offersWithout: without > 0)
+        }.map(\.id)
+        guard !filter.filters.isEmpty else { return left }
+        guard let found = try? await index.notes(matching: NoteQuery(filter.filters, sort: [])) else { return nil }
+        let ids = Set(found)
+        return left.filter { ids.contains($0) }
     }
 
     // MARK: Saving
@@ -568,6 +583,7 @@ private struct PropertyValuesList: View {
 private struct MatchChoice: View {
     let isAll: Bool
     let choose: (Bool) -> Void
+    @FocusState private var focused: String?
 
     var body: some View {
         HStack(spacing: 2) {
@@ -577,14 +593,15 @@ private struct MatchChoice: View {
             Spacer(minLength: 0)
         }
         .font(.caption)
-        // In line with the values' names.
-        .padding(.leading, 8 + ValueRow.sidePadding + ValueRow.tickWidth + ValueRow.spacing)
+        // In line with the tick boxes (drawn a point inside their width).
+        .padding(.leading, 8 + ValueRow.sidePadding + 1)
         .frame(height: 30)
     }
 
     private func choice(_ label: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
+                .underline(focused == label)
                 .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .padding(.horizontal, 7)
                 .frame(height: 18)
@@ -592,6 +609,9 @@ private struct MatchChoice: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        // Reached by the keyboard, underlined: the system's ring is as big as the choice.
+        .focusEffectDisabled()
+        .focused($focused, equals: label)
         .help(help)
         .accessibilityLabel("Match " + label)
         .accessibilityAddTraits(isOn ? .isSelected : [])

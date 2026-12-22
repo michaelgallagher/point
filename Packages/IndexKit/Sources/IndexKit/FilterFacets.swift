@@ -17,6 +17,11 @@ public struct FilterFacets: Equatable, Sendable {
     public struct Value: Equatable, Sendable {
         public var value: String
         public var count: Int
+
+        public init(value: String, count: Int) {
+            self.value = value
+            self.count = count
+        }
     }
 
     public var properties: [Property]
