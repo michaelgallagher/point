@@ -168,30 +168,7 @@ struct HomeScreen: View {
     /// The blue New note, making a note with `create`; a long press offers the kinds, and
     /// clipping a copied link.
     private func add(_ create: @escaping () -> Void) -> PageTool {
-        .add(create, more: AnyView(kindsMenu))
-    }
-
-    /// New note's long press: a note of each kind, and of each of a kind's templates; then
-    /// Clip copied link.
-    @ViewBuilder private var kindsMenu: some View {
-        kindButtons
-        Divider()
-        Button("Clip copied link", systemImage: "scissors") { store.clipCopiedLink() }
-    }
-
-    @ViewBuilder private var kindButtons: some View {
-        ForEach(store.kinds.offered) { kind in
-            let templates = store.templates(of: kind)
-            if templates.count > 1 {
-                Menu(kind.name, systemImage: kind.shownSymbol) {
-                    ForEach(templates, id: \.url) { template in
-                        Button(template.label) { createNote(kind: kind, template: template.url) }
-                    }
-                }
-            } else {
-                Button(kind.name, systemImage: kind.shownSymbol) { createNote(kind: kind) }
-            }
-        }
+        .add(create, more: AnyView(KindsMenu(store: store) { createNote(kind: $0, template: $1) }))
     }
 
     private func newFolderButton(in parent: String) -> some View {
@@ -954,6 +931,31 @@ extension View {
 
     func pageBar(_ tool: PageTool = .none, sorts: Bool = false) -> some View {
         modifier(PageBar(tool: tool, sorts: sorts) { EmptyView() })
+    }
+}
+
+/// New note's long press: a note of each kind, and of each of a kind's templates; then Clip
+/// copied link. Watches the store itself: the bar keeps the menu it was given as its page came
+/// in, which at launch is before the vault's kinds are read.
+private struct KindsMenu: View {
+    @ObservedObject var store: PhoneStore
+    let create: (NoteKinds.Kind, URL?) -> Void
+
+    var body: some View {
+        ForEach(store.kinds.offered) { kind in
+            let templates = store.templates(of: kind)
+            if templates.count > 1 {
+                Menu(kind.name, systemImage: kind.shownSymbol) {
+                    ForEach(templates, id: \.url) { template in
+                        Button(template.label) { create(kind, template.url) }
+                    }
+                }
+            } else {
+                Button(kind.name, systemImage: kind.shownSymbol) { create(kind, nil) }
+            }
+        }
+        Divider()
+        Button("Clip copied link", systemImage: "scissors") { store.clipCopiedLink() }
     }
 }
 
