@@ -230,18 +230,17 @@ final class Connections: ObservableObject {
                 }.value
             }
             var groups: [RecallGroup] = []
-            var groupsReadout: String?
             let asked = Date()
             if let week = self.week {
                 groups = await self.groups(for: week, model: model, index: index)
-                groupsReadout = groups.isEmpty ? nil : groups.map(\.counted).joined(separator: " · ")
             } else if let draft = self.draft {
-                (groups, groupsReadout) = await self.groups(for: draft, model: model, index: index)
+                groups = await self.groups(for: draft, model: model, index: index)
             }
+            let groupsReadout = groups.isEmpty ? nil : groups.map(\.counted).joined(separator: " · ")
             guard !Task.isCancelled else { return }
             if self.week != nil || self.draft != nil {
                 Trace.mark("groups \(note.name) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(groupsReadout ?? "none")" + groups.map { group in
-                    "\n    \(group.title): " + group.rows.prefix(6).map { $0.line?.text ?? $0.noteID }.joined(separator: " | ")
+                    "\n    \(group.title): " + group.rows.prefix(6).map { $0.line?.text ?? "\($0.noteID) [\($0.why ?? "")]" }.joined(separator: " | ")
                 }.joined())
             }
             if groups != self.groups { self.groups = groups }
@@ -290,44 +289,27 @@ final class Connections: ObservableObject {
         }.value
     }
 
-    /// What a draft shows, and how the readout says it: the notes on its topics, by kind.
-    private func groups(for draft: DraftRecall, model: VaultModel, index: SearchIndex) async -> ([RecallGroup], String?) {
+    /// What a draft shows: the sources and notes directly related to it, each with why.
+    private func groups(for draft: DraftRecall, model: VaultModel, index: SearchIndex) async -> [RecallGroup] {
         let note = self.note, typeProperty = model.store.kinds.property.lowercased()
+        let text = await Task.detached(priority: .userInitiated) { try? NoteReader.read(contentsOf: note.url) }.value
+        guard let text else { return [] }
+        let body = (text as NSString).substring(from: RecallHighlights.bodyStart(of: text))
+        let close = (try? await index.closest(to: body, of: note.id)) ?? []
         let reads = model.store.kinds.kinds.filter { $0.read != nil }
         let sourceTypes = Set(reads.map { $0.name.lowercased() })
         let readProperties = Set(reads.compactMap { $0.read?.lowercased() })
         let values = (try? await index.propertyValues(named: [typeProperty, "status", "topics", "date"] + readProperties)) ?? [:]
-        let named = values.compactMap { id, row in model.note(id).map { (note: $0, row: row) } }
+        // One close to it may have no properties at all.
+        let named = Set(values.keys).union(close.map(\.id)).compactMap { id in model.note(id).map { (note: $0, row: values[id] ?? [:]) } }
         return await Task.detached(priority: .userInitiated) {
-            guard let text = try? NoteReader.read(contentsOf: note.url) else { return ([], nil) }
-            var candidates = named.map { found, row in
+            let candidates = named.map { found, row in
                 DraftRecall.Candidate(id: found.id, name: found.name, type: row[typeProperty]?.first ?? "", status: row["status"]?.first ?? "",
                                       topics: (row["topics"] ?? []).compactMap(Recall.personName),
                                       day: row["date"]?.lazy.compactMap(Recall.day).first ?? Recall.day(found.name),
                                       read: readProperties.lazy.flatMap { row[$0] ?? [] }.compactMap(Recall.day).first)
             }
-            var topics = draft.topics
-            var weights = Dictionary(topics.map { ($0.lowercased(), 1) }, uniquingKeysWith: { first, _ in first })
-            if draft.week == nil {
-                var counts: [String: (name: String, count: Int)] = [:]
-                for topic in candidates.lazy.flatMap(\.topics) { counts[topic.lowercased(), default: (topic, 0)].count += 1 }
-                let finder = TopicFinder(topics: Array(counts.values))
-                if draft.findsTopics {
-                    let found = finder.topics(title: note.name, text: text)
-                    topics = found.map(\.name)
-                    weights = Dictionary(found.map { ($0.name.lowercased(), $0.weight) }, uniquingKeysWith: { first, _ in first })
-                }
-                // Other ideas seldom name topics either.
-                if !weights.isEmpty {
-                    let urls = Dictionary(named.map { ($0.note.id, $0.note.url) }, uniquingKeysWith: { first, _ in first })
-                    for index in candidates.indices where candidates[index].id != note.id && draft.mayNeedTopics(candidates[index]) {
-                        guard let url = urls[candidates[index].id], let text = try? NoteReader.read(contentsOf: url) else { continue }
-                        candidates[index].topics = finder.topics(title: candidates[index].name, text: text).map(\.name)
-                    }
-                }
-            }
-            let groups = draft.groups(id: note.id, candidates: candidates, weights: weights, links: WeekRecall.links(in: text), sourceTypes: sourceTypes)
-            return (groups, DraftRecall.readout(groups, topics: topics, areFound: draft.findsTopics))
+            return draft.groups(id: note.id, candidates: candidates, close: close, links: WeekRecall.links(in: text), sourceTypes: sourceTypes)
         }.value
     }
 
@@ -611,7 +593,7 @@ struct RelatedList: View {
                         let title = model.note(row.noteID)?.title ?? row.noteID
                         let day = row.day.map { Recall.shown(day: $0) }
                         return (id: row.id, text: row.line?.text ?? title,
-                                context: row.line.map { Self.from(title, $0.kind) } ?? day,
+                                context: row.line.map { Self.from(title, $0.kind) } ?? [day, row.why].compactMap { $0 }.joined(separator: " · "),
                                 open: { if let line = row.line { model.open(row.noteID, revealing: line.range) } else { open(row.noteID) } })
                     })
                 }
@@ -1199,7 +1181,9 @@ struct MarginList: View {
                                 open: { model.open(row.noteID, revealing: line.range) })
                     })
                 } else {
-                    section(group.title, count: group.rows.count, key: group.title, rows: group.rows.map { row in
+                    section(group.title, count: group.rows.count, key: group.title,
+                            why: Dictionary(group.rows.compactMap { row in row.why.map { (row.id, $0) } }, uniquingKeysWith: { first, _ in first }),
+                            rows: group.rows.map { row in
                         (id: row.id, title: model.note(row.noteID)?.title ?? row.noteID, date: row.day.flatMap(Recall.dayDate),
                          open: { open(row.noteID) })
                     })
@@ -1323,8 +1307,9 @@ struct MarginList: View {
         }
     }
 
-    /// Notes under a heading, one line each: the title, its date at the right.
-    private func section(_ title: String, count: Int, key: String,
+    /// Notes under a heading, one line each: the title, its date at the right; and below, why
+    /// it's there, for those (by ID) whose heading doesn't say.
+    private func section(_ title: String, count: Int, key: String, why: [String: String] = [:],
                          rows: [(id: String, title: String, date: Date?, open: () -> Void)]) -> some View {
         let all = showingAll.contains(key)
         return VStack(alignment: .leading, spacing: 2) {
@@ -1332,17 +1317,26 @@ struct MarginList: View {
                 .padding(.bottom, 2)
             ForEach(all ? rows : Array(rows.prefix(Self.shown)), id: \.id) { row in
                 Button(action: row.open) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(row.title)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Spacer(minLength: 4)
-                        if let date = row.date {
-                            Text(date, format: Self.dateFormat(date))
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(row.title)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            Spacer(minLength: 4)
+                            if let date = row.date {
+                                Text(date, format: Self.dateFormat(date))
+                                    .font(.caption)
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                            }
+                        }
+                        if let why = why[row.id] {
+                            Text(why)
                                 .font(.caption)
-                                .monospacedDigit()
                                 .foregroundStyle(.secondary)
-                                .fixedSize()
+                                .lineLimit(2)
+                                .padding(.bottom, 3)
                         }
                     }
                     .padding(.vertical, 2)

@@ -10,10 +10,13 @@ public struct RecallGroup: Equatable, Sendable, Identifiable {
         public var line: RecallHighlights.Line?
         /// The note's day, `yyyy-MM-dd`.
         public var day: String?
+        /// Why it's listed, if its heading doesn't say: "Both mention sidebar, Obsidian".
+        public var why: String?
         public var id: String { noteID + (line.map { "#\($0.range.location)" } ?? "") }
 
-        public init(noteID: Note.ID, line: RecallHighlights.Line? = nil, day: String? = nil) {
+        public init(noteID: Note.ID, line: RecallHighlights.Line? = nil, day: String? = nil, why: String? = nil) {
             self.noteID = noteID
+            self.why = why
             self.line = line
             self.day = day
         }

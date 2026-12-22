@@ -56,14 +56,13 @@ struct WeekAndDraftRecallTests {
 
     @Test func whatADraftIs() {
         #expect(draft("type: Blog post\nstatus: draft\ntopics: [\"[[Craft]]\"]")?.topics == ["Craft"])
-        #expect(draft("type: Blog post\nstatus: Idea")?.findsTopics == true)
+        #expect(draft("type: Blog post\nstatus: Idea")?.topics == [])
         #expect(draft("type: Blog post\nstatus: published") == nil)
         #expect(draft("status: draft") == nil)
         #expect(draft("type: Meeting\nstatus: draft") == nil)
         // A weeknote written on Sunday looks back on its week.
         let weeknote = draft("type: Blog post\nstatus: draft", "2026-12-20 - Weeknote - TBD")
         #expect(weeknote?.week?.monday == "2026-12-14")
-        #expect(weeknote?.findsTopics == false)
     }
 
     @Test func whatADraftShows() {
@@ -71,39 +70,55 @@ struct WeekAndDraftRecallTests {
             .init(id: "me", name: "Me", type: "Blog post", status: "draft", topics: ["Craft"]),
             .init(id: "s1", name: "Old source", type: "Media", topics: ["Craft"], read: "2026-01-02"),
             .init(id: "s2", name: "New source", type: "Media", topics: ["craft"], read: "2026-05-02"),
-            .init(id: "s3", name: "Both", type: "Media", topics: ["Craft", "Agile"], read: "2025-05-02"),
+            .init(id: "s3", name: "Close", type: "Media", read: "2025-05-02"),
             .init(id: "s4", name: "Linked", type: "Media", topics: ["Craft"]),
-            .init(id: "p", name: "Post", type: "Blog post", status: "published", topics: ["Agile"], day: "2026-03-01"),
-            .init(id: "x", name: "Given up", type: "Blog post", status: "abandoned", topics: ["Agile"]),
-            .init(id: "i", name: "Idea", type: "Blog post", status: "idea", topics: ["Agile"]),
-            .init(id: "m", name: "Meeting", type: "Meeting", topics: ["Craft"], day: "2026-12-15"),
-            .init(id: "t", name: "Craft", type: "Topic", topics: ["Craft"]),
+            .init(id: "p", name: "Out", type: "Blog post", status: "published", topics: ["Craft"]),
+            .init(id: "i", name: "Idea", type: "Blog post", status: "idea"),
+            .init(id: "some", name: "In common", type: "Blog post", status: "idea"),
+            .init(id: "big", name: "On a big topic", type: "Media", topics: ["Design"]),
+            .init(id: "big2", name: "On it, with something in common", type: "Media", topics: ["Design"]),
+            .init(id: "far", name: "On it, but not close", type: "Blog post", status: "idea", topics: ["Craft"]),
+            .init(id: "c", name: "Idea (conflict 2026-12-16 171608)", type: "Blog post", status: "idea"),
+            .init(id: "r", name: "Review", type: "Review"),
             .init(id: "n", name: "Elsewhere", type: "Media", topics: ["Food"], read: "2026-12-16"),
-        ]
-        let recall = draft("type: Blog post\nstatus: draft\ntopics: [Craft, Agile]")!
-        let groups = recall.groups(id: "me", candidates: candidates, weights: ["craft": 1, "agile": 1], links: ["linked"], sourceTypes: ["media"])
-        #expect(groups.map(\.title) == ["Sources", "Published", "Ideas and drafts", "Meetings"])
-        #expect(groups[0].rows.map(\.noteID) == ["s3", "s2", "s1"])
-        #expect(DraftRecall.readout(groups, topics: ["Craft", "Agile"], areFound: false)
-            == "3 sources · 1 published · 1 idea or draft · on Craft and Agile")
-        #expect(DraftRecall.readout([], topics: ["Craft"], areFound: true) == nil)
-
-        let weeknote = draft("type: Blog post\nstatus: draft", "2026-12-20 - Weeknote")!
-        let week = weeknote.groups(id: "me", candidates: candidates, weights: [:], links: [], sourceTypes: ["media"])
-        #expect(week.map(\.title) == ["Read that week", "That week’s meetings"])
-        #expect(week.map { $0.rows.map(\.noteID) } == [["n"], ["m"]])
+        ] + (0..<10).map { .init(id: "d\($0)", name: "D\($0)", type: "Media", topics: ["Design"]) }
+        let close = ["p", "s3", "i", "c", "r"].map { CloseNote(id: $0, score: $0 == "i" ? 0.3 : 0.5, isClose: true, words: ["sidebar", "Markdown"]) }
+            + ["some", "big2"].map { CloseNote(id: $0, score: 0.12, isClose: false, words: ["tabs"]) }
+        let groups = draft("type: Blog post\nstatus: draft\ntopics: [Craft, Design]")!
+            .groups(id: "me", candidates: candidates, close: close, links: ["linked"], sourceTypes: ["media"])
+        #expect(groups.map(\.title) == ["Sources", "Related notes"])
+        #expect(groups[0].rows.map(\.noteID) == ["s3", "big2", "s2", "s1"])
+        #expect(groups[0].rows.map(\.why) == ["Both mention sidebar, Markdown", "On Design; both mention tabs", "On Craft", "On Craft"])
+        #expect(groups[1].rows.map(\.noteID) == ["i"])
+        // It names no topics, and nothing's close: nothing's guessed.
+        #expect(draft("type: Blog post\nstatus: draft")!.groups(id: "me", candidates: candidates, close: [], links: [], sourceTypes: ["media"]).isEmpty)
+        let week = draft("type: Blog post\nstatus: draft", "2026-12-20 - Weeknote")!
+            .groups(id: "me", candidates: candidates, close: [], links: [], sourceTypes: ["media"])
+        #expect(week.map(\.title) == ["Read that week"])
+        #expect(week[0].rows.map(\.noteID) == ["n"])
     }
 
-    @Test func topicsInAText() {
-        let kinds = ["Service design", "Content design", "Graphic design", "Design systems", "Design history"]
-        let finder = TopicFinder(topics: kinds.map { ($0, 9) } + [("Design", 60), ("Craft", 8), ("Agile", 20), ("Rare", 1), ("GOV.UK", 6)])
-        let text = "---\ntopics: Agile Agile\n---\nService design is craft. Craft! Design design design. Rare rare rare.\n"
-            + "```\nagile agile\n```\nhttps://example.com/agile/agile Aircraft, once agile.\n"
-        #expect(finder.topics(title: "A post", text: text).map(\.name) == ["Craft", "Service design"])
-        #expect(finder.topics(title: "On GOV.UK", text: "").map(\.name) == ["GOV.UK"])
-        #expect(finder.topics(title: "Nothing", text: "to see").isEmpty)
-        // Only mentioned, beside what it's about.
-        let about = String(repeating: "Service design. ", count: 5) + "Craft, craft."
-        #expect(finder.topics(title: "Post", text: about).map(\.name) == ["Service design"])
+    @Test func closestByText() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Words of its own for each, to be long enough to compare.
+        func filler(_ name: String) -> String { (0..<50).map { "\(name)word\($0)" }.joined(separator: " ") }
+        let texts = [
+            "Draft": "A sidebar for Obsidian, with markdown and a palette, tabs too. " + filler("a"),
+            "Close": "The sidebar and palette, Markdown files from Obsidian, and tabs. " + filler("b"),
+            "One word": "Only the palette in common, of a painter's oils and canvas and varnish. " + filler("c"),
+            "Short": "Sidebar Obsidian markdown palette tabs",
+            "Unrelated": "Soup, with onions and stock and thyme and butter. " + filler("d"),
+            "More": "Bread and butter, varnish, onions, canvas. " + filler("e"),
+        ]
+        for (name, text) in texts { try text.write(to: folder.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8) }
+        let index = try SearchIndex(url: nil)
+        _ = try await index.update(notes: VaultScanner.scan(folder))
+        let found = try await index.closest(to: texts["Draft"]!, of: "Draft.md")
+        #expect(found.filter(\.isClose).map(\.id) == ["Close.md"])
+        let words = Set(found.first?.words ?? [])
+        #expect(!words.isEmpty && words.isSubset(of: ["sidebar", "Obsidian", "markdown", "palette", "tabs"]))
+        #expect(try await index.closest(to: "Too short", of: "Draft.md").isEmpty)
     }
 }
