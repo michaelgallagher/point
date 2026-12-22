@@ -443,7 +443,7 @@ struct RelatedReadout: View {
     var body: some View {
         if placement != .off, let readout = connections.readout {
             // Shows or hides the margin: beside the text, or over it where there's no room.
-            let isShown = marginFits ? model.store.showsMargin : model.marginOverNote == paneID
+            let isShown = marginFits ? model.showsMargin(inPane: paneID) : model.marginOverNote == paneID
             Button {
                 model.toggleMargin(inPane: paneID)
             } label: {
@@ -621,9 +621,9 @@ struct RelatedMargin: View {
             if !connections.isEmpty {
                 MarginBox(connections: connections, paneID: paneID, width: CGFloat(Widths.shared.margin),
                           room: max(geometry.size.height - model.topBarHeight - 24, 80), closesOnHover: true) {
-                    // Closing it hides the margin for every note, until shown again (the readout
-                    // under the properties, or View › Show Margin).
-                    model.store.showsMargin = false
+                    // Hidden for every note (in a split, on this side), until shown again (the
+                    // readout under the properties, or View › Show Margin).
+                    model.toggleMargin(inPane: paneID)
                 }
                 .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
                 .padding(.top, model.topBarHeight + 12)

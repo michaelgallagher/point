@@ -30,7 +30,7 @@ struct PaneView: View {
         if let index = model.paneIndex(paneID) {
             let pane = model.panes[index]
             let marginFits = self.marginFits(pane)
-            let marginNote = marginFits && model.store.showsMargin ? model.note(pane.tab.noteID) : nil
+            let marginNote = marginFits && model.showsMargin(inPane: paneID) ? model.note(pane.tab.noteID) : nil
             // The margin is part of the page, under the side's top bar with the note; your
             // notes beside a clip are a panel beside it, making the side narrower, bar and all.
             HStack(spacing: 0) {
@@ -52,9 +52,11 @@ struct PaneView: View {
             .onPreferenceChange(ReaderNotesSessionKey.self) { readerNotes = $0 }
             // Whether the margin has room beside the text, for what shows and hides it; and
             // once it has, or another note's here, it's no longer over the note.
-            .onChange(of: marginFits, initial: true) { _, fits in
-                if fits { model.sidesWithMarginRoom.insert(paneID) } else { model.sidesWithMarginRoom.remove(paneID) }
-                if fits, model.marginOverNote == paneID { model.marginOverNote = nil }
+            // (By side too: merging a split puts a new one in this view, with the same room.)
+            .onChange(of: MarginRoomKey(pane: paneID, fits: marginFits), initial: true) { old, new in
+                if old.pane != new.pane { model.sidesWithMarginRoom.remove(old.pane) }
+                if new.fits { model.sidesWithMarginRoom.insert(new.pane) } else { model.sidesWithMarginRoom.remove(new.pane) }
+                if new.fits, model.marginOverNote == new.pane { model.marginOverNote = nil }
             }
             .onChange(of: [pane.tab.id.uuidString, pane.tab.noteID ?? ""]) {
                 if model.marginOverNote == paneID { model.marginOverNote = nil }
@@ -78,6 +80,12 @@ struct PaneView: View {
             .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
             #endif
         }
+    }
+
+    /// A side, and whether the margin has room in it.
+    private struct MarginRoomKey: Equatable {
+        let pane: VaultModel.NotePane.ID
+        let fits: Bool
     }
 
     /// Whether this side has room for the note's margin beside its text, no narrower than

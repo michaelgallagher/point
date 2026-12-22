@@ -381,6 +381,8 @@ final class VaultModel: ObservableObject {
             noteRecentTab()
             if oldValue.count == 2, panes.count == 1 { noteSplitClosed(from: oldValue) }
             if oldValue.count == 1, panes.count == 2 { noteSplitOpened(from: oldValue) }
+            // The note that was showing keeps its margin; the new side starts without one.
+            if oldValue.count == 1, panes.count == 2 { splitMargins = store.showsMargin ? [oldValue[0].id] : [] }
             if oldValue.count != panes.count {
                 firstSideResized(firstSideWidth) // Its threshold changed.
                 if marginOverNote != nil { marginOverNote = nil }
@@ -443,6 +445,8 @@ final class VaultModel: ObservableObject {
         var current: [Int]
         var activePane: Int
         var place: String
+        /// Which sides of a split show the margin.
+        var margins: [Bool]?
     }
 
     private var savedStateKey: String? { root.map { "windowState." + VaultStore.vaultKey($0) } }
@@ -451,7 +455,8 @@ final class VaultModel: ObservableObject {
     func saveWindowState() {
         guard let key = savedStateKey, store.activeWindow == nil || store.activeWindow === self else { return }
         let saved = SavedWindow(tabs: panes.map { $0.tabs.map(\.noteID) }, current: panes.map(\.current),
-                                activePane: activePane, place: place.key)
+                                activePane: activePane, place: place.key,
+                                margins: isSplit ? panes.map { splitMargins.contains($0.id) } : nil)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: key) }
     }
 
@@ -476,6 +481,10 @@ final class VaultModel: ObservableObject {
         }
         panes = restored
         activePane = min(max(saved.activePane, 0), restored.count - 1)
+        if isSplit {
+            let shown = saved.margins ?? panes.indices.map { $0 == activePane && store.showsMargin }
+            splitMargins = Set(zip(panes, shown).filter(\.1).map(\.0.id))
+        }
     }
 
     private func tracePanes() {
@@ -1453,6 +1462,15 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// In a split, the sides showing the margin beside their text: each has its own, so showing
+    /// it on one leaves the other as it was. A note on its own goes by `VaultStore.showsMargin`.
+    @Published private var splitMargins: Set<NotePane.ID> = [] {
+        didSet { if splitMargins != oldValue { saveWindowState() } }
+    }
+
+    /// Whether a side shows the margin beside its text, where it has room.
+    func showsMargin(inPane pane: NotePane.ID) -> Bool { isSplit ? splitMargins.contains(pane) : store.showsMargin }
+
     /// A new note that starts as a template, filled in (with the name given, if any, as its
     /// title), in the folder being browsed.
     func createNote(fromTemplate url: URL, titled title: String?) {
@@ -1476,14 +1494,17 @@ final class VaultModel: ObservableObject {
     /// Whether the margin shows, beside the note being worked on or over it: what the menus say.
     var isMarginVisible: Bool {
         let side = panes[activePane].id
-        return sidesWithMarginRoom.contains(side) ? store.showsMargin : marginOverNote == side
+        return sidesWithMarginRoom.contains(side) ? showsMargin(inPane: side) : marginOverNote == side
     }
 
     /// Shows or hides the margin: beside every note, or over this side's where there's no room.
     func toggleMargin(inPane pane: NotePane.ID? = nil) {
         let side = pane ?? panes[activePane].id
-        if sidesWithMarginRoom.contains(side) { return store.showsMargin.toggle() }
-        if showsSidebarOverlay { showsSidebarOverlay = false }
+        if sidesWithMarginRoom.contains(side) {
+            guard isSplit else { return store.showsMargin.toggle() }
+            splitMargins.formSymmetricDifference([side])
+            return
+        }
         marginOverNote = marginOverNote == side ? nil : side
     }
 
