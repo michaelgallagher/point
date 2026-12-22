@@ -35,7 +35,9 @@ enum Closeness {
         var counts: [String: Int] = [:]
         var written: [String: String] = [:]
         for word in prose(text).split(whereSeparator: { !$0.isLetter && !$0.isNumber }) where word.count >= 3 {
-            let folded = word.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+            // Folding is slow, and plain letters have nothing to fold.
+            let lowered = word.lowercased()
+            let folded = lowered.utf8.allSatisfy { $0 < 128 } ? lowered : lowered.folding(options: .diacriticInsensitive, locale: nil)
             guard !ignored.contains(folded), !folded.allSatisfy(\.isNumber) else { continue }
             counts[folded, default: 0] += 1
             if written[folded] == nil { written[folded] = String(word) }
@@ -99,7 +101,7 @@ extension SearchIndex {
         }.sorted { $0.score != $1.score ? $0.score > $1.score : $0.id < $1.id }
     }
 
-    private func noteCount() throws -> Int? { try db.query("SELECT count(*) FROM notes", []).first?[0] as? Int }
+    func noteCount() throws -> Int? { try db.query("SELECT count(*) FROM notes", []).first?[0] as? Int }
 
     /// The texts best matching a query, by the index's own ranking.
     private func texts(matching match: String) throws -> [(id: Note.ID, body: String)] {
@@ -113,7 +115,7 @@ extension SearchIndex {
     }
 
     /// How many notes have each word.
-    private func notesHaving(_ words: [String]) throws -> [String: Int] {
+    func notesHaving(_ words: [String]) throws -> [String: Int] {
         var having: [String: Int] = [:]
         for start in stride(from: 0, to: words.count, by: 400) {
             let batch = Array(words[start..<min(start + 400, words.count)])

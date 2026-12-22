@@ -2086,6 +2086,11 @@ final class FrameLog: NSObject {
     // the keyboard, text typed at the note's end or over a phrase, and the
     // start of the note as it is.
     case "open": model.selection = rest
+    case "popover": // A picture of the popover open now, to the file named.
+        DebugSnapshots.save(model.window?.childWindows?.first, to: URL(fileURLWithPath: rest))
+    case "topics": // What the note being worked on has for topics, in its text.
+        let text = model.selectedNote.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
+        Trace.mark("topics in the file: \(TopicSuggester.topics(in: Frontmatter.parse(text)).count), \(Frontmatter.parse(text)?.properties.map(\.key) ?? [])")
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
     case "properties": model.toggleProperties()
     case "sidebar": model.toggleNoteList()

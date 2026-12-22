@@ -1,3 +1,4 @@
+import IndexKit
 import SwiftUI
 import VaultKit
 
@@ -5,6 +6,8 @@ import VaultKit
 /// a popover. One the type expects and the note lacks is dashed ("+ people"). The rest are in
 /// the table, which ⋯ (or View › Show All Properties) opens. Tab from the title comes here:
 /// Tab and the arrows move along, Return opens one, and Tab past the end goes to the text.
+/// A note with no topics is offered one or two (see `TopicSuggester`), dashed with a sparkle:
+/// a click adds one.
 struct PropertyChipsRow: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
@@ -16,20 +19,33 @@ struct PropertyChipsRow: View {
     @State private var editing: String?
     /// The chip the keyboard is on.
     @State private var focused: String?
+    @StateObject private var topics = TopicSuggester()
 
     private static let addID = "+"
+
+    /// What the topics are worked out from anew: another note, its text arriving, or a new title.
+    private struct TopicsKey: Hashable {
+        let note: Note.ID, title: String, isLoaded: Bool
+    }
 
     var body: some View {
         let expected = model.store.expectedProperties(of: frontmatter)
         let shown = PropertyChips(frontmatter, title: session.note.title, order: expected.order, prompts: expected.prompts)
+        let offered = topics.offered(having: TopicSuggester.topics(in: frontmatter))
+        // Beside the note's topics (or the prompt for them), else last.
+        let topicsChip = shown.chips.first { $0.key.lowercased() == TopicSuggester.property }?.id ?? shown.chips.last?.id
+        let ids = shown.chips.flatMap { [$0.id] + ($0.id == topicsChip ? offered.map(Self.id) : []) }
         PropertyFlow(spacing: 5) {
             ForEach(shown.chips) { chip in
                 PropertyChipView(look: look(of: chip), isFocused: focused == chip.id, isOpen: editing == chip.id) { editing = chip.id }
                     .popover(isPresented: Binding(get: { editing == chip.id }, set: { if !$0, editing == chip.id { editing = nil } }), arrowEdge: .bottom) {
-                        ChipEditor(chip: chip, session: session, order: expected.order)
+                        ChipEditor(chip: chip, session: session, order: expected.order, topics: topics)
                             .environmentObject(model)
                     }
                     .contextMenu { menu(for: chip) }
+                if chip.id == topicsChip {
+                    ForEach(offered) { suggestion($0, order: expected.order) }
+                }
             }
             quiet("plus", help: "Add a property", isFocused: focused == Self.addID, action: add)
             if shown.others > 0 {
@@ -40,16 +56,35 @@ struct PropertyChipsRow: View {
         // The keyboard's here, not in the note's text, while a chip has it.
         .background {
             if focused != nil {
-                ChipKeys(press: { key in press(key, among: shown.chips.map(\.id) + [Self.addID]) }, leave: { if editing == nil { focused = nil } })
+                ChipKeys(press: { key in press(key, among: ids + [Self.addID], offered: offered, order: expected.order) }, leave: { if editing == nil { focused = nil } })
             }
         }
         #if DEBUG
-        .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugChip"))) { editing = $0.object as? String }
+        .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugChip"))) { note in
+            guard note.object as? String == "suggested" else { return editing = note.object as? String }
+            if let first = offered.first { TopicSuggester.add(first, to: session, order: expected.order) }
+        }
         #endif
+        .task(id: TopicsKey(note: session.note.id, title: session.note.title, isLoaded: session.isLoaded)) {
+            await topics.work(out: session, store: model.store)
+        }
         .onChange(of: entries) { _, _ in focused = shown.chips.first?.id ?? Self.addID }
     }
 
-    private func press(_ key: ChipKeys.Key, among ids: [String]) {
+    private static func id(of suggestion: TopicSuggestion) -> String { "topic: " + suggestion.id }
+
+    private func suggestion(_ suggestion: TopicSuggestion, order: [String]) -> some View {
+        PropertyChipView(look: .init(text: suggestion.name, help: suggestion.why, isSuggestion: true),
+                         isFocused: focused == Self.id(of: suggestion), isOpen: false) {
+            TopicSuggester.add(suggestion, to: session, order: order)
+        }
+        .contextMenu {
+            Button("Add to Topics") { TopicSuggester.add(suggestion, to: session, order: order) }
+            Button("Don’t Suggest for This Note") { topics.turnDown(suggestion, for: session.note.id, store: model.store) }
+        }
+    }
+
+    private func press(_ key: ChipKeys.Key, among ids: [String], offered: [TopicSuggestion], order: [String]) {
         guard let focused, let index = ids.firstIndex(of: focused) else { return self.focused = nil }
         switch key {
         case .next where index + 1 < ids.count: self.focused = ids[index + 1]
@@ -58,7 +93,16 @@ struct PropertyChipsRow: View {
             session.focusText()
         case .right: self.focused = ids[min(index + 1, ids.count - 1)]
         case .left: self.focused = ids[max(index - 1, 0)]
-        case .open: if focused == Self.addID { add() } else { editing = focused }
+        case .open:
+            if focused == Self.addID {
+                add()
+            } else if let taken = offered.first(where: { Self.id(of: $0) == focused }) {
+                // On to the next place, as this chip goes.
+                self.focused = index + 1 < ids.count ? ids[index + 1] : Self.addID
+                TopicSuggester.add(taken, to: session, order: order)
+            } else {
+                editing = focused
+            }
         }
     }
 
@@ -171,6 +215,9 @@ private struct PropertyChipView: View {
         var tint: Color?
         var help: String
         var isPrompt = false
+        /// Point's idea, not the note's: dashed, with a sparkle.
+        var isSuggestion = false
+        var isDashed: Bool { isPrompt || isSuggestion }
     }
 
     static let height: CGFloat = 22
@@ -187,6 +234,8 @@ private struct PropertyChipView: View {
             HStack(spacing: 4) {
                 if look.isPrompt {
                     Image(systemName: "plus").font(.system(size: 8, weight: .bold))
+                } else if look.isSuggestion {
+                    Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.accentColor)
                 } else if let symbol = look.symbol {
                     Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
                 }
@@ -194,13 +243,13 @@ private struct PropertyChipView: View {
                 Text(look.text).lineLimit(1).truncationMode(.tail)
             }
             .font(.callout)
-            .foregroundStyle(look.isPrompt ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .foregroundStyle(look.isDashed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .padding(.horizontal, 9)
             .frame(height: Self.height)
             .frame(maxWidth: Self.widest, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .background {
-                if look.isPrompt {
+                if look.isDashed {
                     Capsule().strokeBorder(Color.secondary.opacity(isHovering || isOpen ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
                 } else {
                     Capsule().fill((look.tint ?? .primary).opacity((look.tint == nil ? 0.06 : 0.14) + (isHovering || isOpen ? 0.06 : 0)))
@@ -223,6 +272,7 @@ private struct ChipEditor: View {
     let chip: PropertyChips.Chip
     @ObservedObject var session: EditorSession
     let order: [String]
+    @ObservedObject var topics: TopicSuggester
 
     /// The property, or an empty one of the vault's type for one the note lacks.
     private var property: Frontmatter.Property {
@@ -251,9 +301,32 @@ private struct ChipEditor: View {
                     .environment(\.editsInPopover, true)
                     .frame(maxWidth: .infinity, minHeight: type == .checkbox || kind?.type == .rating ? 22 : 84, alignment: .topLeading)
             }
+            if chip.key.lowercased() == TopicSuggester.property { suggested }
         }
         .padding(12)
         .frame(width: type == .date ? nil : 280, alignment: .leading)
+    }
+
+    /// Topics it might be on too, from its text as it is now.
+    @ViewBuilder private var suggested: some View {
+        let listed = topics.listed(having: TopicSuggester.topics(in: session.frontmatter))
+        Group {
+            if !listed.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Suggested")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    PropertyFlow(spacing: 5) {
+                        ForEach(listed) { suggestion in
+                            PropertyChipView(look: .init(text: suggestion.name, help: suggestion.why, isSuggestion: true), isFocused: false, isOpen: false) {
+                                TopicSuggester.add(suggestion, to: session, order: order)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task { await topics.work(out: session, store: model.store) }
     }
 
     /// The values to pick from: a choice's own, or, for text a vault gives only a few values

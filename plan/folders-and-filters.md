@@ -61,7 +61,7 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 5. Properties as chips, and `updated` kept by Point. *Built 22 December. The type's template sets the order, and at most three missing ones are asked for: the date, lists, people and choices. `created`, `updated`, a repeated title and empty properties stay in the table (⌥⌘P).*
 6. The palette. *Built 22 December: a compact panel under the note's bar, in its middle (no button: ⌘E), with a footer of keys and Change Keybinding (⌘↩). ⌘1 to ⌘4 still narrow it, and a menu in the field shows them. A start page keeps the roomier version. Not done: submenus beside the palette; a further step still replaces the list.*
 
-Later: the iPhone; topic suggestions; the look.
+Later: the iPhone; the look.
 
 ## After the plan
 
@@ -81,6 +81,11 @@ Later: the iPhone; topic suggestions; the look.
   - The line under the chips says what's most use first: last time, what's still open, then the rest.
   - The sidebar always shows beside the note, and the window widens for it. It used to slide over the note in a narrow window. That was dropped the same day: hiding the sidebar could make the window narrow, and it then came back in the other form.
 - **In a split, each side has its own margin.** Showing it on one leaves the other alone, and a new side starts without it. A note on its own goes by the last choice made for one.
+- **Topic suggestions** (`TopicSuggestion`, 22 December). A note with no topics is offered one or two beside `+ topics`, dashed with a sparkle. A click adds one, and nothing is written otherwise. Right-click has Don't Suggest for This Note, kept on this Mac only. Editing the topics lists up to four, less sure ones too.
+  - *How:* the 12 notes most like it vote with their topics, by shared words (titles counting more), and a topic the note names gets a little extra. Only topics on three or more notes, and only for types where at least two in five notes have topics, so not daily or weekly notes or recipes.
+  - *How often it's right,* with real notes' own topics hidden: 78% of those offered, for 45% of notes; 61% of those listed while editing. `TopicSuggestionsTests` measures it again on any vault.
+  - Worked out as a note opens or its title changes, in the background, not as it's typed in: the chips would move the text.
+  - *Not done:* notes with no properties at all, and the iPhone.
 - **File names** are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
 - **The palette** opens a tenth of the way down the window, less in a short one.
 - **The margin comes and goes** with a fade, the text sliding to its new place (laid out once, then moved, so a long note costs no more). It has no scroll bar, and doesn't scroll, when everything fits.
