@@ -30,6 +30,7 @@ Part of [the plan](../PLAN.md). Replaces part 1 (Collections) of [Collections an
 - Up to three properties, each a menu of its values with counts, a search field when there are many, and the notes without one ("No topic").
 - **Which three:** Point picks from properties many of the folder's notes have, with values that repeat and that split the list. Once picked, they stay until changed for that folder. The rest are behind ⋯.
 - **No good candidates, no row.**
+- **Filtering looks in the folders inside a folder too.** Unfiltered, its list is only its own notes.
 - The filter field stays, for anything the row doesn't do.
 - **Save** shows when a filter is on: a name (suggested), an icon, and where it goes. Opened and changed, a saved filter offers Update or Save as new. A new note made in one starts with its values.
 
@@ -55,8 +56,8 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 
 1. The working copy of the vault, reorganised (details kept privately). *Done 22 December, but for the work folder.*
 2. Clips to Sources. *Built 22 December.*
-3. The sidebar, folder icons, the filter row, saved filters.
-4. Recall's list markers.
+3. The sidebar, folder icons, the filter row, saved filters. *Built 22 December.*
+4. Recall's list markers. *Built 22 December: `- !`, `- ?` and `- ~`. They can't be ticked, so they're carried from the three newest meetings only.*
 5. Properties as chips.
 6. The palette.
 

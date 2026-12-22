@@ -6,6 +6,8 @@ import Foundation
 ///
 /// The rules, in a note's text (below its properties, outside code blocks):
 /// - **Open:** an unticked to-do, `- [ ] Send Sam the brief`. Ticked ones (`- [x]`) are done.
+/// - **Marked:** a list item starting with a mark: `- ! Call Sam` is a to-do, `- ? Who signs it
+///   off` a question to ask, `- ~ Draft the brief` in progress. One struck through is done.
 /// - **Action:** each line under a heading that names next steps (with "next time", "next step",
 ///   "action", "follow up", "to do", "decision", "agreed", "outcome", "takeaway" or "blocker" in
 ///   it), as a Markdown heading, a line in bold, or a short line ending in a colon, until the
@@ -16,6 +18,8 @@ import Foundation
 public struct RecallHighlights: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case open, action, decision
+        /// `- !`, `- ?` and `- ~`.
+        case marked, question, inProgress
     }
 
     public struct Line: Equatable, Sendable, Identifiable {
@@ -58,7 +62,12 @@ public struct RecallHighlights: Equatable, Sendable {
                 lines.append(Line(text: text, kind: kind, range: range))
             }
             if let task = Self.task(trimmed) {
-                if !task.done { add(task.text, .open) }
+                // Its mark, if it has one too, says no more than the box does.
+                if !task.done { add(Self.mark(task.text)?.text ?? task.text, .open) }
+                continue
+            }
+            if trimmed != Self.withoutMarker(trimmed), let marked = Self.mark(Self.withoutMarker(trimmed)) {
+                if !(marked.text.hasPrefix("~~") && marked.text.hasSuffix("~~")) { add(marked.text, marked.kind) }
                 continue
             }
             let plain = Self.withoutMarker(trimmed)
@@ -86,13 +95,18 @@ public struct RecallHighlights: Equatable, Sendable {
         public var id: String { noteID + "#\(line.range.location)" }
     }
 
-    /// The open to-dos across earlier notes, given newest first: each once (as it was last
-    /// written), newest first.
+    /// How many of the newest notes marks are carried from: unlike a to-do's box, a mark
+    /// (`- !`) is never ticked, so an old one says little about what's open now.
+    public static let marksReach = 3
+
+    /// What's open across earlier notes, given newest first: each once (as it was last
+    /// written), newest first. To-dos from all of them; marks from the newest few.
     public static func stillOpen(in notes: [(id: String, text: String)]) -> [Carried] {
         var seen = Set<String>()
         var carried: [Carried] = []
-        for note in notes {
-            for line in RecallHighlights(text: note.text).open where seen.insert(normalised(line.text)).inserted {
+        for (index, note) in notes.enumerated() {
+            let kinds: Set<Kind> = index < marksReach ? [.open, .marked, .question, .inProgress] : [.open]
+            for line in RecallHighlights(text: note.text).lines where kinds.contains(line.kind) && seen.insert(normalised(line.text)).inserted {
                 carried.append(Carried(noteID: note.id, line: line))
             }
         }
@@ -142,6 +156,14 @@ public struct RecallHighlights: Equatable, Sendable {
         guard let match = line.range(of: #"^(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s*"#, options: .regularExpression) else { return nil }
         let marker = line[match].lowercased()
         return (marker.contains("[x]"), String(line[match.upperBound...]))
+    }
+
+    /// `! text`, `? text` or `~ text`, as a list item says it: what it marks, and its text.
+    static func mark(_ item: String) -> (kind: Kind, text: String)? {
+        let kinds: [Character: Kind] = ["!": .marked, "?": .question, "~": .inProgress]
+        guard let first = item.first, let kind = kinds[first], item.dropFirst().first == " " else { return nil }
+        let text = item.dropFirst().trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : (kind, text)
     }
 
     /// A list item's text without its marker (`- `, `* `, `1. `), or the line as it is.

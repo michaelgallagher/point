@@ -67,4 +67,15 @@ struct RecallHighlightsTests {
         #expect(open.map(\.line.text) == ["Send Sam the brief", "Plan the offsite", "Ask about budget"])
         #expect(open.map(\.noteID) == ["2026-12-14 Sam.md", "2026-12-14 Sam.md", "2026-12-07 Sam.md"])
     }
+
+    @Test func readsMarks() {
+        let found = RecallHighlights(text: "- ! Call Sam\n  * ? Who signs it off\n- ~ Drafting the brief\n- ~~dropped~~\n- ! ~~Done already~~\n- [ ] ! Book a room\n- $ An idea\n! Not a list\n- !important")
+        #expect(found.lines.map(\.text) == ["Call Sam", "Who signs it off", "Drafting the brief", "Book a room"])
+        #expect(found.lines.map(\.kind) == [.marked, .question, .inProgress, .open])
+    }
+
+    @Test func marksAreCarriedFromTheNewestOnly() {
+        let notes = (1...5).map { (id: "\($0)", text: "- ! Mark \($0)\n- [ ] Box \($0)") }
+        #expect(RecallHighlights.stillOpen(in: notes).map(\.line.text) == ["Mark 1", "Box 1", "Mark 2", "Box 2", "Mark 3", "Box 3", "Box 4", "Box 5"])
+    }
 }

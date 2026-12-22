@@ -482,7 +482,7 @@ struct RelatedList: View {
                     }
                     let meetings = connections.stillOpen.map { carried in
                         let from = model.note(carried.noteID).flatMap { note in Recall.day(note.name).map { "From " + Recall.shown(day: $0) } ?? "From " + note.title }
-                        return (id: carried.id, text: carried.line.text, context: from,
+                        return (id: carried.id, text: carried.line.text, context: Self.from(from, carried.line.kind),
                                 open: { model.open(carried.noteID, revealing: carried.line.range) })
                     }
                     lines("Still open", key: "still open", items: weekly + meetings)
@@ -600,10 +600,19 @@ struct RelatedList: View {
     /// need nothing.
     static func label(_ kind: RecallHighlights.Kind) -> String? {
         switch kind {
-        case .open: "To do"
+        case .open, .marked: "To do"
+        case .question: "Question"
+        case .inProgress: "In progress"
         case .decision: "Decided"
         case .action: nil
         }
+    }
+
+    /// Where an open item is from, and what it is if not a to-do: "From 3 December · Question".
+    static func from(_ from: String?, _ kind: RecallHighlights.Kind) -> String? {
+        let what = kind == .question || kind == .inProgress ? label(kind) : nil
+        let parts = [from, what].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
@@ -1118,7 +1127,7 @@ struct MarginList: View {
         }
         let meetings = connections.stillOpen.map { carried in
             let from = model.note(carried.noteID).flatMap { note in Recall.day(note.name).map { "From " + Recall.shown(day: $0) } ?? note.title } ?? ""
-            return (id: carried.id, text: carried.line.text, from: from,
+            return (id: carried.id, text: carried.line.text, from: RelatedList.from(from, carried.line.kind) ?? "",
                     open: { model.open(carried.noteID, revealing: carried.line.range) })
         }
         let items = weekly + meetings
