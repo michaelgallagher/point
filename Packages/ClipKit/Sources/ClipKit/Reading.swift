@@ -159,13 +159,20 @@ public enum ReaderFormats {
     /// `format` (by property name, lowercased, as `SearchIndex.propertyValues(named:)` gives).
     public static func used(in values: [String: [String: [String]]], kinds: NoteKinds) -> [String] {
         guard let clips = Clipping.kind(in: kinds) else { return [] }
-        var counts: [String: (name: String, count: Int)] = [:]
+        // Each spelling counted, so the one shown is the one used most (then the first by
+        // name), whatever order the notes come in.
+        var counts: [String: [String: Int]] = [:]
         for properties in values.values {
             guard let type = properties[kinds.property.lowercased()]?.first, type.caseInsensitiveCompare(clips.name) == .orderedSame,
                   let format = properties[property]?.first, !format.isEmpty else { continue }
-            counts[format.lowercased(), default: (format, 0)].count += 1
+            counts[format.lowercased(), default: [:]][format, default: 0] += 1
         }
-        return counts.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name < $1.name }.map(\.name)
+        func mostFirst(_ a: (name: String, count: Int), _ b: (name: String, count: Int)) -> Bool {
+            a.count != b.count ? a.count > b.count : a.name < b.name
+        }
+        return counts.values.compactMap { spellings in
+            spellings.map { (name: $0.key, count: $0.value) }.min(by: mostFirst).map { ($0.name, spellings.values.reduce(0, +)) }
+        }.sorted(by: mostFirst).map(\.name)
     }
 
     /// The formats to offer: the clipper's, then those the vault's notes use, most used first,
