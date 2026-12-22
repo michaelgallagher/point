@@ -346,9 +346,8 @@ private struct NoteList: View {
 
     private func pick(_ suggestion: VaultModel.FilterSuggestion) {
         model.pickFilterSuggestion(suggestion)
-        highlighted = nil
-        // Picked with nothing typed: they'd only open again, over what it found. (↓ does.)
-        if filterAtTop { dismissed = true }
+        // At the top they stay, ticked, to pick more: Escape or a click elsewhere puts them away.
+        if !filterAtTop { highlighted = nil }
     }
 
     /// The field, and at the foot of two columns the filter and sort buttons beside it. (At the
@@ -425,6 +424,8 @@ private struct NoteList: View {
                     .padding(.leading, NoteListTopBar.titleInset)
                     .padding(.trailing, Self.fieldPadding)
                     .padding(.top, Self.topControlsGap + Self.fieldHeight + 4)
+                    // Room for its shadow, or the clip below cuts it off in a line.
+                    .padding(.bottom, 40)
             }
         }
     }
@@ -921,7 +922,7 @@ private struct FilterSuggestionList: View {
                 HStack(spacing: 8) {
                     Image(systemName: suggestion.symbol)
                         .frame(width: 16)
-                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : suggestion.isPicked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     Text(suggestion.label)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -939,6 +940,7 @@ private struct FilterSuggestionList: View {
                 .contentShape(Rectangle())
                 .onHover { if $0 { highlighted = index } }
                 .onTapGesture { pick(suggestion) }
+                .accessibilityAddTraits(suggestion.isPicked ? [.isButton, .isSelected] : .isButton)
             }
         }
         .padding(5)

@@ -1863,6 +1863,8 @@ final class VaultModel: ObservableObject {
         var label: String
         var symbol: String
         var count: Int?
+        /// Filtering already: shown ticked, and picked again, taken away.
+        var isPicked = false
         var id: String { term }
     }
 
@@ -1877,6 +1879,8 @@ final class VaultModel: ObservableObject {
         // A lone `#` or `@` lists the tags or the times.
         guard !body.isEmpty else { return [] }
         let facets = filterFacets ?? FilterFacets()
+        // A box to tick, where they stay to pick several.
+        let valueSymbol = browsingStyle == .twoColumns && Self.filtersAtTop ? "square" : "list.bullet"
         var found: [FilterSuggestion] = []
         func add(_ term: String, _ symbol: String, _ count: Int? = nil) {
             let term = negated ? "-" + term : term
@@ -1903,7 +1907,7 @@ final class VaultModel: ObservableObject {
                 }
             }
             all.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.value.count > $1.value.count }
-                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), "list.bullet", $0.value.count) }
+                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), valueSymbol, $0.value.count) }
         }
         if body.hasPrefix("#") {
             tags(String(body.dropFirst()), limit: limit)
@@ -1931,18 +1935,21 @@ final class VaultModel: ObservableObject {
         return Array(found.prefix(limit))
     }
 
-    /// The most used values of each property offered here, a few of each, that aren't picked.
+    /// The most used values of each property offered here, a few of each, and any others picked,
+    /// with those picked ticked.
     private func startingSuggestions(limit: Int) -> [FilterSuggestion] {
         guard let facets = filterFacets else { return [] }
         let offered = offeredFilters.compactMap { facets.property($0) }
         guard !offered.isEmpty else { return [] }
         return offered.flatMap { property in
-            property.values.lazy.map { value in
+            let most = max(2, limit / offered.count)
+            return property.values.enumerated().compactMap { index, value -> FilterSuggestion? in
                 let term = FilterText.term(property: property.name, is: value.value)
-                return FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: "list.bullet", count: value.count)
+                let isPicked = hasFilterToken(term)
+                guard index < most || isPicked else { return nil }
+                return FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: isPicked ? "checkmark.square.fill" : "square",
+                                        count: value.count, isPicked: isPicked)
             }
-            .filter { !self.hasFilterToken($0.term) }
-            .prefix(max(2, limit / offered.count))
         }
     }
 
@@ -1950,7 +1957,7 @@ final class VaultModel: ObservableObject {
     func pickFilterSuggestion(_ suggestion: FilterSuggestion) {
         var words = FilterText.tokens(noteFilter)
         if !words.isEmpty { words.removeLast() }
-        addFilterToken(suggestion.term)
+        if suggestion.isPicked { toggleFilterToken(suggestion.term) } else { addFilterToken(suggestion.term) }
         noteFilter = words.isEmpty ? "" : words.joined(separator: " ") + " "
     }
 
