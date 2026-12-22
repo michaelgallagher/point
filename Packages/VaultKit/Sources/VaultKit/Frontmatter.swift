@@ -34,6 +34,9 @@ public struct Frontmatter: Equatable, Sendable {
     public var body: String
     public var properties: [Property]
 
+    /// A note's that has none, to offer it some.
+    public static let none = Frontmatter(range: NSRange(location: 0, length: 0), body: "", properties: [])
+
     /// Finds frontmatter at the very start of a note.
     public static func parse(_ text: String) -> Frontmatter? {
         let ns = text as NSString

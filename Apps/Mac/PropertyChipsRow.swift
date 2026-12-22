@@ -7,12 +7,14 @@ import VaultKit
 /// the table, which ⋯ (or View › Show All Properties) opens. Tab from the title comes here:
 /// Tab and the arrows move along, Return opens one, and Tab past the end goes to the text.
 /// A note with no topics is offered one or two (see `TopicSuggester`), dashed with a sparkle:
-/// a click adds one.
+/// a click adds one. A note with no properties has the row too, to give it some.
 struct PropertyChipsRow: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
     @ObservedObject var session: EditorSession
     let entries: Int
+    /// A note with nothing to show: it's asked for its type, and there's no table to open.
+    var isBare = false
     let showAll: () -> Void
 
     /// The chip being edited, by its ID.
@@ -30,7 +32,8 @@ struct PropertyChipsRow: View {
 
     var body: some View {
         let expected = model.store.expectedProperties(of: frontmatter)
-        let shown = PropertyChips(frontmatter, title: session.note.title, order: expected.order, prompts: expected.prompts)
+        let shown = PropertyChips(frontmatter, title: session.note.title, order: expected.order,
+                                  prompts: expected.prompts + (isBare ? [model.store.kinds.property] : []))
         let offered = topics.offered(having: TopicSuggester.topics(in: frontmatter))
         // Beside the note's topics (or the prompt for them), else last.
         let topicsChip = shown.chips.first { $0.key.lowercased() == TopicSuggester.property }?.id ?? shown.chips.last?.id
@@ -48,7 +51,7 @@ struct PropertyChipsRow: View {
                 }
             }
             quiet("plus", help: "Add a property", isFocused: focused == Self.addID, action: add)
-            if shown.others > 0 {
+            if shown.others > 0, !isBare {
                 quiet("ellipsis", help: "Show all \(frontmatter.properties.count) properties", isFocused: false, action: showAll)
             }
         }
@@ -133,7 +136,7 @@ struct PropertyChipsRow: View {
             Button("Delete Property", role: .destructive) { session.removeProperty(property.key) }
             Divider()
         }
-        Button("Show All Properties", action: showAll)
+        if !isBare { Button("Show All Properties", action: showAll) }
     }
 
     private func links(of property: Frontmatter.Property) -> [PropertyLink] {
