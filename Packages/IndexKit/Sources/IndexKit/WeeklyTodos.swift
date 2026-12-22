@@ -55,18 +55,31 @@ public enum WeeklyTodos {
     public static let recentWeeks = 4
 
     /// The open items, from weekly notes given newest first: those in the `recent` newest,
-    /// newest first, then in the order written.
-    public static func open(in weeks: [(id: String, text: String)], recent: Int = recentWeeks) -> [Item] {
+    /// newest first, then in the order written. One written more than once in a week (planned,
+    /// then under its day) is done if any of them is ticked.
+    ///
+    /// Leaving out the standing ones: those ticked in an earlier week and back again, as a
+    /// template's are ("Tidy the inbox"), aren't left over from anything.
+    public static func open(in weeks: [(id: String, text: String)], recent: Int = recentWeeks,
+                            leavingOutStanding: Bool = false) -> [Item] {
         var decided = Set<String>()
-        var open: [Item] = []
+        var open: [(key: String, item: Item)] = []
+        var standing = Set<String>()
         // Older weeks can't add an open item, only tell which items were ticked; none needed past these.
         for week in weeks.prefix(recent) {
-            for task in tasks(in: week.text) {
-                guard decided.insert(RecallHighlights.normalised(task.text)).inserted else { continue }
-                if !task.done { open.append(Item(noteID: week.id, text: task.text, range: task.range)) }
+            let tasks = tasks(in: week.text).map { (key: key($0.text), task: $0) }
+            let done = Set(tasks.filter(\.task.done).map(\.key))
+            standing.formUnion(done.intersection(decided))
+            for (key, task) in tasks where decided.insert(key).inserted && !done.contains(key) {
+                open.append((key, Item(noteID: week.id, text: RecallHighlights.mark(task.text)?.text ?? task.text, range: task.range)))
             }
         }
-        return open
+        return open.filter { !leavingOutStanding || !standing.contains($0.key) }.map(\.item)
+    }
+
+    /// For telling one item from another, whatever its mark: "~ Call Sam" is "Call Sam".
+    static func key(_ text: String) -> String {
+        RecallHighlights.normalised(RecallHighlights.mark(text)?.text ?? text)
     }
 
     /// The items naming any of `names` (people or topics, as their notes are named): by a

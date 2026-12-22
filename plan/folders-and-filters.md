@@ -50,7 +50,7 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 ## Recall
 
 - **Read the list markers:** `- !` is an action and `- ?` a question. They're in far more meetings than to-do boxes are.
-- After a week of use: posts (sources and meetings on their topics) and weekly notes (the week's meetings, what isn't done).
+- Posts (sources and meetings on their topics) and weekly notes (the week's meetings, what isn't done): built 22 December, see [After the plan](#after-the-plan).
 
 ## Order
 
@@ -70,3 +70,6 @@ Later: the iPhone; the margin when there's no room for it; splits; file names; t
 - **People in chips** are a first name and initial ("Sam L"), unless two people would be alike.
 - **The margin** takes room only when the note has something for it.
 - **Chips first, then search.** In two columns, the bar's filter button shows and hides the row of chips (kept for next time). A search icon after the chips opens the field under them, as ⇧⌘F does; Escape clears it, then closes it. Going elsewhere closes it too.
+- **A weekly note's margin** (`WeekRecall`) shows what the four weeks before left unticked, what came out of the week's meetings (to-dos, `!`, `?` and `~`, lines under a next-steps heading), and any of those meetings it doesn't link to. Whatever the note already has is left out, as a to-do or a plain bullet. So is what's ticked one week and back the next, as a template's to-dos are. A note made at the weekend is for the week ahead. A past week doesn't say what wasn't done before it.
+- **A draft's or idea's margin** (`DraftRecall`, by `status`) shows sources, published posts, ideas and drafts, meetings and other notes on its topics, each kind apart, those sharing most first, then the newest; not those it links to already. Few drafts name topics, so without any they're found in its title and text (`TopicFinder`): the vault's own topics, on at least five notes, but not broad ones like "Design" that many others are kinds of. A weeknote draft shows its week instead: what was read, and the meetings.
+- **Still open** counts a to-do as done if it's ticked anywhere in the newest week that has it: they're often planned at the top, then ticked under a day.
