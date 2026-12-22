@@ -6,6 +6,7 @@ struct ContentView: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var store: VaultStore
     @State private var isAddingProperty = false
+    @ObservedObject private var widths = Widths.shared
 
     /// The sidebar and the notes, in the window's own split view (see `SidebarSplitController`).
     private var splitView: some View {
@@ -35,7 +36,7 @@ struct ContentView: View {
                     // Scrolling up under its bar (the window buttons), softly blurred.
                     PlaceTreeColumn()
                         .overlay(alignment: .top) { SidebarTopBar() }
-                } side: {
+                } side: { _ in
                     NoteList(filterTools: model.filterTools, includesPlaces: false)
                         .overlay(alignment: .top) { NoteListTopBar(filterTools: model.filterTools, listCount: model.listCount) }
                         // The notes in the page's colour, the tree alone in the sidebar's grey,
@@ -58,12 +59,13 @@ struct ContentView: View {
         Group {
             // One side or two, in the same view, so the left side's note stays as it is when
             // the right side closes (and can slide to its new place).
-            SideBySide(minimumWidths: model.notesSplitMinimums, showsSide: model.isSplit, sideDrawsDivider: true) {
+            // One above the other where the notes are too narrow for two.
+            SideBySide(minimumWidths: model.notesSplitMinimums, showsSide: model.isSplit, sideDrawsDivider: true, stacks: widths.stacksSplit) {
                 PaneView(paneID: model.panes[0].id)
-            } side: {
+            } side: { isStacked in
                 if model.isSplit {
-                    SlidingSide(slideOffset: model.sideSlideOffset,
-                                content: PaneView(paneID: model.panes[1].id)
+                    SlidingSide(slideOffset: model.sideSlideOffset, isStacked: isStacked,
+                                content: PaneView(paneID: model.panes[1].id, isBelow: isStacked)
                                     .environmentObject(model).environmentObject(store))
                 }
             }
@@ -277,6 +279,8 @@ private struct SidebarOverlay: View {
                     .padding([.leading, .bottom], 8)
             }
         }
+        // From the window's top, as the note is: its own padding clears the bar.
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear(perform: watchEscape)
         .onDisappear {
             if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }

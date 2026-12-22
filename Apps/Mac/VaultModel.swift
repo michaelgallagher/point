@@ -381,7 +381,10 @@ final class VaultModel: ObservableObject {
             noteRecentTab()
             if oldValue.count == 2, panes.count == 1 { noteSplitClosed(from: oldValue) }
             if oldValue.count == 1, panes.count == 2 { noteSplitOpened(from: oldValue) }
-            if oldValue.count != panes.count { firstSideResized(firstSideWidth) } // Its threshold changed.
+            if oldValue.count != panes.count {
+                firstSideResized(firstSideWidth) // Its threshold changed.
+                if marginOverNote != nil { marginOverNote = nil }
+            }
         }
     }
 
@@ -393,7 +396,7 @@ final class VaultModel: ObservableObject {
     /// stays on the left; all of it, if it moves to the right), and the new right side slides
     /// in from the window's edge.
     private func noteSplitOpened(from old: [NotePane]) {
-        guard window?.isVisible == true else { return }
+        guard window?.isVisible == true, !stacksSplit else { return }
         let staysLeft = panes[0].id == old[0].id
         sideSlideOffset = sidebarSplit.slideForSplitOpening(leftStays: staysLeft)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.sideSlideOffset = nil }
@@ -402,7 +405,7 @@ final class VaultModel: ObservableObject {
     /// The split just closed (a side closed, its last tab closed or moved, or merged into
     /// tabs): the note left showing slides across to fill the window, rather than jumping.
     private func noteSplitClosed(from old: [NotePane]) {
-        guard window?.isVisible == true else { return }
+        guard window?.isVisible == true, !stacksSplit else { return }
         let left = panes[0]
         // The same side, or (merged into tabs) the side whose note is still showing.
         let wasOnRight = left.id == old[1].id || (left.id != old[0].id && old[1].tabs.contains { $0.id == left.tab.id })
@@ -592,6 +595,9 @@ final class VaultModel: ObservableObject {
     /// The width the sidebar shows at.
     @Published private(set) var sidebarWidth: CGFloat = 240
 
+    /// Whether a split's sides go one above the other: the notes are too narrow for two side by side.
+    var stacksSplit: Bool { Widths.shared.stacksSplit(in: sidebarSplit.notesWidth) }
+
     /// The narrowest each side of a split can be: the first wider while the sidebar's hidden,
     /// to leave its bar room beside the window buttons and the sidebar button.
     var notesSplitMinimums: (main: CGFloat, side: CGFloat) {
@@ -684,6 +690,7 @@ final class VaultModel: ObservableObject {
         if !showsNoteList, widthClass == .narrow, Widths.shared.collapsesAtNarrow {
             // One column, whatever it was laid out for when it hid.
             if layoutClass != .narrow { layoutClass = .narrow }
+            marginOverNote = nil // One thing over the note at a time.
             showsSidebarOverlay = true
             return
         }
@@ -1460,24 +1467,27 @@ final class VaultModel: ObservableObject {
 
     // MARK: Links to notes
 
-    /// Which sides of the window have the links panel open, when set since the window
-    /// opened; any other follows the last choice (`LinksPlacement.sidePanelKey`).
-    @Published private var linksPanelOpen: [NotePane.ID: Bool] = [:]
+    /// The side of the window with its margin over the note, where there's no room for it beside
+    /// the text (see `MarginOverNote`).
+    @Published var marginOverNote: NotePane.ID?
+    /// The sides with room for the margin beside the text, as each says (see `PaneView`).
+    var sidesWithMarginRoom: Set<NotePane.ID> = []
 
-    /// Whether this side of the window has the links panel open.
-    func isLinksPanelOpen(_ pane: NotePane.ID) -> Bool {
-        linksPanelOpen[pane] ?? UserDefaults.standard.bool(forKey: LinksPlacement.sidePanelKey)
+    /// Whether the margin shows, beside the note being worked on or over it: what the menus say.
+    var isMarginVisible: Bool {
+        let side = panes[activePane].id
+        return sidesWithMarginRoom.contains(side) ? store.showsMargin : marginOverNote == side
     }
 
-    /// Opens or closes the links panel on one side only. The choice becomes the default for
-    /// sides opened later, and the next launch; the other side keeps what it had.
-    func setLinksPanelOpen(_ open: Bool, for pane: NotePane.ID) {
-        for other in panes where linksPanelOpen[other.id] == nil { linksPanelOpen[other.id] = isLinksPanelOpen(other.id) }
-        linksPanelOpen[pane] = open
-        UserDefaults.standard.set(open, forKey: LinksPlacement.sidePanelKey)
+    /// Shows or hides the margin: beside every note, or over this side's where there's no room.
+    func toggleMargin(inPane pane: NotePane.ID? = nil) {
+        let side = pane ?? panes[activePane].id
+        if sidesWithMarginRoom.contains(side) { return store.showsMargin.toggle() }
+        if showsSidebarOverlay { showsSidebarOverlay = false }
+        marginOverNote = marginOverNote == side ? nil : side
     }
 
-    /// Each note's links, shared by its editor and the links panel beside it, so they're
+    /// Each note's links, shared by its editor and its margin, so they're
     /// asked for once. The last few notes' are kept, for going back and forth.
     func connections(for note: Note) -> Connections {
         if let found = connectionsCache[note.id], found.note.name == note.name { return found }

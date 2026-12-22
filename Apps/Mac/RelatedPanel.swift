@@ -10,9 +10,6 @@ import VaultKit
 final class Connections: ObservableObject {
     @Published private(set) var backlinks: [Backlink] = []
     @Published private(set) var mentions: [Mention] = []
-    /// The type the list is narrowed to, if any.
-    @Published var type: String? { didSet { if type != oldValue { rebuild() } } }
-    /// The list, narrowed to `type`.
     @Published private(set) var related = RelatedNotes.empty
     /// The line under the note's properties that opens the list, nil with nothing to show.
     @Published private(set) var readout: String?
@@ -318,25 +315,16 @@ final class Connections: ObservableObject {
     /// Ranks and groups what was found (quick: no lookups).
     private func rebuild() {
         guard let model else { return }
-        let make = { [note, recall, sharedIDs, sharedValues, backlinks, placement] (type: String?) in
-            RelatedNotes(noteID: note.id, recall: recall, sharedIDs: sharedIDs, values: sharedValues,
-                         title: { model.note($0)?.title }, name: { model.note($0)?.name },
-                         typeProperty: model.store.kinds.property, backlinks: backlinks, type: type, placement: placement)
-        }
-        let all = make(nil)
-        if let type, !all.types.contains(where: { $0.type.caseInsensitiveCompare(type) == .orderedSame }) {
-            self.type = nil // Rebuilds again.
-            return
-        }
-        let related = type == nil ? all : make(type)
-        if related != self.related { self.related = related }
-        // "Last time 14 December · 4 earlier meetings · 2 still open".
-        var readout = all.readout(ownType: ownType, unlinkedMentions: mentions.count, showsLastDay: lastTimeReadout == nil)
-        if let last = lastTimeReadout {
-            readout = ([last] + (readout.map { [$0] } ?? [])).joined(separator: " · ")
-        }
-        if let groupsReadout { readout = groupsReadout }
-        if let shown = readout, openCount > 0 { readout = shown + " · \(openCount.formatted()) still open" }
+        let all = RelatedNotes(noteID: note.id, recall: recall, sharedIDs: sharedIDs, values: sharedValues,
+                               title: { model.note($0)?.title }, name: { model.note($0)?.name },
+                               typeProperty: model.store.kinds.property, backlinks: backlinks, type: nil, placement: placement)
+        if all != related { related = all }
+        // "Last time 14 December · 2 still open · 4 earlier meetings": what's most use first, as
+        // a narrow window cuts its end off.
+        let rest = groupsReadout ?? all.readout(ownType: ownType, unlinkedMentions: mentions.count, showsLastDay: lastTimeReadout == nil)
+        let open = openCount > 0 ? "\(openCount.formatted()) still open" : nil
+        let parts = groupsReadout == nil && lastTimeReadout != nil ? [lastTimeReadout, open, rest] : [rest, open]
+        let readout = rest == nil && lastTimeReadout == nil ? nil : parts.compactMap { $0 }.joined(separator: " · ")
         if readout != self.readout { self.readout = readout }
         readoutIsRecall = all.sharedTotal > 0
         if isLoaded {
@@ -387,7 +375,7 @@ extension RelatedNotes.Placement {
 /// Where the related notes show, chosen in Settings › Notes.
 enum LinksPlacement: String, CaseIterable, Identifiable {
     /// In the margin beside the text, where a side of the window has room for it (see
-    /// `Widths.marginFits`); where it hasn't, in a panel sliding up over the note's bottom,
+    /// `Widths.marginFits`); where it hasn't, the margin slides over the note from the right,
     /// opened from the readout under the properties. (Earlier "bottom" and "side" choices
     /// read as this.)
     case margin
@@ -403,12 +391,6 @@ enum LinksPlacement: String, CaseIterable, Identifiable {
     static let key = "linksPlacement"
     @MainActor static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? defaultValue }
     static let defaultValue = LinksPlacement.margin
-    /// Whether the panel is open, in every window, until closed.
-    static let sidePanelKey = "showsLinksPanel"
-    static let sidePanelWidthKey = "linksPanelWidth"
-    /// The sliding panel's height, as last dragged.
-    static let stripHeightKey = "linksStripHeight"
-    static let defaultStripHeight: Double = 360
     /// How far the word count sits in from the note's edges, and how much room the note leaves
     /// below its text for it.
     static let inset: CGFloat = 14
@@ -447,8 +429,8 @@ struct BookmarkReadout: View {
 
 /// Under a note's properties (or its title, without any), what's related to it: "4 earlier
 /// meetings · last on 21 October", "23 notes on Org design", or with nothing shared, "12 links
-/// (articles by this person, mentions, and meetings with this person)". Clicking it opens the
-/// panel, or closes it. Nothing while there's nothing, or while the index is being asked.
+/// (articles by this person, mentions, and meetings with this person)". Clicking it shows the
+/// margin, or hides it. Nothing while there's nothing, or while the index is being asked.
 struct RelatedReadout: View {
     @ObservedObject var connections: Connections
     @ObservedObject var model: VaultModel
@@ -459,11 +441,11 @@ struct RelatedReadout: View {
     @Environment(\.marginFits) private var marginFits
 
     var body: some View {
-        if placement != .off, let readout = connections.readout, marginFits {
-            // Showing or hiding the margin beside.
-            let isShown = model.store.showsMargin
+        if placement != .off, let readout = connections.readout {
+            // Shows or hides the margin: beside the text, or over it where there's no room.
+            let isShown = marginFits ? model.store.showsMargin : model.marginOverNote == paneID
             Button {
-                model.store.showsMargin.toggle()
+                model.toggleMargin(inPane: paneID)
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: icon)
@@ -476,23 +458,6 @@ struct RelatedReadout: View {
             }
             .buttonStyle(.plain)
             .help(isShown ? "Hide the margin" : "Show the margin")
-            .modifier(Standalone(isOn: standalone, columnWidth: model.store.textColumnWidth))
-        } else if placement != .off, let readout = connections.readout {
-            let isOpen = model.isLinksPanelOpen(paneID)
-            Button {
-                withAnimation(RelatedPanel.animation) { model.setLinksPanelOpen(!isOpen, for: paneID) }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: icon)
-                        .frame(width: PropertiesStrip.chevronWidth)
-                    Text(readout)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(isOpen ? "Hide related notes" : "Show related notes")
             .modifier(Standalone(isOn: standalone, columnWidth: model.store.textColumnWidth))
         }
     }
@@ -522,192 +487,9 @@ struct RelatedReadout: View {
     }
 }
 
-// MARK: The list
+// MARK: What lines are called
 
-/// The notes related to one: first those sharing its topics or people, most shared first,
-/// newest first in each; then those linking to it, grouped by what they are to it (articles by
-/// this person, meetings with them…), newest first; then mentions that aren't links yet. Each
-/// group folds.
-struct RelatedList: View {
-    @ObservedObject var connections: Connections
-    let paneID: VaultModel.NotePane.ID
-    /// Whether the type chips are in the list (at the side), not beside the panel's title.
-    var showsChips = false
-    @EnvironmentObject private var model: VaultModel
-    @State private var folded: Set<String> = []
-    /// Groups showing every line, not only the first few.
-    @State private var showingAll: Set<String> = []
-    /// Whether the summary shows the line each point came from.
-    @State private var showsSources = false
-
-    /// How many lines a group of last time's or still open shows before "Show all".
-    static let linesShown = 4
-
-    var body: some View {
-        let related = connections.related
-        let ownType = connections.ownType
-        LazyVStack(alignment: .leading, spacing: 1) {
-            if showsChips, !related.types.isEmpty {
-                TypeChips(types: related.types, selection: $connections.type)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-            }
-            if connections.type == nil {
-                if let last = connections.lastTime {
-                    let title = last.heading
-                    let summary = (connections.lastSummary?.points ?? []).map { point in
-                        (id: "summary " + point.id, text: point.text, context: point.source,
-                         open: { if let range = point.range { model.open(last.id, revealing: range) } else { open(last.id) } })
-                    }
-                    let found = last.highlights.lines.filter { line in
-                        // Not again, when the summary has it.
-                        !(connections.lastSummary?.points.contains { $0.location == line.range.location } ?? false)
-                    }.map { line in
-                        (id: line.id.description, text: line.text, context: Self.label(line.kind),
-                         open: { model.open(last.id, revealing: line.range) })
-                    }
-                    if !summary.isEmpty || !found.isEmpty || connections.isSummarising {
-                        lines(title, key: "last time", items: found, summary: summary, isSummarising: connections.isSummarising)
-                    } else {
-                        Color.clear.frame(height: 0)
-                            .task(id: last.text) { await connections.summariseLastTime() }
-                    }
-                }
-                if connections.openCount > 0 {
-                    // The weekly notes' first: that's where to-dos are kept.
-                    let weekly = connections.weeklyOpen.map { found in
-                        let week = model.note(found.item.noteID)?.title ?? "Weekly note"
-                        let from = week + (found.match == .firstName ? " · by first name" : "")
-                        return (id: found.id, text: found.item.text, context: Optional(from),
-                                open: { model.open(found.item.noteID, revealing: found.item.range) })
-                    }
-                    let meetings = connections.stillOpen.map { carried in
-                        let from = model.note(carried.noteID).flatMap { note in Recall.day(note.name).map { "From " + Recall.shown(day: $0) } ?? "From " + note.title }
-                        return (id: carried.id, text: carried.line.text, context: Self.from(from, carried.line.kind),
-                                open: { model.open(carried.noteID, revealing: carried.line.range) })
-                    }
-                    lines("Still open", key: "still open", items: weekly + meetings)
-                }
-            }
-            if connections.type == nil {
-                ForEach(connections.groups) { group in
-                    lines(group.title, key: group.title, items: group.rows.map { row in
-                        let title = model.note(row.noteID)?.title ?? row.noteID
-                        let day = row.day.map { Recall.shown(day: $0) }
-                        return (id: row.id, text: row.line?.text ?? title,
-                                context: row.line.map { Self.from(title, $0.kind) } ?? [day, row.why].compactMap { $0 }.joined(separator: " · "),
-                                open: { if let line = row.line { model.open(row.noteID, revealing: line.range) } else { open(row.noteID) } })
-                    })
-                }
-            }
-            ForEach(related.tiers) { tier in
-                let key = "shared \(tier.sharedCount)"
-                heading(tier.heading, count: tier.notes.count, key: key)
-                if !folded.contains(key) {
-                    // Which of them, unless it's all or there's only one.
-                    let showsNames = tier.sharedCount < (related.recall?.names.count ?? 0)
-                    ForEach(tier.notes) { shared in
-                        ConnectionRow(title: shared.title, type: connections.type == nil ? shared.type : nil, date: shared.date,
-                                      context: showsNames ? shared.names.joined(separator: " · ") : nil) {
-                            open(shared.noteID)
-                        }
-                    }
-                }
-            }
-            if related.sharedBeyondLimit > 0 {
-                Text("And \(related.sharedBeyondLimit.formatted()) more, sharing less")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
-            }
-            ForEach(related.links.groups) { group in
-                let key = "links \(group.relation.label)"
-                heading(Self.capitalized(RelatedNotes.phrase(for: group, ownType: ownType)),
-                        count: group.backlinks.count, key: key)
-                if !folded.contains(key) {
-                    ForEach(group.backlinks) { backlink in
-                        ConnectionRow(title: backlink.title, type: connections.type == nil ? backlink.type : nil, date: backlink.date,
-                                      context: group.relation == .mentioned ? backlink.context : nil) {
-                            connections.open(backlink, inPane: paneID)
-                        }
-                    }
-                }
-            }
-            if connections.type == nil, !connections.mentions.isEmpty {
-                heading("Unlinked mentions", count: connections.mentions.count, key: "mentions")
-                if !folded.contains("mentions") {
-                    ForEach(connections.mentions) { mention in
-                        ConnectionRow(title: mention.title, context: mention.context, onOpen: {
-                            model.open(mention.noteID, revealing: mention.range)
-                        }, onLink: { connections.link(mention) })
-                    }
-                }
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 10)
-    }
-
-    private func open(_ id: Note.ID) {
-        model.open(id, inPane: paneID, as: NSEvent.modifierFlags.contains(.command) ? .newTab : .here)
-    }
-
-    /// Lines from earlier notes under a heading: the first few, then "Show all". Each opens its
-    /// note at the line.
-    @ViewBuilder
-    private func lines(_ title: String, key: String, items: [(id: String, text: String, context: String?, open: () -> Void)],
-                       summary: [(id: String, text: String, context: String?, open: () -> Void)] = [],
-                       isSummarising: Bool = false) -> some View {
-        heading(title, count: summary.count + items.count, key: key)
-            .task(id: title) { if key == "last time" { await connections.summariseLastTime() } }
-        if !folded.contains(key) {
-            if isSummarising {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini)
-                    Text("Summarising…")
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            }
-            if !summary.isEmpty {
-                // Apple Intelligence's: tinted and marked, each with the line it came from.
-                VStack(alignment: .leading, spacing: 1) {
-                    Label("Summary", systemImage: "apple.intelligence")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.tint)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 4)
-                    ForEach(summary, id: \.id) { point in
-                        ConnectionRow(title: point.text, context: showsSources ? point.context : nil, isLine: true, onOpen: point.open)
-                    }
-                    Button(showsSources ? "Hide the lines it used" : "Show the lines it used") { showsSources.toggle() }
-                        .buttonStyle(.link)
-                        .font(.callout)
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 4)
-                }
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.07)))
-                .padding(.bottom, 4)
-            }
-            let all = showingAll.contains(key)
-            ForEach(all ? items : Array(items.prefix(Self.linesShown)), id: \.id) { item in
-                ConnectionRow(title: item.text, context: item.context, isLine: true, onOpen: item.open)
-            }
-            if items.count > Self.linesShown {
-                Button(all ? "Show fewer" : "Show all \(items.count.formatted())") {
-                    if all { showingAll.remove(key) } else { showingAll.insert(key) }
-                }
-                .buttonStyle(.link)
-                .font(.callout)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
+enum RelatedLabels {
     /// What a line is, under it: decisions and to-dos say so; lines under a next-steps heading
     /// need nothing.
     static func label(_ kind: RecallHighlights.Kind) -> String? {
@@ -728,325 +510,13 @@ struct RelatedList: View {
     }
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
-
-    /// A group's heading, bold and as big as the panel's title, folding it on a click.
-    private func heading(_ title: String, count: Int, key: String) -> some View {
-        let isFolded = folded.contains(key)
-        return Button {
-            if isFolded { folded.remove(key) } else { folded.insert(key) }
-        } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                Text(count.formatted())
-                    .font(.callout)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(.tertiary)
-                    .rotationEffect(.degrees(isFolded ? -90 : 0))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .withoutFocusRing()
-        .help(isFolded ? "Show these" : "Hide these")
-    }
-}
-
-/// The types among a note's related notes, with how many of each, to narrow them to one; All
-/// first. They wrap onto as many lines as they need.
-struct TypeChips: View {
-    let types: [(type: String, count: Int)]
-    @Binding var selection: String?
-
-    var body: some View {
-        FlowLayout(spacing: 5) {
-            chip("All", count: nil, isOn: selection == nil) { selection = nil }
-            ForEach(types, id: \.type) { item in
-                chip(item.type, count: item.count, isOn: selection?.caseInsensitiveCompare(item.type) == .orderedSame) {
-                    selection = selection?.caseInsensitiveCompare(item.type) == .orderedSame ? nil : item.type
-                }
-            }
-        }
-    }
-
-    private func chip(_ title: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                Text(title)
-                if let count { Text("\(count)").monospacedDigit().foregroundStyle(isOn ? .primary : .secondary) }
-            }
-            .font(.caption)
-            .padding(.horizontal, 8)
-            .frame(height: 22)
-            .background(Capsule().fill(isOn ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .withoutFocusRing()
-    }
-}
-
-/// Lays its views out in rows, wrapping to the next row when one is full.
-private struct FlowLayout: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let rows = rows(width: proposal.width ?? .infinity, subviews: subviews)
-        let width = rows.map { $0.last.map { $0.x + $0.size.width } ?? 0 }.max() ?? 0
-        let height = rows.last.flatMap { row in row.map { $0.y + $0.size.height }.max() } ?? 0
-        return CGSize(width: min(proposal.width ?? width, width), height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for row in rows(width: bounds.width, subviews: subviews) {
-            for item in row {
-                subviews[item.index].place(at: CGPoint(x: bounds.minX + item.x, y: bounds.minY + item.y), proposal: ProposedViewSize(item.size))
-            }
-        }
-    }
-
-    private func rows(width: CGFloat, subviews: Subviews) -> [[(index: Int, x: CGFloat, y: CGFloat, size: CGSize)]] {
-        var rows: [[(index: Int, x: CGFloat, y: CGFloat, size: CGSize)]] = [[]]
-        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
-        for (index, subview) in subviews.enumerated() {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > 0, x + size.width > width {
-                x = 0
-                y += rowHeight + spacing
-                rowHeight = 0
-                rows.append([])
-            }
-            rows[rows.count - 1].append((index, x, y, size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
-        return rows
-    }
 }
 
 // MARK: The panels
 
 enum RelatedPanel {
     static let animation = Animation.spring(duration: 0.3, bounce: 0)
-    static let title = "Related notes"
     static let empty = "Nothing related to this note yet."
-}
-
-/// A one-pixel line in the separator colour, as under the window's bars (a `Divider` is a
-/// point, so darker).
-private struct Hairline: View {
-    @Environment(\.displayScale) private var displayScale
-    var body: some View {
-        Rectangle()
-            .fill(Color(nsColor: .separatorColor))
-            .frame(height: 1 / max(displayScale, 1))
-            .frame(maxWidth: .infinity)
-    }
-}
-
-/// The list scrolling under a header that gets a hairline once it has: the list's top is
-/// tracked in the scroll view's space.
-private struct ScrollingList<Content: View>: View {
-    @Binding var isScrolled: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                GeometryReader { geometry in
-                    Color.clear.preference(key: ScrolledKey.self, value: geometry.frame(in: .named("related")).minY < -1)
-                }
-                .frame(height: 0)
-                content
-            }
-        }
-        .coordinateSpace(name: "related")
-        .onPreferenceChange(ScrolledKey.self) { isScrolled = $0 }
-    }
-
-}
-
-private struct ScrolledKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
-/// The panel sliding up over the note's bottom, across its width, the list no wider than the
-/// note's text and lined up with it. The note above scrolls as ever (and has room at its end
-/// to scroll clear of it). Its top edge drags to make it taller or shorter. It stays open from
-/// note to note until closed: the close button, Escape or the readout.
-struct RelatedSlideUp: View {
-    @ObservedObject var connections: Connections
-    let paneID: VaultModel.NotePane.ID
-    @EnvironmentObject private var model: VaultModel
-    @Environment(\.topBarCover) private var topBarCover
-    @AppStorage(LinksPlacement.stripHeightKey) private var storedHeight = LinksPlacement.defaultStripHeight
-    @State private var dragHeight: CGFloat?
-    @State private var dragStart: CGFloat?
-    @State private var isScrolled = false
-    /// Whether it's there at all (also while sliding away), and whether it's up. It slides as
-    /// one, by its own animation: opened from the note's header (a view of its own, which
-    /// doesn't animate), a transition moved only the list, and nothing moved on the way out.
-    @State private var isPresent = false
-    @State private var isUp = false
-
-    var body: some View {
-        GeometryReader { geometry in
-            let room = Self.room(in: geometry.size.height, topBarCover: topBarCover)
-            let height = min(dragHeight ?? CGFloat(storedHeight), room)
-            ZStack(alignment: .bottom) {
-                if isPresent {
-                    panel(height: height, room: room)
-                        // A tab let go over the panel goes nowhere, not to the note beneath.
-                        .background { if isUp { TabDropArea.blocking } }
-                        .offset(y: isUp ? 0 : height + 2)
-                        .allowsHitTesting(isUp)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .clipped()
-        }
-        // Open already, from note to note: there at once.
-        .onAppear {
-            isPresent = wantsOpen
-            isUp = wantsOpen
-            #if DEBUG
-            if UserDefaults.standard.bool(forKey: "PointShowLinks") { model.setLinksPanelOpen(true, for: paneID) }
-            #endif
-        }
-        .onChange(of: wantsOpen) { open in
-            if open {
-                isPresent = true
-                // Laid out below first, then up.
-                DispatchQueue.main.async { withAnimation(RelatedPanel.animation) { isUp = true } }
-            } else {
-                withAnimation(RelatedPanel.animation) { isUp = false }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if !wantsOpen { isPresent = false } }
-            }
-        }
-    }
-
-    /// Out of the way for a note with nothing related (it has no readout to close it with);
-    /// back for the next one that has.
-    private var wantsOpen: Bool { model.isLinksPanelOpen(paneID) && !connections.isEmpty }
-
-    /// The tallest it gets: the note keeps a little at the top.
-    static func room(in height: CGFloat, topBarCover: CGFloat) -> CGFloat { max(height - topBarCover - 24, 120) }
-
-    private var columnWidth: CGFloat { CGFloat(model.store.textColumnWidth) }
-
-    private func panel(height: CGFloat, room: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topTrailing) {
-                // In the note's column, as the list is. The chips beside the title while they
-                // fit on its line; narrower, on rows of their own below it.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 12) {
-                        title
-                        chips.fixedSize()
-                        Spacer(minLength: 0)
-                    }
-                    VStack(alignment: .leading, spacing: 4) {
-                        title
-                        chips
-                    }
-                    .padding(.bottom, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding(.horizontal, 16) // Lined up with the rows' text, and the note's.
-                .modifier(Column(width: columnWidth, trailingRoom: 40))
-                BarButton("Close", systemImage: "xmark", help: "Close related notes (Escape)") {
-                    model.setLinksPanelOpen(false, for: paneID)
-                }
-                .modifier(EscapeCloses(isOn: isUp))
-                .padding(.trailing, TopBar.edgeInset)
-            }
-            .padding(.top, 10)
-            // As wide as the list, a hairline as the bars' is.
-            Hairline()
-                .padding(.horizontal, 11)
-                .modifier(Column(width: columnWidth, trailingRoom: 0))
-                .opacity(isScrolled ? 1 : 0)
-            ScrollingList(isScrolled: $isScrolled) {
-                RelatedList(connections: connections, paneID: paneID)
-                    .modifier(Column(width: columnWidth, trailingRoom: 0))
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: height, alignment: .top)
-        .background(Color(nsColor: .textBackgroundColor))
-        .overlay(alignment: .top) { edge(height: height, room: room) }
-    }
-
-    private var title: some View {
-        Text(RelatedPanel.title)
-            .font(.headline)
-            .lineLimit(1)
-            .fixedSize()
-            .frame(height: 28)
-    }
-
-    @ViewBuilder private var chips: some View {
-        if !connections.related.types.isEmpty {
-            TypeChips(types: connections.related.types, selection: $connections.type)
-        }
-    }
-
-    /// Escape closes it while it's up (not while it's sliding away, or Escape would be taken
-    /// from the note).
-    private struct EscapeCloses: ViewModifier {
-        let isOn: Bool
-        func body(content: Content) -> some View {
-            if isOn { content.keyboardShortcut(.cancelAction) } else { content }
-        }
-    }
-
-    /// No wider than the note's text, lined up with it (the rows' text with the note's: they're
-    /// inset 16 from their highlight, the text 5 from its column, in 28).
-    private struct Column: ViewModifier {
-        let width: CGFloat
-        let trailingRoom: CGFloat
-        func body(content: Content) -> some View {
-            // The close button's room inside the column, so it stays centred with the note.
-            content
-                .padding(.trailing, trailingRoom)
-                .frame(maxWidth: width + 22, alignment: .leading)
-                .padding(.horizontal, 28 - 11)
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    /// The hairline along its top, which drags.
-    private func edge(height: CGFloat, room: CGFloat) -> some View {
-        Divider()
-            .frame(maxWidth: .infinity)
-            .overlay {
-                Color.clear
-                    .frame(height: 8)
-                    .contentShape(Rectangle())
-                    .onHover { inside in if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                        .onChanged { drag in
-                            let start = dragStart ?? height
-                            dragStart = start
-                            dragHeight = min(max(start - drag.translation.height, 140), room)
-                        }
-                        .onEnded { _ in
-                            if let dragHeight { storedHeight = Double(dragHeight) }
-                            dragHeight = nil
-                            dragStart = nil
-                        })
-            }
-    }
 }
 
 /// The width and animation of the panels beside a side of the window (your notes beside a
@@ -1129,8 +599,8 @@ struct MarginPanel: View {
 /// its top bar. The note runs on beneath it to the window's edge (its text kept clear: see
 /// `MarkdownTextView.trailingReserve`), so the note's scroll bar is at the edge as ever, and
 /// the box, as tall as what's in it up to the page's height, scrolls on its own inside.
-/// Shown only where the side has room for it beside the text (see `PaneView`); elsewhere the
-/// readout under the properties opens the related notes sliding up over the note.
+/// Shown only where the side has room for it beside the text (see `PaneView`); elsewhere it
+/// slides over the note when asked for (see `MarginOverNote`).
 struct RelatedMargin: View {
     @ObservedObject var connections: Connections
     let paneID: VaultModel.NotePane.ID
@@ -1138,10 +608,6 @@ struct RelatedMargin: View {
     /// and margin centred together.
     let edgeInset: CGFloat
     @EnvironmentObject private var model: VaultModel
-    @ObservedObject private var widths = Widths.shared
-    /// What's in it, measured, so the box is no taller than that.
-    @State private var contentHeight: CGFloat = 0
-    @State private var isHovering = false
 
     /// The least room either side of the text and margin (the editor's `minimumSideInset`).
     static let minimumSide: CGFloat = 28
@@ -1153,46 +619,133 @@ struct RelatedMargin: View {
     var body: some View {
         GeometryReader { geometry in
             if !connections.isEmpty {
-                let room = max(geometry.size.height - model.topBarHeight - 24, 80)
-                ScrollView(.vertical) {
-                    MarginList(connections: connections, paneID: paneID)
-                        .padding(14)
-                        .background(GeometryReader { content in
-                            Color.clear.preference(key: MarginHeightKey.self, value: content.size.height)
-                        })
+                MarginBox(connections: connections, paneID: paneID, width: CGFloat(Widths.shared.margin),
+                          room: max(geometry.size.height - model.topBarHeight - 24, 80), closesOnHover: true) {
+                    // Closing it hides the margin for every note, until shown again (the readout
+                    // under the properties, or View › Show Margin).
+                    model.store.showsMargin = false
                 }
-                .onPreferenceChange(MarginHeightKey.self) { contentHeight = $0 }
-                // Nothing to scroll to: it stays still, with no bar.
-                .scrollDisabled(contentHeight <= room)
-                .scrollIndicators(contentHeight <= room ? .never : .automatic)
-                .frame(width: CGFloat(widths.margin), height: min(max(contentHeight.rounded(.up), 1), room))
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                // Closing it hides the margin for every note, until shown again (the readout
-                // under the properties, or View › Show Margin).
-                .overlay(alignment: .topTrailing) {
-                    Button {
-                        model.store.showsMargin = false
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .withoutFocusRing()
-                    .help("Hide the margin")
-                    .opacity(isHovering ? 1 : 0)
-                    .padding(6)
-                }
-                .onHover { isHovering = $0 }
                 .shadow(color: .black.opacity(0.06), radius: 3, y: 1)
                 .padding(.top, model.topBarHeight + 12)
                 .padding(.trailing, edgeInset)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
+        }
+    }
+}
+
+/// The margin's box: as tall as what's in it, up to `room`, then it scrolls.
+private struct MarginBox: View {
+    @ObservedObject var connections: Connections
+    let paneID: VaultModel.NotePane.ID
+    let width: CGFloat
+    let room: CGFloat
+    /// Whether its close button shows only with the pointer over it.
+    let closesOnHover: Bool
+    let close: () -> Void
+    /// What's in it, measured, so the box is no taller than that.
+    @State private var contentHeight: CGFloat = 0
+    @State private var isHovering = false
+
+    var body: some View {
+        ScrollView(.vertical) {
+            Group {
+                if connections.isEmpty {
+                    Text(RelatedPanel.empty)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 20) // Clear of the close button.
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    MarginList(connections: connections, paneID: paneID)
+                }
+            }
+            .padding(14)
+            .background(GeometryReader { content in
+                Color.clear.preference(key: MarginHeightKey.self, value: content.size.height)
+            })
+        }
+        .onPreferenceChange(MarginHeightKey.self) { contentHeight = $0 }
+        // Nothing to scroll to: it stays still, with no bar.
+        .scrollDisabled(contentHeight <= room)
+        .scrollIndicators(contentHeight <= room ? .never : .automatic)
+        .frame(width: width, height: min(max(contentHeight.rounded(.up), 1), room))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(alignment: .topTrailing) {
+            Button(action: close) {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .withoutFocusRing()
+            .help("Hide the margin")
+            .opacity(isHovering || !closesOnHover ? 1 : 0)
+            .padding(6)
+        }
+        .onHover { isHovering = $0 }
+    }
+}
+
+/// The margin where a side has no room for it beside the text: the same box, sliding over the
+/// note from its right as the sidebar does from the window's left (`SidebarOverlay`), opened by
+/// the readout under the properties or View › Show Margin. A click on the note beside it,
+/// Escape, or going to another note puts it away.
+struct MarginOverNote: View {
+    let connections: Connections?
+    let paneID: VaultModel.NotePane.ID
+    @EnvironmentObject private var model: VaultModel
+    @State private var escapeMonitor: Any?
+
+    private var isShown: Bool { connections != nil && model.marginOverNote == paneID }
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .topTrailing) {
+                if isShown, let connections {
+                    Color.black.opacity(0.06)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.marginOverNote = nil }
+                        // A tab let go over it goes nowhere, not to the note beneath.
+                        .background(TabDropArea.blocking)
+                        .transition(.opacity)
+                    MarginBox(connections: connections, paneID: paneID,
+                              width: min(CGFloat(Widths.shared.margin), geometry.size.width - 40),
+                              room: max(geometry.size.height - model.topBarHeight - 8, 80), closesOnHover: false) {
+                        model.marginOverNote = nil
+                    }
+                    .shadow(color: .black.opacity(0.16), radius: 15, x: -8)
+                    .padding(.top, model.topBarHeight)
+                    .padding(.trailing, 8)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .onAppear(perform: watchEscape)
+                    .onDisappear {
+                        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+                        escapeMonitor = nil
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        }
+        .clipped()
+        .animation(.spring(duration: 0.28, bounce: 0.05), value: isShown)
+    }
+
+    /// Escape puts it away, even from the note's text (it covers it), but not from a sheet or
+    /// the palette.
+    private func watchEscape() {
+        guard escapeMonitor == nil else { return }
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, paneID] event in
+            guard event.keyCode == 53,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad]).isEmpty,
+                  model.marginOverNote == paneID, !model.isPaletteShown, !model.showsSidebarOverlay,
+                  let window = model.window, event.window === window, window.attachedSheet == nil else { return event }
+            model.marginOverNote = nil
+            return nil
         }
     }
 }
@@ -1225,7 +778,7 @@ struct MarginList: View {
                     openLines(group.title, key: group.title, items: group.rows.compactMap { row in
                         guard let line = row.line else { return nil }
                         let from = model.note(row.noteID)?.title ?? ""
-                        return (id: row.id, text: line.text, from: RelatedList.from(from, line.kind) ?? "",
+                        return (id: row.id, text: line.text, from: RelatedLabels.from(from, line.kind) ?? "",
                                 open: { model.open(row.noteID, revealing: line.range) })
                     })
                 } else {
@@ -1244,7 +797,7 @@ struct MarginList: View {
                         })
             }
             ForEach(related.links.groups) { group in
-                section(RelatedList.capitalized(RelatedNotes.phrase(for: group, ownType: connections.ownType)),
+                section(RelatedLabels.capitalized(RelatedNotes.phrase(for: group, ownType: connections.ownType)),
                         count: group.backlinks.count, key: "links \(group.relation.label)",
                         rows: group.backlinks.map { backlink in
                             (id: backlink.id.description, title: backlink.title, date: backlink.date,
@@ -1256,6 +809,8 @@ struct MarginList: View {
                         rows: connections.mentions.map { mention in
                             (id: mention.id.description, title: mention.title, date: nil,
                              open: { model.open(mention.noteID, revealing: mention.range) })
+                        }, link: { id in
+                            if let mention = connections.mentions.first(where: { $0.id.description == id }) { connections.link(mention) }
                         })
             }
         }
@@ -1301,7 +856,7 @@ struct MarginList: View {
             }
             let all = showingAll.contains("last time")
             ForEach(all ? found : Array(found.prefix(Self.shown)), id: \.id) { line in
-                lineButton(line.text, context: RelatedList.label(line.kind)) { model.open(last.id, revealing: line.range) }
+                lineButton(line.text, context: RelatedLabels.label(line.kind)) { model.open(last.id, revealing: line.range) }
             }
             showAll("last time", count: found.count)
             if summary.isEmpty, found.isEmpty, !connections.isSummarising {
@@ -1319,7 +874,7 @@ struct MarginList: View {
         }
         let meetings = connections.stillOpen.map { carried in
             let from = model.note(carried.noteID).flatMap { note in Recall.day(note.name).map { "From " + Recall.shown(day: $0) } ?? note.title } ?? ""
-            return (id: carried.id, text: carried.line.text, from: RelatedList.from(from, carried.line.kind) ?? "",
+            return (id: carried.id, text: carried.line.text, from: RelatedLabels.from(from, carried.line.kind) ?? "",
                     open: { model.open(carried.noteID, revealing: carried.line.range) })
         }
         return openLines("Still open", key: "still open", items: weekly + meetings)
@@ -1358,12 +913,13 @@ struct MarginList: View {
     /// Notes under a heading, one line each: the title, its date at the right; and below, why
     /// it's there, for those (by ID) whose heading doesn't say.
     private func section(_ title: String, count: Int, key: String, why: [String: String] = [:],
-                         rows: [(id: String, title: String, date: Date?, open: () -> Void)]) -> some View {
+                         rows: [(id: String, title: String, date: Date?, open: () -> Void)], link: ((String) -> Void)? = nil) -> some View {
         let all = showingAll.contains(key)
         return VStack(alignment: .leading, spacing: 2) {
             heading(title, count: count)
                 .padding(.bottom, 2)
             ForEach(all ? rows : Array(rows.prefix(Self.shown)), id: \.id) { row in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button(action: row.open) {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1393,6 +949,14 @@ struct MarginList: View {
                 .buttonStyle(.plain)
                 .withoutFocusRing()
                 .help("Open “\(row.title)” (⌘-click: in a new tab)")
+                    if let link {
+                        Button("Link") { link(row.id) }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            .withoutFocusRing()
+                            .help("Turn this mention into a link")
+                    }
+                }
             }
             showAll(key, count: rows.count)
         }
@@ -1461,72 +1025,6 @@ struct LinksGlass<S: Shape>: ViewModifier {
             content.background(.regularMaterial, in: shape)
                 .shadow(color: .black.opacity(isInteractive ? 0 : 0.15), radius: 12, y: 4)
         }
-    }
-}
-
-/// A related note: its title, type and date on one line; below, for a mention in the text the
-/// line it's on, for a note sharing some topics or people which.
-private struct ConnectionRow: View {
-    let title: String
-    var type: String?
-    var date: Date?
-    var context: String?
-    /// A line from a note, not a note's title: plain weight, and it opens the note at the line.
-    var isLine = false
-    let onOpen: () -> Void
-    var onLink: (() -> Void)?
-    @State private var isHovering = false
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Button(action: onOpen) {
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(title)
-                            .fontWeight(isLine ? .regular : .medium)
-                            .lineLimit(isLine ? 3 : 2)
-                        Spacer(minLength: 4)
-                        // The type and date whole, the title wrapping instead.
-                        if let type {
-                            Text(type)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                        if let date {
-                            Text(date, format: .dateTime.day().month(.abbreviated).year())
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize()
-                        }
-                    }
-                    if let context, !context.isEmpty {
-                        Text(context)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(2)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .withoutFocusRing() // No ring on the first row as the panel opens.
-            .help(isLine ? "Open the note at this line" : "Open “\(title)” (⌘-click: in a new tab)")
-            if let onLink {
-                Button("Link", action: onLink)
-                    .controlSize(.small)
-                    .withoutFocusRing()
-                    .help("Turn this mention into a link")
-            }
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(isHovering ? TopBar.selectedTabColor : .clear))
-        .onHover { isHovering = $0 }
-        .font(.callout)
     }
 }
 

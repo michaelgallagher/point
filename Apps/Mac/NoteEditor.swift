@@ -9,16 +9,12 @@ import VaultKit
 struct NoteEditor: View {
     @EnvironmentObject private var model: VaultModel
     @Environment(\.topBarCover) private var topBarCover
+    @Environment(\.isBelowOtherSide) private var isBelowOtherSide
     @StateObject private var session: EditorSession
     @ObservedObject private var connections: Connections
     @ObservedObject private var reader = Reader.shared
     /// For whether a clip's been read (Mark read, at its end).
     @ObservedObject private var store: VaultStore
-    @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
-    @AppStorage(LinksPlacement.stripHeightKey) private var slideUpHeight = LinksPlacement.defaultStripHeight
-    /// Whether the side has room for the margin, which then shows the related notes instead
-    /// of their sliding up.
-    @Environment(\.marginFits) private var marginFits
     /// View › Show Word Count, kept by the store.
     @AppStorage("showsWordCount") private var showsWordCount = false
     /// The pane it's in, where links clicked in it open.
@@ -38,14 +34,8 @@ struct NoteEditor: View {
 
     var body: some View {
         page
-            // In the bottom corner, unless the related notes slide up over it.
             .overlay {
-                WordCountLabel(tally: slidesUp ? nil : session.wordTally, alignment: .bottomTrailing)
-            }
-            // The related notes sliding up over the note's bottom (at the side, the panel is
-            // beside the pane: see `PaneView`). The readout under the properties opens them.
-            .overlay {
-                if linksPlacement != .off, !marginFits { RelatedSlideUp(connections: connections, paneID: paneID) }
+                WordCountLabel(tally: session.wordTally, alignment: .bottomTrailing)
             }
             // At the end of a clip not yet read (or waiting in the clippings folder): marking it
             // read, where reading ends.
@@ -69,12 +59,6 @@ struct NoteEditor: View {
             // Closed with edits that couldn't be saved: they're kept, and offered next time.
             if !session.save(leaving: true) { model.store.reportUnsaved(session.note) }
         }
-    }
-
-    /// Whether the related notes are sliding up over the note's bottom.
-    private var slidesUp: Bool {
-        linksPlacement != .off && !marginFits && model.isLinksPanelOpen(paneID)
-            && !(connections.isLoaded && connections.related.isEmpty && connections.mentions.isEmpty)
     }
 
     /// Whether the note shows for reading (a clip, not switched to editing).
@@ -111,9 +95,8 @@ struct NoteEditor: View {
                            showsMarkdown: model.showsMarkdown(inPane: paneID), showsInvisibles: model.store.showsInvisibles, textScale: model.textScale, typography: model.store.typography,
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
                            hidesNotes: isReading && reader.showsNotes,
-                           barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
-                           bottomSpace: slidesUp ? CGFloat(slideUpHeight) + LinksPlacement.inset
-                               : LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
+                           barBelowTitleBar: isBelowOtherSide ? topBarCover : max(topBarCover - model.topBarHeight, 0),
+                           bottomSpace: LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
             } else {
                 Color.clear
             }
@@ -517,8 +500,7 @@ private struct EditorView: NSViewRepresentable {
     /// How far the top bars reach below the title bar, which the window insets the text from
     /// by itself.
     let barBelowTitleBar: CGFloat
-    /// The room below the text: for the word count, or the related notes sliding up, so the
-    /// note's end can scroll clear of them.
+    /// The room below the text, for the word count.
     let bottomSpace: CGFloat
     /// The room kept clear at the text's right for the margin laid over it.
     @Environment(\.marginReserve) private var marginReserve

@@ -1006,7 +1006,7 @@ struct PaletteCommand {
             PaletteCommand(name: "New List", shortcut: nil) { model.createList() },
             PaletteCommand(name: "New Folder…", shortcut: ShortcutStore.shared.label(for: .newFolder)) { model.newFolder() },
             PaletteCommand(name: model.isSidebarVisible ? "Hide Note List" : "Show Note List", shortcut: ShortcutStore.shared.label(for: .toggleNoteList), learnedAs: "note list") { model.toggleNoteList() },
-            PaletteCommand(name: model.store.showsMargin ? "Hide Margin" : "Show Margin", shortcut: nil, learnedAs: "margin") { model.store.showsMargin.toggle() },
+            PaletteCommand(name: model.isMarginVisible ? "Hide Margin" : "Show Margin", shortcut: nil, learnedAs: "margin") { model.toggleMargin() },
             PaletteCommand(name: "Bigger Text", shortcut: ShortcutStore.shared.label(for: .biggerText)) { model.makeTextBigger() },
             PaletteCommand(name: "Smaller Text", shortcut: ShortcutStore.shared.label(for: .smallerText)) { model.makeTextSmaller() },
             PaletteCommand(name: "Show All Properties", shortcut: ShortcutStore.shared.label(for: .showProperties)) { model.toggleProperties() },
@@ -1316,16 +1316,28 @@ struct PaletteScopeBar: View {
     let scope: PaletteScope
     let choose: (PaletteScope) -> Void
 
+    /// With their keys, while they fit; in a narrow side, the names alone.
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(showsKeys: true)
+            bar(showsKeys: false)
+        }
+    }
+
+    private func bar(showsKeys: Bool) -> some View {
         HStack(spacing: 4) {
             ForEach(PaletteScope.allCases, id: \.self) { each in
                 let isOn = each == scope
                 Button { choose(each) } label: {
                     HStack(spacing: 5) {
                         Text(each.title)
-                        Text("⌘\(each.rawValue)")
-                            .foregroundStyle(isOn ? Color.accentColor.opacity(0.7) : Color.secondary.opacity(0.7))
+                        if showsKeys {
+                            Text("⌘\(each.rawValue)")
+                                .foregroundStyle(isOn ? Color.accentColor.opacity(0.7) : Color.secondary.opacity(0.7))
+                        }
                     }
+                    .lineLimit(1)
+                    .fixedSize()
                     .font(.callout)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
@@ -1337,11 +1349,14 @@ struct PaletteScopeBar: View {
             }
             Spacer(minLength: 0)
             // What ⌘K does, so it's found.
-            Text("Actions ⌘K")
-                .font(.callout)
-                .foregroundStyle(Color.secondary.opacity(0.7))
-                .lineLimit(1)
-                .padding(.trailing, 6)
+            if showsKeys {
+                Text("Actions ⌘K")
+                    .font(.callout)
+                    .foregroundStyle(Color.secondary.opacity(0.7))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.trailing, 6)
+            }
         }
     }
 }

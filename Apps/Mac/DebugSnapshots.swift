@@ -1163,7 +1163,7 @@ enum DebugSnapshots {
         if UserDefaults.standard.bool(forKey: "PointSplitLinks") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.4) {
                 guard let first = model.panes.first else { return }
-                for pane in model.panes { model.setLinksPanelOpen(pane.id == first.id, for: pane.id) }
+                model.toggleMargin(inPane: first.id)
             }
         }
     }
@@ -2088,6 +2088,21 @@ final class FrameLog: NSObject {
     case "open": model.selection = rest
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
     case "properties": model.toggleProperties()
+    case "sidebar": model.toggleNoteList()
+    case "escape": // As typed, past whatever watches for it.
+        if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(event, atStart: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("margin over the note \(model.marginOverNote != nil), sidebar \(model.showsSidebarOverlay)") }
+    case "top": // How far each side's note is scrolled from its top.
+        func scrolls(in view: NSView) -> [BarEdgeScrollView] { ((view as? BarEdgeScrollView).map { $0.documentView is MarkdownTextView ? [$0] : [] } ?? []) + view.subviews.flatMap(scrolls) }
+        Trace.mark("from the top \(model.window?.contentView.map(scrolls)?.map { "\(Int($0.contentView.bounds.minY + $0.contentInsets.top)) under \(Int($0.contentInsets.top))" } ?? [])")
+    case "togglemargin": model.toggleMargin()
+    case "split": model.toggleSplit()
+    case "picture": // A picture of the window as it is now, to the file named.
+        DebugSnapshots.save(model.window, to: URL(fileURLWithPath: rest))
+    case "width": // Resizes the window, as by dragging its edge.
+        if let window = model.window, let width = Double(rest) { window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true) }
+    case "named": Trace.mark("open: \(model.panes.map { $0.tabs.map { $0.noteID ?? "-" } }), title \(model.selectedNote?.title ?? "-")")
     case "movetop": // "folder:Blog>everything": as dragged there; no ">", to the end.
         let keys = rest.split(separator: ">").map(String.init)
         let shown = model.sidebarRows(collapsed: []).compactMap(model.topKey(of:))

@@ -38,13 +38,16 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
     /// The narrowest the text may be with the margin beside it: any narrower, the margin folds.
     @Published var narrowestText: Double { didSet { keep(narrowestText, "narrowestText") } }
 
+    /// Notes narrower than this show a split's sides one above the other, not side by side.
+    @Published var stackedSplit: Double { didSet { keep(stackedSplit, "stackedSplit") } }
+
     /// Switches for each collapse, so a step can be turned off to compare with and without.
     @Published var collapsesAtMedium: Bool { didSet { keep(collapsesAtMedium, "collapsesAtMedium") } }
     @Published var collapsesAtNarrow: Bool { didSet { keep(collapsesAtNarrow, "collapsesAtNarrow") } }
     @Published var foldsMargin: Bool { didSet { keep(foldsMargin, "foldsMargin") } }
 
     static let defaults = (wide: 1200.0, medium: 800.0, collectionsColumn: 212.0, notesColumn: 300.0,
-                           margin: 300.0, marginGap: 32.0, narrowestText: 460.0)
+                           margin: 300.0, marginGap: 32.0, narrowestText: 460.0, stackedSplit: 640.0)
 
     private init() {
         let d = Self.defaults
@@ -55,6 +58,7 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
         margin = Self.read("margin") ?? d.margin
         marginGap = Self.read("marginGap") ?? d.marginGap
         narrowestText = Self.read("narrowestText") ?? d.narrowestText
+        stackedSplit = Self.read("stackedSplit") ?? d.stackedSplit
         collapsesAtMedium = Self.read("collapsesAtMedium") ?? true
         collapsesAtNarrow = Self.read("collapsesAtNarrow") ?? true
         foldsMargin = Self.read("foldsMargin") ?? true
@@ -76,13 +80,16 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
         !foldsMargin || Double(width) - margin - marginGap - Self.textSides >= narrowestText
     }
 
+    /// Whether a split of notes this wide goes one above the other.
+    func stacksSplit(in width: CGFloat) -> Bool { width > 0 && Double(width) < stackedSplit }
+
     /// The least room at the left of a note's text and the right of its margin, together.
     static let textSides = 28.0 * 2
 
     func reset() {
         let d = Self.defaults
         (wide, medium, collectionsColumn, notesColumn) = (d.wide, d.medium, d.collectionsColumn, d.notesColumn)
-        (margin, marginGap, narrowestText) = (d.margin, d.marginGap, d.narrowestText)
+        (margin, marginGap, narrowestText, stackedSplit) = (d.margin, d.marginGap, d.narrowestText, d.stackedSplit)
         (collapsesAtMedium, collapsesAtNarrow, foldsMargin) = (true, true, true)
     }
 
@@ -151,6 +158,7 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
                     row("Narrowest text", $widths.narrowestText, 320...800)
                     Toggle("Fold when there's no room", isOn: $widths.foldsMargin)
                 }
+                Section("Split") { row("Stacked below", $widths.stackedSplit, 420...1000) }
                 HStack {
                     Spacer()
                     Button("Reset") { widths.reset() }

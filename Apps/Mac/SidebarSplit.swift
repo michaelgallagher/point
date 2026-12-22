@@ -103,6 +103,8 @@ final class SidebarSplitController: NSSplitViewController {
     /// The sidebar button, in place of the split view's own toggle, so it shows and hides the
     /// sidebar as ⌘S does.
     var onToggle: (() -> Void)?
+    /// The notes' width now, sidebar aside.
+    var notesWidth: CGFloat { isViewLoaded ? detailHost.view.bounds.width : 0 }
     /// The narrowest each side of a split of the notes can be (see `VaultModel`).
     var notesSplitMinimums: (() -> (main: CGFloat, side: CGFloat))?
     /// The sidebar hidden (true) or shown by dragging its divider.
@@ -708,13 +710,18 @@ final class ResizeGrip: NSView {
     /// Only shows the pointer, leaving the clicks to the views beneath (a split view, which
     /// runs its own drag).
     var passesClicksThrough = false
+    /// Over a divider between two views one above the other, dragged up and down.
+    var isAcross = false { didSet { if isAcross != oldValue { window?.invalidateCursorRects(for: self) } } }
+    private var pointer: NSCursor { isAcross ? .resizeUpDown : .resizeLeftRight }
+    /// Along the way it drags, growing to the right or down.
+    private func place(_ event: NSEvent) -> CGFloat { isAcross ? -event.locationInWindow.y : event.locationInWindow.x }
     /// The drag: how far the pointer has moved from the press, and whether it's the press
     /// (zero) or a move.
     var onDrag: ((_ distance: CGFloat, _ isStart: Bool) -> Void)?
     private var start: CGFloat = 0
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
+        addCursorRect(bounds, cursor: pointer)
     }
 
     override func updateTrackingAreas() {
@@ -727,35 +734,38 @@ final class ResizeGrip: NSView {
         passesClicksThrough ? nil : super.hitTest(point)
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+    override func cursorUpdate(with event: NSEvent) { pointer.set() }
+    override func mouseEntered(with event: NSEvent) { pointer.set() }
+    override func mouseMoved(with event: NSEvent) { pointer.set() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        start = event.locationInWindow.x
+        start = place(event)
         onDrag?(0, true)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        NSCursor.resizeLeftRight.set()
-        onDrag?(event.locationInWindow.x - start, false)
+        pointer.set()
+        onDrag?(place(event) - start, false)
     }
 }
 
 /// A `ResizeGrip` in SwiftUI.
 struct ResizeGripView: NSViewRepresentable {
+    var isAcross = false
     let onDrag: (_ distance: CGFloat, _ isStart: Bool) -> Void
 
     func makeNSView(context: Context) -> ResizeGrip {
         let grip = ResizeGrip()
         grip.onDrag = onDrag
+        grip.isAcross = isAcross
         return grip
     }
 
     func updateNSView(_ grip: ResizeGrip, context: Context) {
         grip.onDrag = onDrag
+        grip.isAcross = isAcross
     }
 }
 

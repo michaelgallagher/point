@@ -61,7 +61,7 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 5. Properties as chips, and `updated` kept by Point. *Built 22 December. The type's template sets the order, and at most three missing ones are asked for: the date, lists, people and choices. `created`, `updated`, a repeated title and empty properties stay in the table (⌥⌘P).*
 6. The palette. *Built 22 December: a compact panel under the note's bar, in its middle (no button: ⌘E), with a footer of keys and Change Keybinding (⌘↩). ⌘1 to ⌘4 still narrow it, and a menu in the field shows them. A start page keeps the roomier version. Not done: submenus beside the palette; a further step still replaces the list.*
 
-Later: the iPhone; the margin when there's no room for it; splits; file names; topic suggestions; the look.
+Later: the iPhone; topic suggestions; the look.
 
 ## After the plan
 
@@ -75,4 +75,10 @@ Later: the iPhone; the margin when there's no room for it; splits; file names; t
   - *Tried first and dropped the same day:* everything on the draft's topics, by kind, the topics guessed from its text if it named none. A post on Point listed whatever was filed under Apple, Software or Teams (Mike: "no relationship at all").
 - **Still open** counts a to-do as done if it's ticked anywhere in the newest week that has it: they're often planned at the top, then ticked under a day.
 - **Last time goes by the title before the people** (`RecallLastTime`), as who comes changes. The same words count whatever the punctuation ("work in flight", "work-in-flight"); so does a title with all of the other's words that shares someone or a topic ("App design group", "Design group"), and it wins over the exact title if that's over six weeks older. The same people under another title aren't the same meeting unless both titles name them. Failing those, the meeting most like it from the last 90 days, under its own title; else nothing.
+- **In a narrow window** (built 22 December):
+  - The margin slides over the note from the right, as the sidebar does from the left. The line under the chips opens it, or Show Margin. Escape, a click on the note or going to another note puts it away. It replaces the panel that slid up from the bottom, with its chips for each type.
+  - A split goes one above the other when the notes are under 640 points wide (`stackedSplit` in `Widths`), and back side by side when there's room. Each way keeps its own divider place.
+  - The line under the chips says what's most use first: last time, what's still open, then the rest.
+- **File names** are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
+- **The palette** opens a tenth of the way down the window, less in a short one.
 - **The margin comes and goes** with a fade, the text sliding to its new place (laid out once, then moved, so a long note costs no more). It has no scroll bar, and doesn't scroll, when everything fits.

@@ -1013,6 +1013,11 @@ private struct PaneMenuButton: View {
         // Items are enabled as set here (Save Web Images to Vault isn't always).
         menu.autoenablesItems = false
         if includesHistory {
+            // The sidebar button goes with the arrows, but only while the sidebar's hidden.
+            if paneIndex == 0, model.hidesSidebarButtonForWidth {
+                menu.addItem(BlockMenuItem(model.isSidebarVisible ? "Hide Note List" : "Show Note List") { model.toggleNoteList() })
+                menu.addItem(.separator())
+            }
             let back = BlockMenuItem("Back") { model.travel(back: true, inPane: paneIndex) }
             back.isEnabled = model.canTravel(back: true, inPane: paneIndex)
             back.keyEquivalent = "["
@@ -1912,20 +1917,20 @@ struct TabDropArea: NSViewRepresentable {
 
 /// Where on a side's page a dragged tab would go.
 enum PaneDropZone {
-    /// One half of an unsplit window: a new side, there.
+    /// One half of an unsplit window (left or right, or in a narrow one top or bottom): a new side, there.
     case leading, trailing
     /// The other side of a split: into its tabs.
     case whole
 
-    /// Where a tab dropped at `x` on a side's page `width` wide would go, if anywhere.
-    @MainActor init?(tab id: VaultModel.NoteTab.ID, overPane paneIndex: Int, x: CGFloat, width: CGFloat, in model: VaultModel) {
+    /// Where a tab dropped at `point` on a side's page of `size` would go, if anywhere.
+    @MainActor init?(tab id: VaultModel.NoteTab.ID, overPane paneIndex: Int, at point: CGPoint, in size: CGSize, model: VaultModel) {
         guard let source = model.location(ofTab: id) else { return nil }
         if model.isSplit {
             guard source.pane != paneIndex else { return nil }
             self = .whole
         } else {
             guard model.canSplit(withTab: id) else { return nil }
-            self = x < width / 2 ? .leading : .trailing
+            self = (model.stacksSplit ? point.y < size.height / 2 : point.x < size.width / 2) ? .leading : .trailing
         }
     }
 
@@ -1942,11 +1947,14 @@ enum PaneDropZone {
 /// Shades the part of a page a dragged tab would go to.
 struct PaneDropHighlight: View {
     let zone: PaneDropZone?
+    /// Whether a split's sides go one above the other.
+    let isStacked: Bool
 
     var body: some View {
         GeometryReader { geometry in
             if let zone {
-                let half = geometry.size.width / 2
+                let half = isStacked ? geometry.size.height / 2 : geometry.size.width / 2
+                let isWhole = zone == .whole, offset = zone == .trailing ? half : 0
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.accentColor.opacity(0.12))
                     .overlay {
@@ -1954,8 +1962,8 @@ struct PaneDropHighlight: View {
                             .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 2)
                     }
                     .padding(6)
-                    .frame(width: zone == .whole ? geometry.size.width : half)
-                    .offset(x: zone == .trailing ? half : 0)
+                    .frame(width: isWhole || isStacked ? geometry.size.width : half, height: isWhole || !isStacked ? geometry.size.height : half)
+                    .offset(x: isStacked ? 0 : offset, y: isStacked ? offset : 0)
             }
         }
         .allowsHitTesting(false)

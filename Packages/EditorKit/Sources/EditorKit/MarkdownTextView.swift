@@ -1298,6 +1298,16 @@ public final class BarEdgeScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
 
+    /// At the very top, it stays there as it's resized (its header growing or shrinking as it
+    /// wraps, its height halved as a split goes one above the other).
+    public override func setFrameSize(_ newSize: NSSize) {
+        let wasAtTop = contentView.bounds.minY <= -contentInsets.top + 0.5
+        super.setFrameSize(newSize)
+        guard wasAtTop, documentView is MarkdownTextView, contentView.bounds.minY > -contentInsets.top + 0.5 else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: -contentInsets.top))
+        reflectScrolledClipView(contentView)
+    }
+
     public override func tile() {
         super.tile()
         if !observesEdgeLook {
