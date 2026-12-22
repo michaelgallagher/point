@@ -692,8 +692,7 @@ private struct MarginBox: View {
 }
 
 /// The margin where a side has no room for it beside the text: the same box, sliding over the
-/// note from its right as the sidebar does from the window's left (`SidebarOverlay`), opened by
-/// the readout under the properties or View › Show Margin. A click on the note beside it,
+/// note from its right, opened by the readout under the properties or View › Show Margin. A click on the note beside it,
 /// Escape, or going to another note puts it away.
 struct MarginOverNote: View {
     let connections: Connections?
@@ -742,7 +741,7 @@ struct MarginOverNote: View {
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model, paneID] event in
             guard event.keyCode == 53,
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad]).isEmpty,
-                  model.marginOverNote == paneID, !model.isPaletteShown, !model.showsSidebarOverlay,
+                  model.marginOverNote == paneID, !model.isPaletteShown,
                   let window = model.window, event.window === window, window.attachedSheet == nil else { return event }
             model.marginOverNote = nil
             return nil

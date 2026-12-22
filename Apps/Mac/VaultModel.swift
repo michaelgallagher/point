@@ -672,7 +672,6 @@ final class VaultModel: ObservableObject {
             Trace.mark("width class \(found.rawValue) at \(Int(window.frame.width))")
             widthClass = found
         }
-        if found != .narrow, showsSidebarOverlay { showsSidebarOverlay = false }
         // The sidebar's layout follows only while it shows and isn't sliding in or out.
         if showsNoteList, !isSidebarSliding, layoutClass != found {
             Trace.mark("sidebar layout for \(found.rawValue)")
@@ -680,31 +679,9 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    // MARK: The sidebar over the note
-
-    /// The sidebar over the note, in a narrow window: there, showing it doesn't widen the
-    /// window (or squeeze the note), it slides over the note. Escape, a click on the note, or
-    /// opening a note puts it away.
-    @Published var showsSidebarOverlay = false {
-        didSet { if showsSidebarOverlay != oldValue { Trace.mark("sidebar over the note \(showsSidebarOverlay ? "shown" : "put away")") } }
-    }
-
-    /// Whether the sidebar shows, beside the note or over it: what the menus say.
-    var isSidebarVisible: Bool { showsNoteList || showsSidebarOverlay }
-
-    /// ⌘S, the menu, the palette and the sidebar button: shows or hides the sidebar; in a
-    /// narrow window, over the note.
-    func toggleNoteList() {
-        if showsSidebarOverlay { return showsSidebarOverlay = false }
-        if !showsNoteList, widthClass == .narrow, Widths.shared.collapsesAtNarrow {
-            // One column, whatever it was laid out for when it hid.
-            if layoutClass != .narrow { layoutClass = .narrow }
-            marginOverNote = nil // One thing over the note at a time.
-            showsSidebarOverlay = true
-            return
-        }
-        showsNoteList.toggle()
-    }
+    /// ⌘S, the menu, the palette and the sidebar button: shows or hides the sidebar, beside the
+    /// note however narrow the window.
+    func toggleNoteList() { showsNoteList.toggle() }
 
     /// The width class the sidebar is laid out for: the window's, but kept while the sidebar
     /// is hidden. Hiding it narrows the window by its width, often into the class below, and
@@ -765,7 +742,10 @@ final class VaultModel: ObservableObject {
         defer { lastWidth = width }
         // Not while the window is resizing itself to show or hide the sidebar.
         guard store.autoHidesSidebar, Widths.shared.collapsesAtNarrow, !sidebarSplit.isResizing else { return }
-        if lastWidth > limit, width <= limit, showsNoteList {
+        // Shown by hand in a window already narrower than that, it hides once the window's
+        // narrowed past what it and the notes need.
+        let isTooNarrow = width < lastWidth && width < SidebarSplitController.minimumNotesWidth + sidebarWidth
+        if (lastWidth > limit && width <= limit) || isTooNarrow, showsNoteList {
             setSidebarAutomatically(false)
             sidebarAutoHidden = true
         } else if lastWidth <= limit, width > limit, sidebarAutoHidden {
@@ -1462,15 +1442,6 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    /// In a split, the sides showing the margin beside their text: each has its own, so showing
-    /// it on one leaves the other as it was. A note on its own goes by `VaultStore.showsMargin`.
-    @Published private var splitMargins: Set<NotePane.ID> = [] {
-        didSet { if splitMargins != oldValue { saveWindowState() } }
-    }
-
-    /// Whether a side shows the margin beside its text, where it has room.
-    func showsMargin(inPane pane: NotePane.ID) -> Bool { isSplit ? splitMargins.contains(pane) : store.showsMargin }
-
     /// A new note that starts as a template, filled in (with the name given, if any, as its
     /// title), in the folder being browsed.
     func createNote(fromTemplate url: URL, titled title: String?) {
@@ -1491,13 +1462,22 @@ final class VaultModel: ObservableObject {
     /// The sides with room for the margin beside the text, as each says (see `PaneView`).
     var sidesWithMarginRoom: Set<NotePane.ID> = []
 
+    /// In a split, the sides showing the margin beside their text: each has its own, so showing
+    /// it on one leaves the other as it was. A note on its own goes by `VaultStore.showsMargin`.
+    @Published private var splitMargins: Set<NotePane.ID> = [] {
+        didSet { if splitMargins != oldValue { saveWindowState() } }
+    }
+
+    /// Whether a side shows the margin beside its text, where it has room.
+    func showsMargin(inPane pane: NotePane.ID) -> Bool { isSplit ? splitMargins.contains(pane) : store.showsMargin }
+
     /// Whether the margin shows, beside the note being worked on or over it: what the menus say.
     var isMarginVisible: Bool {
         let side = panes[activePane].id
         return sidesWithMarginRoom.contains(side) ? showsMargin(inPane: side) : marginOverNote == side
     }
 
-    /// Shows or hides the margin: beside every note, or over this side's where there's no room.
+    /// Shows or hides a side's margin: beside its text, or over it where there's no room.
     func toggleMargin(inPane pane: NotePane.ID? = nil) {
         let side = pane ?? panes[activePane].id
         if sidesWithMarginRoom.contains(side) {
@@ -1533,7 +1513,6 @@ final class VaultModel: ObservableObject {
             updateSidebarButton()
             lastToggleWasAutomatic = isAutoToggling
             if !isAutoToggling { sidebarAutoHidden = false } // Shown or hidden by hand.
-            if showsNoteList { showsSidebarOverlay = false }
             // Laid out for the width it will open to, before it's laid out for the change.
             if showsNoteList, !isAutoToggling { layOutSidebarForShowing() }
             // Sliding from now, before anything is laid out for the change (the split view says

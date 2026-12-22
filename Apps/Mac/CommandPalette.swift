@@ -1005,7 +1005,7 @@ struct PaletteCommand {
             PaletteCommand(name: "New Note from Template…", shortcut: nil) { model.isCreatingFromTemplate = true },
             PaletteCommand(name: "New List", shortcut: nil) { model.createList() },
             PaletteCommand(name: "New Folder…", shortcut: ShortcutStore.shared.label(for: .newFolder)) { model.newFolder() },
-            PaletteCommand(name: model.isSidebarVisible ? "Hide Note List" : "Show Note List", shortcut: ShortcutStore.shared.label(for: .toggleNoteList), learnedAs: "note list") { model.toggleNoteList() },
+            PaletteCommand(name: model.showsNoteList ? "Hide Note List" : "Show Note List", shortcut: ShortcutStore.shared.label(for: .toggleNoteList), learnedAs: "note list") { model.toggleNoteList() },
             PaletteCommand(name: model.isMarginVisible ? "Hide Margin" : "Show Margin", shortcut: nil, learnedAs: "margin") { model.toggleMargin() },
             PaletteCommand(name: "Bigger Text", shortcut: ShortcutStore.shared.label(for: .biggerText)) { model.makeTextBigger() },
             PaletteCommand(name: "Smaller Text", shortcut: ShortcutStore.shared.label(for: .smallerText)) { model.makeTextSmaller() },

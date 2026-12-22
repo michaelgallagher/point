@@ -220,7 +220,7 @@ Notes are often taken in a narrow window, beside a video call and a browser. So 
 | **Narrow** (under about 800) | The note alone. The collection's name in the note's header opens Now and the collections over the note. | The same line, opening as a popover |
 
 - **The text never narrows to make room for the margin.** The margin shows only while the text can stay at least about 460 points wide.
-- **At narrow widths nothing widens the window:** the navigation slides over the note, and Escape or a click on the note puts it away. [The sidebar widens the window](sidebar-widens-window.md) stays for wide windows.
+- *(Dropped 22 December: the sidebar shows beside the note at every width.)* **At narrow widths nothing widens the window:** the navigation slides over the note, and Escape or a click on the note puts it away. [The sidebar widens the window](sidebar-widens-window.md) stays for wide windows.
 - **At narrow widths the title bar's pills** shrink to the current note's title and a count of open notes.
 
 **All of it is tunable** in a Widths panel in the Debug menu, beside the blur tuner: the two thresholds, the column widths, the narrowest text before the margin folds, and a switch for each collapse, so a step can be turned off to compare.

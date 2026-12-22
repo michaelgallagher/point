@@ -2092,10 +2092,13 @@ final class FrameLog: NSObject {
     case "escape": // As typed, past whatever watches for it.
         if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                                   windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(event, atStart: false) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("margin over the note \(model.marginOverNote != nil), sidebar \(model.showsSidebarOverlay)") }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("margin over the note \(model.marginOverNote != nil)") }
     case "top": // How far each side's note is scrolled from its top.
         func scrolls(in view: NSView) -> [BarEdgeScrollView] { ((view as? BarEdgeScrollView).map { $0.documentView is MarkdownTextView ? [$0] : [] } ?? []) + view.subviews.flatMap(scrolls) }
         Trace.mark("from the top \(model.window?.contentView.map(scrolls)?.map { "\(Int($0.contentView.bounds.minY + $0.contentInsets.top)) under \(Int($0.contentInsets.top))" } ?? [])")
+    case "activate": model.activate(pane: model.panes[min(Int(rest) ?? 0, model.panes.count - 1)].id)
+    case "layout": // The sidebar, the widths, and which sides show the margin.
+        Trace.mark("layout: sidebar \(model.showsNoteList) \(Int(model.sidebarWidth)) for \(model.layoutClass.rawValue), window \(Int(model.window?.frame.width ?? 0)), notes \(Int(model.sidebarSplit.notesWidth)), margins \(model.panes.map { model.showsMargin(inPane: $0.id) }) room \(model.panes.map { model.sidesWithMarginRoom.contains($0.id) })")
     case "togglemargin": model.toggleMargin()
     case "split": model.toggleSplit()
     case "picture": // A picture of the window as it is now, to the file named.

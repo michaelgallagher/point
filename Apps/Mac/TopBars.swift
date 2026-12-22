@@ -1015,7 +1015,7 @@ private struct PaneMenuButton: View {
         if includesHistory {
             // The sidebar button goes with the arrows, but only while the sidebar's hidden.
             if paneIndex == 0, model.hidesSidebarButtonForWidth {
-                menu.addItem(BlockMenuItem(model.isSidebarVisible ? "Hide Note List" : "Show Note List") { model.toggleNoteList() })
+                menu.addItem(BlockMenuItem(model.showsNoteList ? "Hide Note List" : "Show Note List") { model.toggleNoteList() })
                 menu.addItem(.separator())
             }
             let back = BlockMenuItem("Back") { model.travel(back: true, inPane: paneIndex) }

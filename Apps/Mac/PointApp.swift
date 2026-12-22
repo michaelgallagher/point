@@ -338,7 +338,7 @@ struct AppCommands: Commands {
             .disabled(store.listDateStyle != .beside)
             Toggle("Show Tags in List", isOn: $store.showsTagsInList)
             Divider()
-            Button((model?.isSidebarVisible ?? true) ? "Hide Note List" : "Show Note List") { model?.toggleNoteList() }
+            Button((model?.showsNoteList ?? true) ? "Hide Note List" : "Show Note List") { model?.toggleNoteList() }
                 .shortcut(.toggleNoteList, in: shortcuts)
                 .disabled(model == nil)
             Button((model?.isMarginVisible ?? store.showsMargin) ? "Hide Margin" : "Show Margin") {

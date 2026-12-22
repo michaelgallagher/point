@@ -76,9 +76,11 @@ Later: the iPhone; topic suggestions; the look.
 - **Still open** counts a to-do as done if it's ticked anywhere in the newest week that has it: they're often planned at the top, then ticked under a day.
 - **Last time goes by the title before the people** (`RecallLastTime`), as who comes changes. The same words count whatever the punctuation ("work in flight", "work-in-flight"); so does a title with all of the other's words that shares someone or a topic ("App design group", "Design group"), and it wins over the exact title if that's over six weeks older. The same people under another title aren't the same meeting unless both titles name them. Failing those, the meeting most like it from the last 90 days, under its own title; else nothing.
 - **In a narrow window** (built 22 December):
-  - The margin slides over the note from the right, as the sidebar does from the left. The line under the chips opens it, or Show Margin. Escape, a click on the note or going to another note puts it away. It replaces the panel that slid up from the bottom, with its chips for each type.
+  - The margin slides over the note from the right. The line under the chips opens it, or Show Margin. Escape, a click on the note or going to another note puts it away. It replaces the panel that slid up from the bottom, with its chips for each type.
   - A split goes one above the other when the notes are under 640 points wide (`stackedSplit` in `Widths`), and back side by side when there's room. Each way keeps its own divider place.
   - The line under the chips says what's most use first: last time, what's still open, then the rest.
+  - The sidebar always shows beside the note, and the window widens for it. It used to slide over the note in a narrow window. That was dropped the same day: hiding the sidebar could make the window narrow, and it then came back in the other form.
+- **In a split, each side has its own margin.** Showing it on one leaves the other alone, and a new side starts without it. A note on its own goes by the last choice made for one.
 - **File names** are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
 - **The palette** opens a tenth of the way down the window, less in a short one.
 - **The margin comes and goes** with a fade, the text sliding to its new place (laid out once, then moved, so a long note costs no more). It has no scroll bar, and doesn't scroll, when everything fits.
