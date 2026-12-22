@@ -456,6 +456,10 @@ enum DebugSnapshots {
                         model.focusSearch()
                     } else if action == "tools" {
                         model.setFilterTools(shown: !model.showsFilterTools)
+                    } else if action == "search" {
+                        model.setFilterSearch(shown: !model.filterTools.isSearching)
+                    } else if action.hasPrefix("browse:") {
+                        if let place = SidebarPlace(key: String(action.dropFirst(7))) { model.browse(place) }
                     } else if action == "unread" {
                         model.toggleOnlyUnread()
                     } else if action == "scroll" {
@@ -477,7 +481,7 @@ enum DebugSnapshots {
                         NSApp.sendEvent(event)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        Trace.mark("keys \(action): tools \(model.showsFilterTools) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
+                        Trace.mark("keys \(action): tools \(model.showsFilterTools) search \(model.filterTools.isSearching) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
                     }
                 }
             }

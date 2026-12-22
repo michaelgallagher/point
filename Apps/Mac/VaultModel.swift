@@ -1647,16 +1647,16 @@ final class VaultModel: ObservableObject {
 
     /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
     func focusSearch() {
-        if browsingStyle == .twoColumns, !showsFilterTools {
-            setFilterTools(shown: true) // Which focuses the field as it appears.
+        if browsingStyle == .twoColumns, Self.filtersAtTop, !filterTools.isSearching {
+            setFilterSearch(shown: true) // Which focuses the field as it appears.
             if showsNoteList { return }
         }
         searchFocusRequest += 1
     }
 
-    /// Whether the two-column list's filter tools (the field, the filter menu, sort and the
-    /// chips) show, pinned under its top bar. Hidden, what's filtering stays, described at the
-    /// top of the list. Its own object, watched by the notes column and its bar alone: a change
+    /// Whether the two-column list's filters show, pinned under its top bar: a row of chips, and
+    /// under it, only once asked for, the search field. Hidden, what's filtering stays, and the
+    /// bar's button is coloured. Its own object, watched by the notes column and its bar alone: a change
     /// here doesn't redraw the rest of the window, as one published by the model would.
     let filterTools = FilterToolsState()
 
@@ -1665,11 +1665,24 @@ final class VaultModel: ObservableObject {
 
     var showsFilterTools: Bool { filterTools.isShown }
 
-    /// Shows or hides the filter tools, sliding down or up. Shown, the field takes the keyboard
-    /// (see `NoteList`).
+    /// Shows or hides the row of filters, sliding down or up: kept for next time. The search
+    /// field goes with it, unless something's typed there.
     func setFilterTools(shown: Bool) {
         guard shown != showsFilterTools else { return }
-        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) { filterTools.isShown = shown }
+        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) {
+            filterTools.isShown = shown
+            if !shown, noteFilter.isEmpty { filterTools.isSearching = false }
+        }
+    }
+
+    /// Shows or hides the search field under the filters (and them with it). Shown, it takes the
+    /// keyboard (see `NoteList`); hidden, what's typed is cleared, so nothing unseen filters.
+    func setFilterSearch(shown: Bool) {
+        guard shown != filterTools.isSearching || (shown && !showsFilterTools) else { return }
+        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) {
+            if shown { filterTools.isShown = true } else { noteFilter = "" }
+            filterTools.isSearching = shown
+        }
     }
 
     /// Whether the two-column list's filter is at its top, behind the bar's button (unless
@@ -1985,6 +1998,7 @@ final class VaultModel: ObservableObject {
     func browse(_ place: SidebarPlace) {
         Trace.mark("browse \(place.key)")
         noteFilter = ""
+        if filterTools.isSearching { filterTools.isSearching = false }
         // A saved filter's terms, to see and change.
         if case .saved(let id) = place { filterTokens = store.savedFilter(id)?.terms ?? [] } else { filterTokens = [] }
         if place == .trash { store.refreshTrash() } // Obsidian may have added to it.
@@ -2091,11 +2105,15 @@ final class SidebarSlide: ObservableObject {
     @Published var shown: Int?
 }
 
-/// The list's filter: whether the two-column list's tools show, and what's typed and picked
+/// The list's filter: whether the two-column list's filters and search field show, and what's typed and picked
 /// (see `VaultModel.filterTools`, `noteFilter` and `filterTokens`). Its own object, watched only
 /// by the list and what's in its tools, so filtering doesn't redraw the rest of the window.
 @MainActor final class FilterToolsState: ObservableObject {
-    @Published var isShown = false
+    @Published var isShown = UserDefaults.standard.bool(forKey: "showsFilters") {
+        didSet { UserDefaults.standard.set(isShown, forKey: "showsFilters") }
+    }
+    /// The search field, under the row of filters: away until asked for, in each place.
+    @Published var isSearching = false
     @Published var text = ""
     @Published var tokens: [String] = []
 }

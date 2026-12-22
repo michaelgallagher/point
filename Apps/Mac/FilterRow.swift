@@ -221,6 +221,10 @@ struct FilterRow: View {
     /// In one column, the terms are in the field too, so only the properties' show here.
     var showsOtherTerms = true
 
+    /// In two columns, the row is asked for (the bar's button), so ⋯ is there even where Point
+    /// offers no filters.
+    var alwaysOffersMore = false
+
     /// Whether there's anything to show for the place.
     static func isShown(for model: VaultModel) -> Bool {
         !model.offeredFilters.isEmpty || !model.filterTokens.isEmpty || model.showsOnlyUnread || model.canSaveFilter
@@ -238,12 +242,41 @@ struct FilterRow: View {
             if tracks { UnreadPill() }
             ForEach(offered, id: \.self) { PropertyPill(property: $0) }
             ForEach(others, id: \.self) { FilterChip(term: $0) }
-            if !offered.isEmpty { MoreFiltersButton() }
+            if !offered.isEmpty || alwaysOffersMore { MoreFiltersButton() }
             if model.canSaveFilter { SaveFilterButton() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Asked for as the row shows, for ⋯ and to pick the filters.
         .onAppear { _ = model.filterFacets }
+        .onChange(of: model.place) { _ = model.filterFacets }
+        // And again as the index learns more: opened while a vault is first being read, there
+        // was nothing to pick from.
+        .onReceive(model.store.$indexGeneration) { _ in DispatchQueue.main.async { _ = model.filterFacets } }
+    }
+}
+
+/// At the right of the two-column list's filters: shows or hides the search field under them.
+struct FilterSearchButton: View {
+    @EnvironmentObject private var model: VaultModel
+    @EnvironmentObject private var filterTools: FilterToolsState
+    @State private var isHovering = false
+
+    var body: some View {
+        let isOn = filterTools.isSearching
+        Button { model.setFilterSearch(shown: !isOn) } label: {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                // As tall as the chips, its centre under the sidebar button's.
+                .frame(width: TopBar.iconSize, height: FilterChip.height)
+                .background(Color.primary.opacity(isOn ? 0.1 : isHovering ? 0.05 : 0), in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(isOn ? "Hide search" : "Search these notes (⇧⌘F)")
+        .accessibilityLabel("Search these notes")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

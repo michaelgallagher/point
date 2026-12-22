@@ -137,11 +137,11 @@ struct NoteListTopBar: View {
             if model.place == .trash { EmptyTrashButton() }
             if showsSort { SortButton() }
             if model.place != .trash {
-                // Shows or hides the filter tools under the bar; coloured while anything
+                // Shows or hides the filters under the bar; coloured while anything
                 // filters the list, so it shows even with the tools away.
                 let filtering = model.isFiltering || model.showsOnlyUnread
                 BarIcon(symbol: "line.3.horizontal.decrease", label: "Filter",
-                        help: filterTools.isShown ? "Hide filter" : "Filter these notes (⇧⌘F)",
+                        help: filterTools.isShown ? "Hide filters" : "Show filters",
                         tint: filtering ? .accentColor : nil, isSelected: filterTools.isShown) {
                     model.setFilterTools(shown: !filterTools.isShown)
                 }

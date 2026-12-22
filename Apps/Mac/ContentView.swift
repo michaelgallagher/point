@@ -308,7 +308,9 @@ private struct NoteList: View {
     @State private var dismissed = false
     /// The pinned controls' height, chips and all (not the suggestions, which float over the
     /// list): room the list leaves at its top.
-    @State private var controlsHeight: CGFloat = topControlsGap + fieldHeight + fieldPadding
+    @State private var controlsHeight: CGFloat = topControlsGap + FilterChip.height + fieldPadding
+    /// The row of filters' height: the suggestions open under the field, below it.
+    @State private var rowHeight: CGFloat = FilterChip.height
     /// Whether the list shows anything but labels, as the table last found (see `browser`).
     @State private var listHasItems = true
     /// Escape, wherever the keyboard is, puts the tools away (see `watchEscape`).
@@ -337,8 +339,8 @@ private struct NoteList: View {
         }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
         .onChange(of: model.searchFocusRequest) { _ in DispatchQueue.main.async { searchFocused = true } }
-        // Shown, the tools' field takes the keyboard, a turn later, once it's there.
-        .onChange(of: filterTools.isShown) { shown in
+        // Shown, the field takes the keyboard, a turn later, once it's there.
+        .onChange(of: filterTools.isSearching) { shown in
             if shown { DispatchQueue.main.async { searchFocused = true } }
         }
         .onAppear(perform: watchEscape)
@@ -356,7 +358,7 @@ private struct NoteList: View {
         }
     }
 
-    /// While the tools show, Escape puts them away wherever the keyboard is: in the list, the
+    /// While the search field shows, Escape puts it away wherever the keyboard is: in the list, the
     /// tree, or nowhere in particular. Not while typing: in the field, Escape goes step by step
     /// (see `FilterField`), and a note's text or a property being edited keeps its own Escape.
     /// Nor with a sheet up, and anything else Escape stands for (a button's Cancel or Done) is
@@ -366,15 +368,15 @@ private struct NoteList: View {
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
             guard event.keyCode == 53,
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad]).isEmpty,
-                  model.showsFilterTools, let window = model.window, event.window === window,
+                  model.showsFilterTools, model.filterTools.isSearching, let window = model.window, event.window === window,
                   window.attachedSheet == nil, !(window.firstResponder is NSText) else { return event }
             if window.performKeyEquivalent(with: event) { return nil }
-            model.setFilterTools(shown: false)
+            model.setFilterSearch(shown: false)
             return nil
         }
     }
 
-    /// Whether the field, filter and sort are pinned at the list's top (when the bar's filter
+    /// Whether the filters are pinned at the list's top (when the bar's filter
     /// button shows them): in two columns, unless `-filterAtTop NO` puts them back at the foot,
     /// always showing (to compare while this is tried).
     private var filterAtTop: Bool {
@@ -404,7 +406,8 @@ private struct NoteList: View {
         highlighted = nil
     }
 
-    /// The field, and in two columns the filter and sort buttons beside it.
+    /// The field, and at the foot of two columns the filter and sort buttons beside it. (At the
+    /// top, there's a row of filters above it, and sort is in the column's bar.)
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
         HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
@@ -412,21 +415,16 @@ private struct NoteList: View {
                 // Return opens the top note.
                 if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
             }
-            if showsSort {
-                FilterMenuButton(opensUpward: !atTop)
+            if showsSort, !atTop {
+                FilterMenuButton(opensUpward: true)
                     .frame(height: Self.fieldHeight)
-                // A plain icon, as in the top bars. At the top, it's in the column's bar, beside
-                // the filter button (see `NoteListTopBar`).
-                if !atTop {
-                    SortButton(opensUpward: true)
-                        .frame(height: Self.fieldHeight)
-                }
+                // A plain icon, as in the top bars.
+                SortButton(opensUpward: true)
+                    .frame(height: Self.fieldHeight)
             }
         }
         .padding(.leading, Self.fieldPadding)
-        // At the top, the filter menu's square under the sidebar button's in the bar above.
-        .padding(.trailing, atTop && showsSort ? TopBar.sidebarButtonInset
-                 : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
+        .padding(.trailing, showsSort && !atTop ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
     }
 
     /// Narrows the list to what's named with what's typed: in one column, the folders, tags
@@ -439,7 +437,7 @@ private struct NoteList: View {
             .padding(.vertical, Self.fieldPadding)
     }
 
-    /// The controls pinned at the top: the field and buttons, then what's filtering as chips,
+    /// The controls pinned at the top: the filters as chips, then the field if it's asked for,
     /// and the suggestions opening down over them and the list. The suggestions are in the
     /// same stack, so it grows to hold them (glass reaching outside its view isn't drawn), but
     /// only the controls and chips are measured for the room the list leaves.
@@ -457,34 +455,33 @@ private struct NoteList: View {
         .padding(.top, model.topBarHeight)
     }
 
-    /// Whether anything's pinned at the top: the field (behind the bar's button), or the row of
-    /// filters, there whenever the place has any.
-    private var showsTopControls: Bool { filterTools.isShown || FilterRow.isShown(for: model) }
+    /// Whether the filters are pinned at the top: behind the bar's button. The trash has none.
+    private var showsTopControls: Bool { filterTools.isShown && model.place != .trash }
 
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         ZStack(alignment: .top) {
-            let hasRow = FilterRow.isShown(for: model)
             VStack(alignment: .leading, spacing: 0) {
-                // Under the last of them, field or row, as much room as the field has from
-                // the column's edge.
-                if filterTools.isShown {
-                    controlsRow(suggestions: suggestions, atTop: true)
-                        .padding(.top, Self.topControlsGap)
-                        .padding(.bottom, hasRow ? Self.topControlsPadding - Self.topControlsGap : Self.fieldPadding)
+                HStack(alignment: .top, spacing: 6) {
+                    FilterRow(alwaysOffersMore: showsSort)
+                    FilterSearchButton()
                 }
-                if hasRow {
-                    FilterRow()
-                        .padding(.leading, NoteListTopBar.titleInset)
-                        .padding(.trailing, Self.fieldPadding)
-                        .padding(.top, filterTools.isShown ? 0 : Self.topControlsGap)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
+                .padding(.leading, NoteListTopBar.titleInset)
+                // The search button's square under the sidebar button's in the bar above.
+                .padding(.trailing, TopBar.sidebarButtonInset)
+                .padding(.top, Self.topControlsGap)
+                .padding(.bottom, filterTools.isSearching ? Self.topControlsPadding - Self.topControlsGap : Self.fieldPadding)
+                if filterTools.isSearching {
+                    controlsRow(suggestions: suggestions, atTop: true)
                         .padding(.bottom, Self.fieldPadding)
+                        .transition(.opacity)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             if !suggestions.isEmpty {
                 FilterSuggestionList(suggestions: suggestions, highlighted: $highlighted, pick: pick)
                     .padding(.horizontal, Self.fieldPadding)
-                    .padding(.top, Self.topControlsGap + Self.fieldHeight + 4)
+                    .padding(.top, rowHeight + Self.topControlsPadding + Self.fieldHeight + 4)
             }
         }
     }
@@ -733,9 +730,11 @@ private struct FilterField: View {
                         if !suggestions.isEmpty {
                             dismissed = true
                             highlighted = nil
-                        } else if atTop, !model.isFiltering {
-                            // Nothing to clear: put the tools away.
-                            model.setFilterTools(shown: false)
+                        } else if atTop, model.noteFilter.isEmpty {
+                            // Nothing to clear: put the field away.
+                            model.setFilterSearch(shown: false)
+                        } else if atTop {
+                            model.noteFilter = "" // What's picked is in the chips above.
                         } else {
                             model.clearFilter()
                         }

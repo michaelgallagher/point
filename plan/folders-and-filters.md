@@ -69,3 +69,4 @@ Later: the iPhone; the margin when there's no room for it; splits; file names; t
 - **Folding.** Each folder's cutoff for older notes is in Settings › Sidebar too, not only its right-click menu.
 - **People in chips** are a first name and initial ("Sam L"), unless two people would be alike.
 - **The margin** takes room only when the note has something for it.
+- **Chips first, then search.** In two columns, the bar's filter button shows and hides the row of chips (kept for next time). A search icon at the row's right opens the field under it, as ⇧⌘F does; Escape clears it, then closes it. Going elsewhere closes it too.
