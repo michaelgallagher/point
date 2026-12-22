@@ -16,7 +16,8 @@ import VaultKit
 /// - `@today`, `@yesterday`, `@thisweek`, `@thismonth`, `@thisyear`, `@7d`: edited then;
 /// - `-` before any of these turns it round (`-#draft`, `-has:read`).
 /// Terms for different things all apply; two or more for the same property (`status:draft
-/// status:idea`), or two or more tags, are either one.
+/// status:idea`), or two or more tags, are either one, unless `all:status` (or `all:tags`)
+/// says a note must have every one.
 /// A term half typed (`#`, `topics:`) is left out, so the list doesn't empty while it's typed.
 public struct FilterText: Equatable, Sendable {
     /// The plain words, as typed, joined by single spaces: matched against titles.
@@ -37,7 +38,11 @@ public struct FilterText: Equatable, Sendable {
         // Where a term for the same property (or a tag) went already: a second is "either".
         var alternatives: [String: Int] = [:]
         var unread: Bool?
-        for token in Self.tokens(text) {
+        let tokens = Self.tokens(text)
+        // The properties whose every value is wanted, wherever that's said.
+        let wantsAll = Set(tokens.compactMap(Self.propertyMatchingAll).filter { $0 == "tags" || isProperty($0) })
+        for token in tokens {
+            if let property = Self.propertyMatchingAll(token), wantsAll.contains(property) { continue }
             var body = token
             let negated = body.hasPrefix("-") && body.count > 1
             if negated { body.removeFirst() }
@@ -51,7 +56,7 @@ public struct FilterText: Equatable, Sendable {
             case .filter(let filter):
                 if negated {
                     filters.append(.not(filter))
-                } else if let key = Self.alternativeKey(body) {
+                } else if let key = Self.alternativeKey(body), !wantsAll.contains(key == "#" ? "tags" : key) {
                     if let index = alternatives[key] {
                         if case .any(let some) = filters[index] { filters[index] = .any(some + [filter]) } else { filters[index] = .any([filters[index], filter]) }
                     } else {
@@ -189,7 +194,8 @@ extension FilterText {
         var words: [String] = []
         for part in parts {
             let read = FilterText(part, isProperty: isProperty)
-            if read.hasTerms { terms.append(part) } else if !read.words.isEmpty { words.append(part) }
+            let isMatchingAll = propertyMatchingAll(part).map { $0 == "tags" || isProperty($0) } ?? false
+            if read.hasTerms || isMatchingAll { terms.append(part) } else if !read.words.isEmpty { words.append(part) }
         }
         var rest = words.joined(separator: " ")
         if let open { rest += (rest.isEmpty ? "" : " ") + open }
@@ -212,11 +218,29 @@ extension FilterText {
     /// `-has:topics`: without a property.
     public static func term(without property: String) -> String { "-has:" + property.lowercased() }
 
+    /// `all:topics`: notes must have every value picked of a property, not any of them.
+    public static func term(matchingAll property: String) -> String { "all:" + property.lowercased() }
+
+    /// The property an `all:` term is about; nil for any other term.
+    public static func propertyMatchingAll(_ term: String) -> String? {
+        guard term.lowercased().hasPrefix("all:"), term.count > 4 else { return nil }
+        let name = term.dropFirst(4).lowercased()
+        return name == "tag" ? "tags" : canWrite(property: name) ? name : nil
+    }
+
+    /// The terms without any `all:` that has fewer than two values to apply to.
+    public static func withoutIdleMatchingAll(_ terms: [String]) -> [String] {
+        terms.filter { term in
+            guard let property = propertyMatchingAll(term) else { return true }
+            return terms.count { property == "tags" ? $0.hasPrefix("#") : reading($0).map { $0.property == property && $0.value != nil } ?? false } > 1
+        }
+    }
+
     /// What a term says of a property: the value it is or contains, or nil for not having it
     /// (`-has:topics`). Nil for a term about anything else, or one that leaves notes out.
     public static func reading(_ term: String) -> (property: String, value: String?, isExact: Bool)? {
         if term.lowercased().hasPrefix("-has:") { return (String(term.dropFirst(5)).lowercased(), nil, true) }
-        guard !term.hasPrefix("-"), !term.hasPrefix("#"), !term.hasPrefix("@"),
+        guard !term.hasPrefix("-"), !term.hasPrefix("#"), !term.hasPrefix("@"), propertyMatchingAll(term) == nil,
               let mark = term.firstIndex(where: { marks.contains($0) }), ":=".contains(term[mark]) else { return nil }
         let name = term[..<mark].lowercased()
         guard !name.isEmpty, !facts.contains(name) else { return nil }
@@ -224,15 +248,18 @@ extension FilterText {
     }
 
     /// The list whose notes meet these terms, as far as a new note can be made to: in the
-    /// folder, with the values and tags asked for. (Where several would do, the first.)
+    /// folder, with the values and tags asked for. (Where any of
+    /// several would do, the first; where all are wanted, all.)
     public static func newNoteList(terms: [String], folder: String) -> ListDefinition {
         var list = ListDefinition()
         if !folder.isEmpty { list.folders = [folder] }
         var seen = Set<String>()
+        let wantsAll = Set(terms.compactMap(propertyMatchingAll))
         for term in terms {
             if term.hasPrefix("#"), term.count > 1 {
-                if seen.insert("#").inserted { list.tags = [String(term.dropFirst())] }
-            } else if let (property, value, isExact) = reading(term), isExact, let value, seen.insert(property).inserted {
+                if seen.insert("#").inserted || wantsAll.contains("tags") { list.tags.append(String(term.dropFirst())) }
+            } else if let (property, value, isExact) = reading(term), isExact, let value,
+                      seen.insert(property).inserted || wantsAll.contains(property) {
                 list.conditions.append(ListCondition(property, .is, value))
             }
         }
@@ -260,6 +287,7 @@ extension FilterText {
 
     /// How a token shows a term: `Topics: design`, `Not #draft`, `Edited this week`.
     public static func label(of term: String) -> String {
+        if let property = propertyMatchingAll(term) { return "All those " + property }
         let negated = term.hasPrefix("-") && term.count > 1
         let body = negated ? String(term.dropFirst()) : term
         func capitalised(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }

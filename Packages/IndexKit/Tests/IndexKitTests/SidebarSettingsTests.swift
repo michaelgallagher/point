@@ -73,6 +73,30 @@ struct ExactTermTests {
         #expect(filter("status=draft status=idea").filters == [.any([ListCondition("status", .is, "draft").filter(now: now), ListCondition("status", .is, "idea").filter(now: now)])])
     }
 
+    @Test func allOfAProperty() {
+        let draft = ListCondition("status", .is, "draft").filter(now: now), idea = ListCondition("status", .is, "idea").filter(now: now)
+        // Wherever it's said, and only for the property it names.
+        #expect(filter("status=draft status=idea all:status").filters == [draft, idea])
+        #expect(filter("ALL:Status status=draft status=idea topics=A topics=B").filters.count == 3)
+        #expect(filter("all:tags #a #b").filters == [.tag("a"), .tag("b")])
+        #expect(filter("all:status").isEmpty)
+        // Not a property: words, so a title like it is still found.
+        #expect(filter("all:hands").words == "all:hands")
+        #expect(FilterText.splitting("all:status x", finished: true) { $0 == "status" }.terms == ["all:status"])
+        #expect(FilterText.reading("all:topics") == nil)
+        #expect(FilterText.propertyMatchingAll(FilterText.term(matchingAll: "Topics")) == "topics")
+        #expect(FilterText.withoutIdleMatchingAll(["all:topics", "topics=A", "status=B"]) == ["topics=A", "status=B"])
+        #expect(FilterText.withoutIdleMatchingAll(["all:topics", "topics=A", "topics=B"]).count == 3)
+    }
+
+    @Test func aNewNoteTakesAllThatAreWanted() {
+        let list = FilterText.newNoteList(terms: ["topics=Housing", "topics=Repairs", "all:topics", "#a", "#b"], folder: "")
+        #expect(list.conditions == [ListCondition("topics", .is, "Housing"), ListCondition("topics", .is, "Repairs")])
+        #expect(list.tags == ["a"])
+        let text = ListNewNote(list: list, kinds: NoteKinds()).text(from: "", kinds: NoteKinds()) { $0 == "topics" }
+        #expect(text.contains("Housing") && text.contains("Repairs"))
+    }
+
     @Test func writtenAndRead() {
         #expect(FilterText.term(property: "Topics", is: "Service design") == "topics=\"Service design\"")
         #expect(FilterText.reading("topics=\"Service design\"")! == ("topics", "Service design", true))

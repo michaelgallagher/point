@@ -100,7 +100,12 @@ public struct ListNewNote: Equatable, Sendable {
     /// says which properties are written as lists even with one value (as the vault's are).
     public func text(from rendered: String = "", kinds: NoteKinds, isList: (String) -> Bool = { _ in false }) -> String {
         var text = kind.map { kinds.text(for: $0, from: rendered) } ?? rendered
-        for value in values { text = Self.setting(value.key, to: [value.value], in: text, isList: isList(value.key) ? true : nil) }
+        // Two asked of one property (`topics is Housing`, `topics is Repairs`) are both given.
+        var set = Set<String>()
+        for value in values where set.insert(value.key.lowercased()).inserted {
+            let all = values.filter { $0.key.caseInsensitiveCompare(value.key) == .orderedSame }.map(\.value)
+            text = Self.setting(value.key, to: all, in: text, isList: isList(value.key) ? true : nil)
+        }
         if !tags.isEmpty {
             let existing = Frontmatter.parse(text)?.properties.first { $0.key.lowercased() == "tags" }
             var all = existing?.values.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? []
