@@ -12,6 +12,8 @@ enum PaletteStep {
     case moveTo(Note.ID)
     /// A template to apply to this note.
     case applyTemplate(Note.ID)
+    /// New keys for this command.
+    case keybinding(ShortcutAction)
 }
 
 /// What an action is done to: a note, or a place (a folder, tag or type).

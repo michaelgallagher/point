@@ -228,6 +228,13 @@ struct PaneTabBar: View {
                 if let noteID = pane.tab.noteID, model.note(noteID) != nil {
                     ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
                 }
+                // The palette, which opens under it (⌘E). A start page is one already.
+                if model.note(pane.tab.noteID) != nil, showsArrows {
+                    BarButton("Search and commands", systemImage: "command", help: "Search and run commands (\(ShortcutStore.shared.label(for: .explorer) ?? "no shortcut"))") {
+                        model.activate(pane: pane.id)
+                        model.togglePalette(.search)
+                    }
+                }
                 if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
                     PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
                 }

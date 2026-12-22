@@ -144,26 +144,24 @@ struct ContentView: View {
             if model.isPaletteShown {
                 ZStack(alignment: .top) {
                     // Clicking outside the palette closes it.
-                    Color.black.opacity(0.08)
+                    Color.clear
+                        .contentShape(Rectangle())
                         .ignoresSafeArea()
                         .onTapGesture { model.isPaletteShown = false }
                         // A tab let go over the palette goes nowhere.
                         .background(TabDropArea.blocking)
-                    // Over the side a note will open into, when the window's split; inside
-                    // the window however narrow that side is.
+                    // Under the ⌘ button of the side a note will open into, lined up with the
+                    // bar's right edge; inside the window however narrow that side is.
                     GeometryReader { geometry in
                         let window = geometry.frame(in: .global)
                         // As wide as it may be, but no wider than the side it's over (and never
                         // too narrow to use, unless the window is).
                         let side = model.targetPaneFrame?.width ?? window.width
-                        let width = min(CommandPalette.widest, max(side - 40, min(420, window.width - 40)))
-                        let half = width / 2
-                        let centre = model.targetPaneFrame.map { $0.midX - window.minX } ?? window.width / 2
-                        let clamped = min(max(centre, half + 20), window.width - half - 20)
+                        let width = min(CommandPalette.widest, max(side - 20, min(360, window.width - 20)))
+                        let right = min(model.targetPaneFrame.map { $0.maxX - window.minX } ?? window.width, window.width) - 10
                         CommandPalette(maxWidth: width)
-                            .padding(.top, 80)
-                            .frame(maxWidth: .infinity)
-                            .offset(x: clamped - window.width / 2)
+                            .frame(width: width)
+                            .offset(x: max(right - width, 10), y: model.topBarHeight + 2 - window.minY)
                     }
                 }
                 .transition(.opacity)

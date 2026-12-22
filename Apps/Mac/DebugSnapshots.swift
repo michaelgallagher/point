@@ -2085,6 +2085,17 @@ final class FrameLog: NSObject {
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
     case "properties": model.toggleProperties()
     case "reader": model.toggleReaderMode()
+    case "palette":
+        let words = rest.split(separator: " ", maxSplits: 1).map(String.init)
+        if words.count > 1 { model.paletteSeed = words[1] }
+        model.togglePalette(words.first == "commands" ? .commands : words.first == "tabs" ? .tabs : words.first == "folders" ? .browse : .search)
+    case "bindings":
+        let unbound = PaletteCommand.all(for: model).filter { $0.binding == nil }
+        Trace.mark("no keybinding, though it has keys: \(unbound.filter { $0.shortcut != nil }.map(\.name))")
+        Trace.mark("no keybinding: \(unbound.map(\.name).filter { !$0.hasPrefix("Apply Template “") })")
+    case "submit": // ⌘↩, as the field gets it.
+        if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: rest == "command" ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.postEvent(event, atStart: false) }
     case "popover": // A picture of the open popover, to the file named.
         if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {
             DebugSnapshots.save(popover, to: URL(fileURLWithPath: rest))

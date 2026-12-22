@@ -11,6 +11,9 @@ import VaultKit
 /// ⌃Tab: only the open tabs, in number order, to switch between them. Letting go of ⌃ goes to
 /// the one highlighted, which starts as the tab shown before this.
 /// An empty tab shows the same palette as a page: the start page.
+/// Floating, it's a compact panel at the right of the side it's for, under the top bar's ⌘
+/// button: a field, plain rows, and at its foot what the keys do. ⌘↩ on a command changes its
+/// shortcut there.
 struct CommandPalette: View {
     @EnvironmentObject private var model: VaultModel
     @State private var query = ""
@@ -47,9 +50,12 @@ struct CommandPalette: View {
     @State private var showsAllCommands = false
     /// The floating palette's widest: narrower over a narrow window or side.
     var maxWidth: CGFloat = CommandPalette.widest
+    /// What changing a shortcut did besides, said at the foot until something's typed.
+    @State private var notice: String?
 
     private var isSwitchingTabs: Bool { !isPage && model.paletteMode == .tabs }
     private var isMovingNote: Bool { if case .moveTo = steps.last { true } else { false } }
+    private var bindingAction: ShortcutAction? { if case .keybinding(let action) = steps.last { action } else { nil } }
     private var isApplyingTemplate: Bool { if case .applyTemplate = steps.last { true } else { false } }
     /// Choosing a tab, an action, a folder or a template: a job of its own, not narrowed.
     private var isPicking: Bool { isSwitchingTabs || !steps.isEmpty }
@@ -66,62 +72,69 @@ struct CommandPalette: View {
                 Image(systemName: isMovingNote ? "folder" : isApplyingTemplate ? "doc.on.doc" : !steps.isEmpty ? "ellipsis.circle" : isPicking ? "map" : scope.symbol)
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
-                PaletteField(text: $query, placeholder: placeholder, fontSize: isPage ? 22 : 18,
+                PaletteField(text: $query, placeholder: placeholder, fontSize: isPage ? 22 : 14,
                              onMove: move, onSubmit: run, onCancel: cancel, onCloseItem: closeHighlightedTab,
                              onLeft: isSwitchingTabs ? nil : { back() },
                              onRight: isPicking ? nil : { enterHighlightedPlace() },
                              onScope: isPicking ? nil : { number in PaletteScope(rawValue: number).map(setScope) },
                              scopeKeysNeedFocus: isPage,
-                             onActions: isSwitchingTabs || isMovingNote || isApplyingTemplate ? nil : { toggleActions() })
+                             onActions: isSwitchingTabs || isMovingNote || isApplyingTemplate || bindingAction != nil ? nil : { toggleActions() })
+                if !isPage, !isPicking { PaletteScopeMenu(scope: scope, choose: setScope) }
             }
-            .font(isPage ? .title2 : .title3)
-            .padding(.horizontal, 16)
-            .padding(.vertical, isPage ? 12 : 18)
-            // On a start page, the field is a rounded box; in the floating palette, a line
-            // below it divides it from the list.
+            .font(isPage ? .title2 : .body)
+            .padding(.horizontal, isPage ? 16 : 8)
+            .padding(.vertical, isPage ? 12 : 6)
             .background {
-                if isPage {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.primary.opacity(0.05))
-                }
+                RoundedRectangle(cornerRadius: isPage ? 12 : 8, style: .continuous)
+                    .fill(Color.primary.opacity(isPage ? 0.05 : 0.06))
             }
+            .padding(isPage ? 0 : 8)
             .padding(.bottom, isPage ? 10 : 0)
 
             if !steps.isEmpty {
                 PaletteStepTrail(titles: stepTitles, back: back)
-                    .padding(.horizontal, isPage ? 16 : 18)
-                    .padding(.top, isPage ? 4 : -2)
-                    .padding(.bottom, isPage ? 10 : 10)
-            } else if !isPicking {
+                    .padding(.horizontal, isPage ? 16 : 12)
+                    .padding(.top, isPage ? 4 : 0)
+                    .padding(.bottom, isPage ? 10 : 6)
+            } else if !isPicking, isPage {
                 // Clear of the field, so the two don't read as one cramped block.
                 PaletteScopeBar(scope: scope, choose: setScope)
-                    .padding(.horizontal, isPage ? 10 : 12)
-                    .padding(.top, isPage ? 4 : -2)
-                    .padding(.bottom, isPage ? 10 : 10)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 4)
+                    .padding(.bottom, 10)
             }
 
             if isBrowsing {
                 PaletteBrowseTrail(place: browsePlace, model: model) { go(to: $0) }
-                    .padding(.horizontal, isPage ? 16 : 18)
-                    .padding(.bottom, isPage ? 8 : 10)
+                    .padding(.horizontal, isPage ? 16 : 12)
+                    .padding(.bottom, isPage ? 8 : 6)
             }
 
-            if !items.isEmpty || !isPage || isBrowsing {
-                // A line between the field (and the bar under it) and the list, on a start page too.
-                Divider()
-                    .padding(.horizontal, isPage ? 4 : 0)
+            if let action = bindingAction {
+                PaletteKeyRecorder(action: action) { said in
+                    stepBack()
+                    notice = said
+                }
+            } else if !items.isEmpty || !isPage || isBrowsing {
+                // On a start page, a line between the field (and the bar under it) and the list.
+                if isPage { Divider().padding(.horizontal, 4) }
                 ScrollViewReader { scroller in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { offset, item in
                                 if let header = headers[offset] {
-                                    PaletteSectionHeader(title: header, isFirst: offset == 0)
+                                    if isPage {
+                                        PaletteSectionHeader(title: header, isFirst: offset == 0)
+                                    } else if offset > 0 {
+                                        Divider().padding(.horizontal, 10).padding(.vertical, 5)
+                                    }
                                 }
                                 // Open tabs have their own section, so aren't marked as well.
                                 PaletteRow(item: item, isHighlighted: offset == highlighted,
                                            tabNumber: item.noteID.flatMap(model.tabNumber(of:)),
                                            isViewing: item.noteID != nil && item.noteID == model.selection,
-                                           isBookmarked: item.noteID.map(model.isBookmarked) ?? false)
+                                           isBookmarked: item.noteID.map(model.isBookmarked) ?? false,
+                                           isCompact: !isPage)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         highlighted = offset
@@ -129,11 +142,12 @@ struct CommandPalette: View {
                                     }
                             }
                         }
-                        .padding(6)
+                        .padding(.horizontal, isPage ? 6 : 8)
+                        .padding(.vertical, isPage ? 6 : 2)
                     }
                     // One height, so the palette doesn't change size as it's typed in or
                     // browsed; as a page, it fills the tab.
-                    .frame(height: isPage ? nil : Self.listHeight)
+                    .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * PaletteRow.compactHeight + 4, Self.listHeight) : Self.listHeight)
                     .frame(maxHeight: isPage ? .infinity : nil)
                     .overlay {
                         if isBrowsing, items.isEmpty {
@@ -144,6 +158,10 @@ struct CommandPalette: View {
                         if items.indices.contains(offset) { scroller.scrollTo(items[offset].id) }
                     }
                 }
+            }
+            if !isPage, bindingAction == nil {
+                Divider()
+                PaletteFooter(notice: notice, hints: notice == nil ? hints : [])
             }
         }
         .modifier(PaletteChrome(isPage: isPage, maxWidth: maxWidth))
@@ -163,7 +181,10 @@ struct CommandPalette: View {
             tags = (try? await model.index?.allTags()) ?? []
             refresh()
         }
-        .onChange(of: query) { _ in refresh() }
+        .onChange(of: query) { _ in
+            notice = nil
+            refresh()
+        }
         // A folder made, moved or gone while browsing: list it as it is now.
         .onReceive(model.store.$folderTree.dropFirst()) { _ in
             if isBrowsing { refresh(keeping: highlighted) }
@@ -200,9 +221,37 @@ struct CommandPalette: View {
     }
 
     /// The palette's list height, searching or browsing.
-    static let listHeight: CGFloat = 520
+    static let listHeight: CGFloat = 430
     /// The floating palette's width, where the window (or the side it's over) has room.
-    static let widest: CGFloat = 680
+    static let widest: CGFloat = 440
+    /// A start page's.
+    static let widestPage: CGFloat = 680
+
+    /// What the keys do to the row highlighted, for the foot.
+    private var hints: [PaletteFooter.Hint] {
+        guard items.indices.contains(highlighted) else { return [] }
+        let submit = { (name: String) in PaletteFooter.Hint(name: name, key: "↩") { run() } }
+        let actions = PaletteFooter.Hint(name: "Actions", key: "⌘K") { toggleActions() }
+        switch items[highlighted] {
+        case .command(let command):
+            return [.init(name: "Change Keybinding", key: "⌘↩", isOff: command.binding == nil) { changeKeybinding() }, submit("Run")]
+        case .note where isSwitchingTabs: return [.init(name: "Close Tab", key: "⌘⌫") { _ = closeHighlightedTab() }, submit("Switch")]
+        case .note(let id, _, _): return [actions, .init(name: "New Tab", key: "⌘↩") { open(id, inNewTab: true) }, submit("Open")]
+        case .tag, .place: return [actions, submit("Open")]
+        case .create: return [submit("Create")]
+        case .folder: return [submit("Move")]
+        case .template: return [submit("Apply")]
+        case .action: return [submit("Action")]
+        }
+    }
+
+    /// ⌘↩ on a command: its shortcut, to press anew.
+    private func changeKeybinding() {
+        guard steps.isEmpty, items.indices.contains(highlighted), case .command(let command) = items[highlighted],
+              let action = command.binding else { return NSSound.beep() }
+        beforeSteps = (query, highlighted)
+        push(.keybinding(action))
+    }
 
     private var placeholder: String {
         if isBrowsing {
@@ -216,9 +265,10 @@ struct CommandPalette: View {
         case .moveTo(let id): return "Move “\(model.note(id)?.title ?? "")” to…"
         case .applyTemplate(let id):
             return model.templates.isEmpty ? "No templates (choose a folder in Settings, under Templates)" : "Apply a template to “\(model.note(id)?.title ?? "")”"
+        case .keybinding: return "Change keybinding"
         case nil: break
         }
-        return "Search"
+        return isPage ? "Search" : "Search notes, folders and commands"
     }
 
     /// Escape closes the palette; on a start page, it clears what's typed, then searches
@@ -258,6 +308,7 @@ struct CommandPalette: View {
             case .actions(let subject): subject.title(model: model)
             case .moveTo: "Move to"
             case .applyTemplate: "Apply Template"
+            case .keybinding: "Change Keybinding"
             }
         }
     }
@@ -358,6 +409,9 @@ struct CommandPalette: View {
         case .actions(let subject): return refreshActions(for: subject)
         case .moveTo(let id): return refreshFolders(movingNote: id)
         case .applyTemplate: return refreshTemplates()
+        case .keybinding:
+            (items, headers) = ([], [:])
+            return
         case nil: break
         }
         if isRunningCommands { return refreshCommands() }
@@ -621,6 +675,7 @@ struct CommandPalette: View {
         let inNewTab = NSApp.currentEvent?.modifierFlags.contains(.command) == true
         guard items.indices.contains(highlighted) else { return }
         let item = items[highlighted]
+        if inNewTab, !isPage, case .command = item { return changeKeybinding() }
         // A place opens here, in the palette.
         if case .place(let place, _, _, _, _) = item { return go(to: place) }
         // An action that asks for something (a folder, a template) asks here.
@@ -736,7 +791,7 @@ private struct PaletteChrome: ViewModifier {
     func body(content: Content) -> some View {
         if isPage {
             content
-                .frame(maxWidth: CommandPalette.widest)
+                .frame(maxWidth: CommandPalette.widestPage)
                 .padding(.top, 48)
                 .padding(.horizontal, 24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -744,11 +799,12 @@ private struct PaletteChrome: ViewModifier {
             // As wide as it may be, within a narrow window or side.
             content
                 .frame(maxWidth: maxWidth)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.1)) }
                 // One shadow for the whole panel, not one per row.
                 .compositingGroup()
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+                .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
         }
     }
 }
@@ -778,6 +834,10 @@ struct PaletteRow: View {
     var isViewing = false
     /// A bookmarked note, shown with the bookmark symbol.
     var isBookmarked = false
+    /// In the floating palette: closer together than on a start page.
+    var isCompact = false
+
+    static let compactHeight: CGFloat = 26
 
     var body: some View {
         HStack(spacing: 10) {
@@ -801,8 +861,8 @@ struct PaletteRow: View {
                         .truncationMode(.head)
                         .foregroundStyle(isHighlighted ? .white.opacity(0.8) : .secondary)
                 }
-                if case .note(_, _, let snippet?) = item {
-                    Text(snippet.filter { $0 != SearchResult.matchStart && $0 != SearchResult.matchEnd }.replacingOccurrences(of: "\n", with: " "))
+                if let snippet {
+                    Text(snippet)
                         .font(.caption)
                         .lineLimit(1)
                         .foregroundStyle(isHighlighted ? .white.opacity(0.8) : .secondary)
@@ -814,7 +874,7 @@ struct PaletteRow: View {
                     .font(.callout)
                     .foregroundStyle(isHighlighted ? .white.opacity(0.8) : .secondary)
             }
-            if case .place = item {
+            if asksMore {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(isHighlighted ? .white.opacity(0.8) : .secondary)
@@ -822,8 +882,27 @@ struct PaletteRow: View {
         }
         .foregroundStyle(isHighlighted ? .white : .primary)
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(isHighlighted ? Color.accentColor : .clear))
+        .padding(.vertical, isCompact ? 4 : 6)
+        .frame(minHeight: isCompact ? Self.compactHeight : nil)
+        .background(RoundedRectangle(cornerRadius: isCompact ? 8 : 6, style: .continuous).fill(isHighlighted ? Color.accentColor : .clear))
+    }
+
+    /// Whether picking it goes a step further rather than doing something.
+    private var asksMore: Bool {
+        switch item {
+        case .place: true
+        case .command(let command): command.asksMore
+        case .action(let action): if case .step = action.perform { true } else { false }
+        default: false
+        }
+    }
+
+    /// Where a search found it, on one line; nil if there's nothing in it to read.
+    private var snippet: String? {
+        guard case .note(_, _, let found?) = item else { return nil }
+        let text = found.filter { $0 != SearchResult.matchStart && $0 != SearchResult.matchEnd }
+            .replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
     }
 
     private var icon: String {
@@ -859,7 +938,7 @@ struct PaletteRow: View {
         case .create, .folder, .template: nil
         case .place(_, _, let count, _, _): "\(count)"
         case .action(let action): action.shortcut
-        case .command(let command): command.shortcut
+        case .command(let command): command.shownShortcut
         }
     }
 }
@@ -905,7 +984,8 @@ struct PaletteCommand {
         guard !query.isEmpty else { return ordered }
         let scored: [(offset: Int, command: PaletteCommand, score: Int)] = ordered.enumerated().compactMap { offset, command in
             guard let score = Fuzzy.score(query: query, name: command.name) else { return nil }
-            return (offset, command, score)
+            // One named just that ("Split") before one that only has the word in it.
+            return (offset, command, command.name.caseInsensitiveCompare(query) == .orderedSame ? -1 : score)
         }
         let matches = scored.sorted { $0.score != $1.score ? $0.score < $1.score : $0.offset < $1.offset }.map(\.command)
         return history.rank(matches, for: query, id: { $0.key }, titleQuality: { Fuzzy.score(query: query, name: $0.name) })
