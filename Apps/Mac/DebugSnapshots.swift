@@ -2096,6 +2096,23 @@ final class FrameLog: NSObject {
     case "room": // How much the note's text leaves for the margin.
         func texts(in view: NSView) -> [MarkdownTextView] { (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap(texts) }
         Trace.mark("room \(model.window?.contentView.map(texts)?.map(\.trailingReserve) ?? [])")
+    case "margin", "slide": // Shows or hides the margin, or opens a note, tracing where the text is as it slides.
+        func text(in view: NSView) -> MarkdownTextView? { (view as? MarkdownTextView) ?? view.subviews.lazy.compactMap(text).first }
+        if step == "margin" { model.store.showsMargin.toggle() } else { model.selection = rest }
+        var last = CACurrentMediaTime(), longest = 0.0, places: [Int] = []
+        let until = last + 0.7
+        Task { @MainActor in
+            while last < until {
+                try? await Task.sleep(for: .milliseconds(10))
+                let now = CACurrentMediaTime()
+                longest = max(longest, now - last)
+                last = now
+                let layer = model.window?.contentView.flatMap(text)?.layer
+                let x = Int(layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0)
+                if places.last != x { places.append(x) }
+            }
+            Trace.mark("\(step) \(rest): text from its place \(places), longest wait \(Int(longest * 1000)) ms")
+        }
     case "reader": model.toggleReaderMode()
     case "palette":
         let words = rest.split(separator: " ", maxSplits: 1).map(String.init)

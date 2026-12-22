@@ -744,7 +744,18 @@ private struct EditorView: NSViewRepresentable {
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
-        textView.trailingReserve = marginReserve
+        if textView.trailingReserve != marginReserve {
+            // The margin coming or going: the text is laid out where it'll be, once, and slides
+            // there from where it was.
+            let before = textView.textContainerOrigin.x
+            textView.trailingReserve = marginReserve
+            let moved = before - textView.textContainerOrigin.x
+            if abs(moved) > 1, textView.window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                // (An editor only just made drops this, and its text is simply in place.)
+                textView.layer?.add(SidebarSplitController.slide(from: moved), forKey: "margin")
+            }
+            Trace.mark("margin room \(Int(marginReserve)), text slides from \(Int(moved)), layer \(textView.layer != nil)")
+        }
         // A note added, renamed or removed can change which links lead anywhere.
         if context.coordinator.notesGeneration != model.store.notesGeneration {
             context.coordinator.notesGeneration = model.store.notesGeneration

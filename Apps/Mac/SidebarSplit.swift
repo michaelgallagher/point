@@ -119,7 +119,7 @@ final class SidebarSplitController: NSSplitViewController {
     /// The width the sidebar will show at, whenever it changes (the window's minimum follows it).
     var sidebarWidthChanged: ((CGFloat) -> Void)?
     private var reportedWidth: CGFloat?
-    private static let duration: TimeInterval = 0.25
+    static let duration: TimeInterval = 0.25
 
     /// While a resize or collapse is animating (the window's resize notifications are then
     /// this's own).

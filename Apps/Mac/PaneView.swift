@@ -84,16 +84,13 @@ struct PaneView: View {
         let connections = marginNote.map { model.connections(for: $0) }
         return MarginRoom(content: connections?.marginContent ?? .none) { hasContent in
             let reserve = connections != nil && hasContent ? RelatedMargin.reserve : 0
-            // The room either side of the text and margin together, as the editor works it out.
-            let side = max(RelatedMargin.minimumSide, ((paneWidth - reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
+            // The room either side of the text and margin together, as the editor works it out;
+            // the same while the margin fades out, so it goes from where it was.
+            let side = max(RelatedMargin.minimumSide, ((paneWidth - RelatedMargin.reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
             page(pane, index: index, underBar: underBar)
                 .environment(\.marginFits, marginFits)
                 .environment(\.marginReserve, reserve)
-                .overlay {
-                    if let connections {
-                        RelatedMargin(connections: connections, paneID: paneID, edgeInset: side)
-                    }
-                }
+                .overlay { MarginPanel(connections: connections, paneID: paneID, edgeInset: side) }
         }
     }
 

@@ -187,11 +187,13 @@ final class Connections: ObservableObject {
             // useful lines, read from its file (off the main thread).
             var lastTime: LastTime?
             if let rule = self.lastTimeRule {
-                var ids = Array(((try? await index.notes(matching: rule.query)) ?? []).prefix(RecallLastTime.weighed))
+                var ids: [Note.ID] = []
+                if let query = rule.query { ids = Array(((try? await index.notes(matching: query)) ?? []).prefix(RecallLastTime.weighed)) }
                 let found = Set(ids)
                 // Those with the same title, sharing nothing it says.
-                ids += notes.lazy.filter { $0.id != note.id && !found.contains($0.id)
-                    && $0.name.localizedCaseInsensitiveContains(rule.title) && rule.hasSameTitle($0.name) }.map(\.id)
+                ids += await Task.detached(priority: .userInitiated) {
+                    notes.filter { $0.id != note.id && !found.contains($0.id) && rule.mayHaveSameTitle($0.name) }.map(\.id)
+                }.value
                 ids.removeAll { $0 == note.id }
                 let values = (try? await index.propertyValues(rule.keys, of: ids)) ?? [:]
                 if let (best, isSame) = rule.pick(among: ids, name: { model.note($0)?.name }, values: values),
@@ -1079,6 +1081,49 @@ struct MarginRoom<Page: View>: View {
     }
 }
 
+/// The margin as it comes and goes: it fades in once there's something in it, and out when it's
+/// hidden or the next note has nothing. From one note with a margin to another, the first's
+/// stays until the second's is ready, and one fades into the other.
+struct MarginPanel: View {
+    let connections: Connections?
+    let paneID: VaultModel.NotePane.ID
+    let edgeInset: CGFloat
+    @ObservedObject private var content: MarginContent
+    @State private var shown: Connections?
+
+    init(connections: Connections?, paneID: VaultModel.NotePane.ID, edgeInset: CGFloat) {
+        self.connections = connections
+        self.paneID = paneID
+        self.edgeInset = edgeInset
+        content = connections?.marginContent ?? .none
+    }
+
+    private struct Asked: Equatable {
+        var id: ObjectIdentifier?
+        var isPresent: Bool?
+    }
+
+    var body: some View {
+        ZStack {
+            if let shown {
+                RelatedMargin(connections: shown, paneID: paneID, edgeInset: edgeInset)
+                    .id(ObjectIdentifier(shown))
+                    .transition(.opacity)
+            }
+        }
+        .onChange(of: Asked(id: connections.map(ObjectIdentifier.init), isPresent: content.isPresent), initial: true) { _, now in
+            guard let connections else { return show(nil) }
+            // Not known yet: as it was.
+            if let isPresent = now.isPresent { show(isPresent ? connections : nil) }
+        }
+    }
+
+    private func show(_ next: Connections?) {
+        guard next !== shown else { return }
+        withAnimation(.easeInOut(duration: SidebarSplitController.duration)) { shown = next }
+    }
+}
+
 /// The margin beside a note's text: what Point knows about the note (last time, still open,
 /// the related notes), in a box of its own floating over the right of the note's page, below
 /// its top bar. The note runs on beneath it to the window's edge (its text kept clear: see
@@ -1117,7 +1162,10 @@ struct RelatedMargin: View {
                         })
                 }
                 .onPreferenceChange(MarginHeightKey.self) { contentHeight = $0 }
-                .frame(width: CGFloat(widths.margin), height: min(max(contentHeight, 1), room))
+                // Nothing to scroll to: it stays still, with no bar.
+                .scrollDisabled(contentHeight <= room)
+                .scrollIndicators(contentHeight <= room ? .never : .automatic)
+                .frame(width: CGFloat(widths.margin), height: min(max(contentHeight.rounded(.up), 1), room))
                 .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
