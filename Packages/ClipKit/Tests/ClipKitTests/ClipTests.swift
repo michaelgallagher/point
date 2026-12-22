@@ -39,6 +39,19 @@ struct ClipTests {
         """)
     }
 
+    @Test func theDayGoesWhereTheTemplateHasIt() {
+        let clip = Clip(url: URL(string: "https://example.com/a")!, title: "A", markdown: "Text")
+        let text = ClipNote.text(for: clip, template: "---\ntype: Media\ncreated:\nread:\n---\n", kind: "Media", saved: saved, calendar: calendar)
+        #expect(text.contains("\ncreated: 2026-11-07\nread:\n"))
+        #expect(!text.contains("saved"))
+    }
+
+    @Test func clipsWaitOnlyWhereReadOnesAreKeptElsewhere() {
+        #expect(Clipping.isWaiting(in: "Clippings", clippings: "Clippings"))
+        #expect(!Clipping.isWaiting(in: "Sources", clippings: "Clippings"))
+        #expect(!Clipping.isWaiting(in: "Sources", clippings: "Sources"))
+    }
+
     @Test func withoutATemplateOrWhatsUnknown() {
         let clip = Clip(url: URL(string: "https://example.com/a")!, title: "A: the sequel", markdown: "")
         let text = ClipNote.text(for: clip, selection: "One line.\n\nAnother.", kind: "Media", saved: saved, calendar: calendar)
@@ -49,7 +62,7 @@ struct ClipTests {
         author:
         format: Article
         source: https://example.com/a
-        saved: 2026-11-07
+        created: 2026-11-07
         ---
         > One line.
         >

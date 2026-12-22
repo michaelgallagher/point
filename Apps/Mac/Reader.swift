@@ -160,11 +160,12 @@ extension VaultModel {
         Reader.shared.toggleEditing(id)
     }
 
-    /// The folder new clips wait in until they're read.
+    /// The folder new clips go in.
     var clippingsFolder: String { Clipping.kind(in: store.kinds)?.folder ?? Clipping.defaultFolder }
 
-    /// Whether a clip is waiting in the clippings folder, to be filed once read.
-    func isWaiting(_ id: Note.ID) -> Bool { FolderTree.folder(of: id) == clippingsFolder }
+    /// Whether a clip is waiting in the clippings folder, to be filed once read (not where new
+    /// clips go straight to Sources).
+    func isWaiting(_ id: Note.ID) -> Bool { Clipping.isWaiting(in: FolderTree.folder(of: id), clippings: clippingsFolder) }
 
     /// What marking a clip read is called: "Mark read", or from the clippings folder, "Mark
     /// read and move to Sources". Nil if it can't be marked, or it's read and filed.

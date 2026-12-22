@@ -1184,7 +1184,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// folder, "Mark read and move to Sources". Nil for other notes, or a clip read and filed.
     var markReadLabel: String? {
         guard canRead else { return nil }
-        let waiting = FolderTree.folder(of: note.id) == store.clippingsFolder
+        let waiting = Clipping.isWaiting(in: FolderTree.folder(of: note.id), clippings: store.clippingsFolder)
         let read = hasReadDate
         if waiting { return read ? "Move to \(Clipping.readFolder)" : "Mark read and move to \(Clipping.readFolder)" }
         return read ? nil : "Mark read"

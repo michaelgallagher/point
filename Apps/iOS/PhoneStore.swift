@@ -786,7 +786,7 @@ final class PhoneStore: ObservableObject {
     var clippingsFolder: String { Clipping.kind(in: kinds)?.folder ?? Clipping.defaultFolder }
 
     /// Whether a clip is waiting in the clippings folder, to be filed once read.
-    func isWaiting(_ note: Note) -> Bool { isClip(note) && FolderTree.folder(of: note.id) == clippingsFolder }
+    func isWaiting(_ note: Note) -> Bool { isClip(note) && Clipping.isWaiting(in: FolderTree.folder(of: note.id), clippings: clippingsFolder) }
 
     /// Mark read (its kind's `read` set to today) and, for a clip in the clippings folder, file
     /// in Sources: from a list.
