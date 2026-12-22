@@ -1,0 +1,63 @@
+# Folders and filters
+
+*22 December 2026. Decided with Mike, after the collections trial. Branch `folders-and-filters`, from `collections`; nothing goes to `main`, or near the real vault, until it's been tried and judged right.*
+
+Part of [the plan](../PLAN.md). Replaces part 1 (Collections) of [Collections and the margin](collections-and-margin.md), and its line that `created` and `updated` stop being properties. The margin, the widths, the chips and the palette there still stand.
+
+## What the trial showed
+
+- **Collections remade folders by other means.** On a copy of the real vault, 1% of notes were in more than one collection, and most collections were an old folder written out as metadata.
+- **A folder is the one label a note can't be missing.** About a third of notes have no type, and a third no topic. With collections as the way in, a gap decides whether a note can be found; over folders, it only makes a filter less complete.
+- **What collections do better is find things inside a big folder.** That's a filter, and a filter worth keeping is all a collection needs to be.
+- **The sidebar isn't what's distinctive; recall is:** Point bringing back what's already known as a note is written.
+
+## The shape
+
+- **Folders say where a note lives.** Few, and broad.
+- **Filters find things inside them.** At most three show above a folder's notes.
+- **Saved filters** sit in the sidebar under the folder they were made in, or at the top level.
+
+## The sidebar
+
+- One list, no headings or dividers: Inbox, All notes, Recent, top-level saved filters, Tags, folders, Trash. Folders and tags unfold.
+- **Inbox** is the vault's top level. New notes start there, and filing one takes it out.
+- **A folder's icon** can be changed, with the picker made for collections.
+- Under an unfolded folder: its subfolders, then its saved filters. A note can be dropped on a folder, not on a saved filter.
+- **Show older:** a folder can fold its older notes away, as collections did.
+
+## The filter row
+
+- Up to three properties, each a menu of its values with counts, a search field when there are many, and the notes without one ("No topic").
+- **Which three:** Point picks from properties many of the folder's notes have, with values that repeat and that split the list. Once picked, they stay until changed for that folder. The rest are behind ⋯.
+- **No good candidates, no row.**
+- The filter field stays, for anything the row doesn't do.
+- **Save** shows when a filter is on: a name (suggested), an icon, and where it goes. Opened and changed, a saved filter offers Update or Save as new. A new note made in one starts with its values.
+
+Kept in `.point/sidebar.json`, so it goes with the vault.
+
+## Properties
+
+- **Every property should help find a note, say something when it's read, or make a feature work.** Otherwise it goes.
+- **As chips** under the title: see [Properties as chips](collections-and-margin.md#properties-as-chips).
+- Point sets `updated` when a note that has it is edited. The file's own date can't stand in for it: syncing and changes to properties move that.
+- Clips go straight to Sources, with the day in `created`. A clip with no `read` date is unread; there's no separate folder for them.
+
+## The palette
+
+From the recording of Rex: a compact panel under its button in the top bar; one field, then plain rows (name, keys, and a chevron where there's another step); a quiet footer with the main keys, Change Keybinding (⌘↩) among them. It keeps what [One palette](one-palette.md) does: notes and commands together, learning what's picked, actions on ⌘K.
+
+## Recall
+
+- **Read the list markers:** `- !` is an action and `- ?` a question. They're in far more meetings than to-do boxes are.
+- After a week of use: posts (sources and meetings on their topics) and weekly notes (the week's meetings, what isn't done).
+
+## Order
+
+1. The working copy of the vault, reorganised (details kept privately). *Done 22 December, but for the work folder.*
+2. Clips to Sources. *Built 22 December.*
+3. The sidebar, folder icons, the filter row, saved filters.
+4. Recall's list markers.
+5. Properties as chips.
+6. The palette.
+
+Later: the iPhone; the margin when there's no room for it; splits; file names; topic suggestions; the look.
