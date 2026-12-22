@@ -1058,15 +1058,13 @@ final class PhoneStore: ObservableObject {
 
     /// Renames a note, as typed in its title: links to it across the vault, and its
     /// bookmarks, follow, as on the Mac. Throws if the name's taken or the file can't be
-    /// renamed (the note's left as it was).
-    func rename(_ id: Note.ID, to title: String) throws -> Note {
+    /// renamed (the note's left as it was). `isPointNamed` is whether Point named it, as it was
+    /// before its new title was put in its text (see `NoteNames.isPointNamed`).
+    func rename(_ id: Note.ID, to title: String, isPointNamed: Bool) throws -> Note {
         guard let note = note(id) else { throw CocoaError(.fileNoSuchFile) }
-        if NoteNames.isDated(note.name) || NoteNames.isSlug(note.name) {
-            let text = try NoteReader.read(contentsOf: note.url)
-            if NoteNames.isPointNamed(note.name, text: text) {
-                untitled.remove(id)
-                return try retitle(note, to: title, text: text)
-            }
+        if isPointNamed {
+            untitled.remove(id)
+            return try retitle(note, to: title, text: NoteReader.read(contentsOf: note.url))
         }
         let vault = notes
         let url = try NoteFiles.rename(note.url, to: title)

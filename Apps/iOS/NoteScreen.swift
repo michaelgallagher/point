@@ -1811,7 +1811,9 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         }
         // A note Point named keeps its title as typed (it's in `title:`, not the file name).
         let raw = field.text ?? ""
-        let typed = NoteNames.isPointNamed(note.name, title: note.title)
+        // Known before its new title is set, which its file's name doesn't say yet.
+        let isPointNamed = NoteNames.isPointNamed(note.name, text: textView?.text ?? "")
+        let typed = isPointNamed
             ? raw.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(raw)
         let untitled = store.isUntitled(note.id)
@@ -1823,7 +1825,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // A note Point named: its `title:` is set in the text here first, then saved with the
         // rest. Set only on disk, the editor's next save found the file changed and put the
         // note's text in a conflict copy, apart from its title.
-        if NoteNames.isPointNamed(note.name, text: textView?.text ?? ""), let textView {
+        if isPointNamed, let textView {
             let text = textView.text ?? ""
             let (range, replacement) = NoteNames.edit(settingTitle: typed, in: text)
             if (text as NSString).substring(with: range) != replacement { textView.applyAboveBody(range, with: replacement) }
@@ -1834,7 +1836,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             return
         }
         do {
-            note = try store.rename(note.id, to: typed)
+            note = try store.rename(note.id, to: typed, isPointNamed: isPointNamed)
             field.text = note.title
         } catch NoteFiles.FileError.titleTaken(_) {
             titleProblem = "There’s already a note called “\(typed)”."
