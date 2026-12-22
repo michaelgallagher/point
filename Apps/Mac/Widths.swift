@@ -44,7 +44,7 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
     @Published var foldsMargin: Bool { didSet { keep(foldsMargin, "foldsMargin") } }
 
     static let defaults = (wide: 1200.0, medium: 800.0, collectionsColumn: 212.0, notesColumn: 300.0,
-                           margin: 236.0, marginGap: 40.0, narrowestText: 460.0)
+                           margin: 300.0, marginGap: 32.0, narrowestText: 460.0)
 
     private init() {
         let d = Self.defaults
@@ -70,10 +70,14 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
     }
 
     /// Whether the margin fits beside text in a space this wide (a side of the window, less
-    /// whatever else it holds), leaving the text at least `narrowestText`. Always, with folding off.
+    /// whatever else it holds), leaving the text at least `narrowestText` (with the room either
+    /// side of it). Always, with folding off.
     func marginFits(in width: CGFloat) -> Bool {
-        !foldsMargin || Double(width) - margin - marginGap >= narrowestText
+        !foldsMargin || Double(width) - margin - marginGap - Self.textSides >= narrowestText
     }
+
+    /// The least room at the left of a note's text and the right of its margin, together.
+    static let textSides = 28.0 * 2
 
     func reset() {
         let d = Self.defaults

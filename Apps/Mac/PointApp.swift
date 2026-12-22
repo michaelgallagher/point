@@ -341,6 +341,7 @@ struct AppCommands: Commands {
             Button((model?.isSidebarVisible ?? true) ? "Hide Note List" : "Show Note List") { model?.toggleNoteList() }
                 .shortcut(.toggleNoteList, in: shortcuts)
                 .disabled(model == nil)
+            Button(store.showsMargin ? "Hide Margin" : "Show Margin") { store.showsMargin.toggle() }
             Button("Bigger Text") { store.makeTextBigger() }
                 .shortcut(.biggerText, in: shortcuts)
             Button("Smaller Text") { store.makeTextSmaller() }

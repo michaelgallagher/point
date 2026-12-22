@@ -950,6 +950,7 @@ struct PaletteCommand {
             PaletteCommand(name: "New List", shortcut: nil) { model.createList() },
             PaletteCommand(name: "New Folder…", shortcut: ShortcutStore.shared.label(for: .newFolder)) { model.newFolder() },
             PaletteCommand(name: model.isSidebarVisible ? "Hide Note List" : "Show Note List", shortcut: ShortcutStore.shared.label(for: .toggleNoteList), learnedAs: "note list") { model.toggleNoteList() },
+            PaletteCommand(name: model.store.showsMargin ? "Hide Margin" : "Show Margin", shortcut: nil, learnedAs: "margin") { model.store.showsMargin.toggle() },
             PaletteCommand(name: "Bigger Text", shortcut: ShortcutStore.shared.label(for: .biggerText)) { model.makeTextBigger() },
             PaletteCommand(name: "Smaller Text", shortcut: ShortcutStore.shared.label(for: .smallerText)) { model.makeTextSmaller() },
             PaletteCommand(name: model.showsMarkdown ? "Hide Markdown" : "Show Markdown", shortcut: ShortcutStore.shared.label(for: .showMarkdown), learnedAs: "markdown") { model.showsMarkdown.toggle() },

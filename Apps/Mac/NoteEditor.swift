@@ -16,6 +16,9 @@ struct NoteEditor: View {
     @ObservedObject private var store: VaultStore
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
     @AppStorage(LinksPlacement.stripHeightKey) private var slideUpHeight = LinksPlacement.defaultStripHeight
+    /// Whether the side has room for the margin, which then shows the related notes instead
+    /// of their sliding up.
+    @Environment(\.marginFits) private var marginFits
     /// View › Show Word Count, kept by the store.
     @AppStorage("showsWordCount") private var showsWordCount = false
     /// The pane it's in, where links clicked in it open.
@@ -42,7 +45,7 @@ struct NoteEditor: View {
             // The related notes sliding up over the note's bottom (at the side, the panel is
             // beside the pane: see `PaneView`). The readout under the properties opens them.
             .overlay {
-                if linksPlacement == .bottom { RelatedSlideUp(connections: connections, paneID: paneID) }
+                if linksPlacement != .off, !marginFits { RelatedSlideUp(connections: connections, paneID: paneID) }
             }
             // At the end of a clip not yet read (or waiting in the clippings folder): marking it
             // read, where reading ends.
@@ -70,7 +73,7 @@ struct NoteEditor: View {
 
     /// Whether the related notes are sliding up over the note's bottom.
     private var slidesUp: Bool {
-        linksPlacement == .bottom && model.isLinksPanelOpen(paneID)
+        linksPlacement != .off && !marginFits && model.isLinksPanelOpen(paneID)
             && !(connections.isLoaded && connections.related.isEmpty && connections.mentions.isEmpty)
     }
 
@@ -502,6 +505,8 @@ private struct EditorView: NSViewRepresentable {
     /// The room below the text: for the word count, or the related notes sliding up, so the
     /// note's end can scroll clear of them.
     let bottomSpace: CGFloat
+    /// The room kept clear at the text's right for the margin laid over it.
+    @Environment(\.marginReserve) private var marginReserve
 
     func makeNSView(context: Context) -> NSScrollView {
         let (scrollView, textView) = MarkdownTextView.makeScrollable()
@@ -511,6 +516,7 @@ private struct EditorView: NSViewRepresentable {
         textView.readingDivider = ReaderNotes.marker
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        textView.trailingReserve = marginReserve
         // The keyboard stays in the list after picking a note there, and with two sides it
         // stays with the side being worked on (an editor on the other side, rebuilt when the
         // window splits, mustn't take it).
@@ -725,6 +731,7 @@ private struct EditorView: NSViewRepresentable {
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        textView.trailingReserve = marginReserve
         // A note added, renamed or removed can change which links lead anywhere.
         if context.coordinator.notesGeneration != model.store.notesGeneration {
             context.coordinator.notesGeneration = model.store.notesGeneration

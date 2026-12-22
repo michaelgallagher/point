@@ -620,7 +620,10 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// The text's origin, moved down below the header.
     public override var textContainerOrigin: NSPoint {
         let origin = super.textContainerOrigin
-        return NSPoint(x: origin.x, y: origin.y + headerHeight)
+        // Left by half the room kept at the right (`trailingReserve`): the inset is the same on
+        // both sides, so half the reserve on each narrows the text by all of it, and this puts
+        // the room at the right.
+        return NSPoint(x: origin.x - trailingReserve / 2, y: origin.y + headerHeight)
     }
 
     /// Room below the text, past its margin, for something floating over the bottom of the
@@ -675,11 +678,12 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     private func layoutHeader() {
-        headerClip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(headerHeight, 1))
+        // Clear of the room kept at the right, so the title and properties line up with the text.
+        headerClip.frame = NSRect(x: 0, y: 0, width: max(bounds.width - trailingReserve, 1), height: max(headerHeight, 1))
         // Always taller than its contents can be: a SwiftUI view in a frame shorter than itself
         // is re-centred for a moment when its contents grow, which flashes. The clip shows
         // only `headerHeight` of it.
-        headerView?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(headerHeight, headerViewMinimumHeight, 1, 2000))
+        headerView?.frame = NSRect(x: 0, y: 0, width: max(bounds.width - trailingReserve, 1), height: max(headerHeight, headerViewMinimumHeight, 1, 2000))
     }
 
     /// The least room either side of the text (a narrow panel's text lines up with its title).
@@ -687,8 +691,22 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         didSet { if minimumSideInset != oldValue { updateInsets() } }
     }
 
+    /// Room kept clear at the right of the view, for something laid over it (the Mac's margin):
+    /// the text, and the header above it, are laid out in the rest, while the view (and its
+    /// scroll bar) still runs to the edge.
+    public var trailingReserve: CGFloat = 0 {
+        didSet {
+            guard trailingReserve != oldValue else { return }
+            updateInsets()
+            invalidateTextContainerOrigin()
+            layoutHeader()
+            needsDisplay = true
+        }
+    }
+
     private func updateInsets() {
-        let side = max(minimumSideInset, ((frame.width - styler.theme.maxTextWidth) / 2).rounded())
+        let room = frame.width - trailingReserve
+        let side = max(minimumSideInset, ((room - styler.theme.maxTextWidth) / 2).rounded()) + trailingReserve / 2
         if textContainerInset.width != side {
             textContainerInset = NSSize(width: side, height: 28)
             scheduleTableSync()
@@ -700,6 +718,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         if let scrollView = enclosingScrollView, scrollView.scrollerStyle == .legacy {
             available = scrollView.frame.width - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
         }
+        available -= trailingReserve
         let tableSide = max(28, ((available - styler.theme.maxTextWidth) / 2).rounded())
         let width = available - tableSide * 2 - (textContainer?.lineFragmentPadding ?? 0) * 2
         if width != styler.theme.textWidth {

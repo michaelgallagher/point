@@ -1433,6 +1433,11 @@ final class VaultStore: ObservableObject {
 
     // MARK: Images from the web
 
+    /// Whether notes show their margin, where there's room for it (see `RelatedMargin`): for
+    /// every note and window, as last left.
+    @Published var showsMargin = UserDefaults.standard.object(forKey: "showsMargin") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsMargin, forKey: "showsMargin") }
+    }
     /// Whether images on the web that notes show are loaded and shown.
     @Published var showsWebImages = UserDefaults.standard.object(forKey: "showsWebImages") as? Bool ?? true {
         didSet {

@@ -15,6 +15,7 @@ struct PaneView: View {
     @State private var paneWidth: CGFloat = 0
 
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
+    @ObservedObject private var widths = Widths.shared
     /// For your notes beside a clip being read.
     @ObservedObject private var reader = Reader.shared
     /// The note being read here, once loaded: its notes panel edits it.
@@ -26,26 +27,23 @@ struct PaneView: View {
     var body: some View {
         if let index = model.paneIndex(paneID) {
             let pane = model.panes[index]
-            let linksNote = linksPanelNote(pane)
-            // With the links panel open, this side is narrower, its bar and all, so the
-            // note is laid out at its width from the start, even moving from note to note.
+            let marginFits = self.marginFits(pane)
+            let marginNote = marginFits && model.store.showsMargin ? model.note(pane.tab.noteID) : nil
+            // The margin is part of the page, under the side's top bar with the note; your
+            // notes beside a clip are a panel beside it, making the side narrower, bar and all.
             HStack(spacing: 0) {
                 if #available(macOS 26, *) {
-                    page(pane, index: index, underBar: TopBar.cover(for: pane, in: model))
+                    pageWithMargin(pane, index: index, underBar: TopBar.cover(for: pane, in: model), marginNote: marginNote, marginFits: marginFits)
                         .overlay(alignment: .top) { PaneTabBar(pane: pane, paneIndex: index) }
                 } else {
                     VStack(spacing: 0) {
                         PaneTabBar(pane: pane, paneIndex: index)
-                        page(pane, index: index, underBar: 0)
+                        pageWithMargin(pane, index: index, underBar: 0, marginNote: marginNote, marginFits: marginFits)
                     }
                 }
                 // Your notes, while reading: as the related notes, beside the side.
                 if showsReaderNotes {
                     ReaderNotesSidePanel(session: readerNotes?.session, roomBeside: paneWidth)
-                        .transition(.move(edge: .trailing))
-                }
-                if let linksNote {
-                    LinksSidePanel(connections: model.connections(for: linksNote), paneID: paneID, roomBeside: paneWidth)
                         .transition(.move(edge: .trailing))
                 }
             }
@@ -62,18 +60,36 @@ struct PaneView: View {
                     .onChange(of: geometry.size.width) { paneWidth = $0 }
                     .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
             })
-            .animation(LinksSidePanel.animation, value: linksNote != nil)
-            .animation(LinksSidePanel.animation, value: showsReaderNotes)
+            .animation(SidePanel.animation, value: showsReaderNotes)
             #if DEBUG
             .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
             #endif
         }
     }
 
-    /// The note whose links show beside this side, if the panel's open: only for a note.
-    private func linksPanelNote(_ pane: VaultModel.NotePane) -> Note? {
-        guard linksPlacement == .side, model.isLinksPanelOpen(paneID) else { return nil }
-        return model.note(pane.tab.noteID)
+    /// Whether this side has room for the note's margin beside its text, no narrower than
+    /// `Widths.narrowestText`: only for a note, and not while your notes on a clip show beside it.
+    private func marginFits(_ pane: VaultModel.NotePane) -> Bool {
+        linksPlacement == .margin && !showsReaderNotes && paneWidth > 0
+            && widths.marginFits(in: paneWidth) && model.note(pane.tab.noteID) != nil
+    }
+
+    /// The page, with the note's margin over its right if it shows (see `RelatedMargin`). The
+    /// editor is told: to keep its text clear of it, the text and margin centred together; and
+    /// whether the margin fits, so the readout under its properties shows or hides the margin
+    /// rather than opening the list over the note.
+    private func pageWithMargin(_ pane: VaultModel.NotePane, index: Int, underBar: CGFloat, marginNote: Note?, marginFits: Bool) -> some View {
+        let reserve = marginNote != nil ? RelatedMargin.reserve : 0
+        // The room either side of the text and margin together, as the editor works it out.
+        let side = max(RelatedMargin.minimumSide, ((paneWidth - reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
+        return page(pane, index: index, underBar: underBar)
+            .environment(\.marginFits, marginFits)
+            .environment(\.marginReserve, reserve)
+            .overlay {
+                if let marginNote {
+                    RelatedMargin(connections: model.connections(for: marginNote), paneID: paneID, edgeInset: side)
+                }
+            }
     }
 
     /// Whether your notes show beside the note: while it's read, unless they're hidden. Nil for
@@ -126,6 +142,10 @@ struct PaneView: View {
 extension EnvironmentValues {
     /// How much of a note's page the see-through top bars cover.
     @Entry var topBarCover: CGFloat = 0
+    /// Whether the note's side has room for its margin (see `RelatedMargin`).
+    @Entry var marginFits = false
+    /// The room the note's text keeps clear at its right for the margin.
+    @Entry var marginReserve: CGFloat = 0
 }
 
 /// The right side of a split, in a view of its own (so a layer of its own), which slides in
