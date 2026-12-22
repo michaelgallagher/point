@@ -29,6 +29,8 @@ struct CommandPalette: View {
     @State private var browsePlace: SidebarPlace = .allNotes
     /// Shown as a tab's start page rather than over the window.
     var isPage = false
+    /// Over the window: the most height it has room for.
+    var maxHeight: CGFloat = .infinity
     /// For a start page, the side it's on: what's picked on it opens there, in its own tab,
     /// even if the other side was being worked on since.
     var paneID: VaultModel.NotePane.ID?
@@ -147,7 +149,7 @@ struct CommandPalette: View {
                     }
                     // One height, so the palette doesn't change size as it's typed in or
                     // browsed; as a page, it fills the tab.
-                    .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * PaletteRow.compactHeight + 4, Self.listHeight) : Self.listHeight)
+                    .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * PaletteRow.compactHeight + 4, fittingListHeight) : fittingListHeight)
                     .frame(maxHeight: isPage ? .infinity : nil)
                     .lineWhenScrolled(isShown: !isPage)
                     .overlay {
@@ -223,6 +225,10 @@ struct CommandPalette: View {
 
     /// The palette's list height, searching or browsing.
     static let listHeight: CGFloat = 430
+    /// What's above and below the list: the field and the footer.
+    static let aroundList: CGFloat = 75
+    /// The list's height in a window too short for all of it.
+    private var fittingListHeight: CGFloat { min(Self.listHeight, max(maxHeight - Self.aroundList, 120)) }
     /// The floating palette's width, where the window (or the side it's over) has room.
     static let widest: CGFloat = 440
     /// A start page's.

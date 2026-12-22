@@ -150,7 +150,7 @@ struct ContentView: View {
                         .onTapGesture { model.isPaletteShown = false }
                         // A tab let go over the palette goes nowhere.
                         .background(TabDropArea.blocking)
-                    // Under the bar of the side a note will open into, in its middle; inside the window however narrow that side is.
+                    // Below the window's bar, in the middle of the side a note will open into; inside the window however narrow that side is.
                     GeometryReader { geometry in
                         let window = geometry.frame(in: .global)
                         // As wide as it may be, but no wider than the side it's over (and never
@@ -158,9 +158,14 @@ struct ContentView: View {
                         let side = model.targetPaneFrame?.width ?? window.width
                         let width = min(CommandPalette.widest, max(side - 20, min(360, window.width - 20)))
                         let middle = model.targetPaneFrame.map { $0.midX - window.minX } ?? window.width / 2
-                        CommandPalette(maxWidth: width)
+                        // A little way down the window (a tenth of it), clear of the bar; less in
+                        // a window too short for that and all of the palette.
+                        let room = window.maxY - model.topBarHeight - 10
+                        let drop = max(min(window.maxY * 0.1, 120, room - CommandPalette.listHeight - CommandPalette.aroundList), 2)
+                        CommandPalette(maxHeight: room - drop, maxWidth: width)
                             .frame(width: width)
-                            .offset(x: max(min(middle - width / 2, window.width - width - 10), 10), y: model.topBarHeight + 2 - window.minY)
+                            .offset(x: max(min(middle - width / 2, window.width - width - 10), 10),
+                                    y: model.topBarHeight + drop - window.minY)
                     }
                 }
                 .transition(.opacity)
