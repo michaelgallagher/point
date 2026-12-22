@@ -32,7 +32,7 @@ Part of [the plan](../PLAN.md). Replaces part 1 (Collections) of [Collections an
 - **No good candidates, no row.**
 - **Filtering looks in the folders inside a folder too.** Unfiltered, its list is only its own notes.
 - The filter field stays, for anything the row doesn't do.
-- **Save** shows when a filter is on: a name (suggested) and where it goes. Every saved filter has the same icon (`camera.filters`). Opened and changed, a saved filter offers Update or Save as new. A new note made in one starts with its values.
+- **Save** shows when a filter is on: a name (suggested) and where it goes. Every saved filter has the same icon (`text.page.badge.magnifyingglass`). Opened and changed, a saved filter offers Update or Save as new. A new note made in one starts with its values.
 
 Kept in `.point/sidebar.json`, so it goes with the vault.
 

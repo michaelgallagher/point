@@ -1941,7 +1941,7 @@ extension SidebarPlace {
         case .kind: "doc.text"
         case .lists: "list.bullet.rectangle.portrait"
         case .recent: "clock"
-        case .saved: "camera.filters"
+        case .saved: "text.page.badge.magnifyingglass"
         case .inbox: "tray"
         }
     }
