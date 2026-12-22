@@ -5,7 +5,7 @@ import VaultKit
 
 struct SidebarSettingsTests {
     private let settings = SidebarSettings(filters: [
-        .init(id: "a", name: "Housing", icon: "house", folder: "Work", terms: ["topics=Housing"]),
+        .init(id: "a", name: "Housing", folder: "Work", terms: ["topics=Housing"]),
         .init(id: "b", name: "Drafts", folder: "Work/Posts", atTop: true, terms: ["status=draft"]),
         .init(id: "c", name: "Travel", terms: ["#travel"]),
         .init(id: "d", name: "Hiring", folder: "Work", terms: ["topics=Hiring"]),

@@ -5,7 +5,7 @@ import VaultKit
 
 // MARK: Picking an icon
 
-/// Every SF Symbol, to pick a folder's or saved filter's icon from: a few suggested first, then the system's
+/// Every SF Symbol, to pick a folder's icon from: a few suggested first, then the system's
 /// categories (as the SF Symbols app has them), or any by searching their names.
 struct SymbolPicker: View {
     @Binding var symbol: String
@@ -14,7 +14,7 @@ struct SymbolPicker: View {
 
     /// Things notes are about: shown first.
     static let suggested = [
-        "folder", "line.3.horizontal.decrease.circle", "star", "bolt", "flag", "bookmark", "pin", "tray", "archivebox",
+        "folder", "star", "bolt", "flag", "bookmark", "pin", "tray", "archivebox",
         "briefcase", "building.2", "cross.case", "person.2", "person.crop.circle", "bubble.left.and.bubble.right", "calendar", "clock",
         "pencil.and.outline", "doc.text", "newspaper", "book.closed", "books.vertical", "film", "music.note", "photo",
         "lightbulb", "sparkles", "graduationcap", "hammer", "paintbrush", "chart.bar", "checklist", "list.bullet",
@@ -136,7 +136,7 @@ final class SymbolCatalog: Sendable {
 
 // MARK: A saved filter
 
-/// A saved filter's name, icon and where it's listed: for a new one, or to change them.
+/// A saved filter's name and where it's listed: for a new one, or to change them.
 struct SavedFilterSheet: View {
     @EnvironmentObject private var model: VaultModel
     @Environment(\.dismiss) private var dismiss
@@ -145,7 +145,6 @@ struct SavedFilterSheet: View {
     let folder: String
     let terms: [String]
     @State private var name = ""
-    @State private var icon = SidebarPlace.saved("").symbol
     @State private var atTop = false
 
     var body: some View {
@@ -153,7 +152,7 @@ struct SavedFilterSheet: View {
             Text(saved == nil ? "Save filter" : "Filter")
                 .font(.headline)
             HStack(spacing: 8) {
-                Image(systemName: icon)
+                Image(systemName: SidebarPlace.saved("").symbol)
                     .font(.system(size: 17))
                     .frame(width: 24)
                 TextField("Name", text: $name)
@@ -168,7 +167,6 @@ struct SavedFilterSheet: View {
                 }
                 .fixedSize()
             }
-            SymbolPicker(symbol: $icon)
             Text((folder.isEmpty ? "All notes" : "Notes in " + FolderTree.name(of: folder)) + " with "
                  + terms.map { FilterText.label(of: $0) }.formatted(.list(type: .and)))
                 .font(.callout)
@@ -187,7 +185,6 @@ struct SavedFilterSheet: View {
         .frame(width: 400)
         .onAppear {
             name = saved?.name ?? VaultModel.suggestedName(for: terms)
-            icon = saved?.icon ?? icon
             atTop = saved?.atTop ?? false
         }
     }
@@ -195,16 +192,14 @@ struct SavedFilterSheet: View {
     private func save() {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        let icon = icon == SidebarPlace.saved("").symbol ? nil : icon
         if let saved {
             model.store.changeSidebar("Couldn’t change the filter") { settings in
                 guard let index = settings.filters.firstIndex(where: { $0.id == saved.id }) else { return }
                 settings.filters[index].name = name
-                settings.filters[index].icon = icon
                 settings.filters[index].atTop = atTop && !folder.isEmpty ? true : nil
             }
         } else {
-            model.saveFilter(named: name, icon: icon, folder: folder, atTop: atTop && !folder.isEmpty, terms: terms)
+            model.saveFilter(named: name, folder: folder, atTop: atTop && !folder.isEmpty, terms: terms)
         }
         dismiss()
     }

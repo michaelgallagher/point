@@ -1260,7 +1260,6 @@ struct SidebarTable: NSViewRepresentable {
             case .place(.saved(let id), _, _):
                 guard let saved = model.store.savedFilter(id) else { return }
                 menu.addItem(item("Rename…") { $0.editingSidebar = .filter(id) })
-                menu.addItem(item("Change Icon…") { $0.editingSidebar = .filter(id) })
                 if let folder = saved.folder {
                     menu.addItem(item(saved.atTop == true ? "List in “\(FolderTree.name(of: folder))”" : "List at Top of Sidebar") {
                         $0.store.changeSidebar("Couldn’t move the filter") { settings in
@@ -1942,7 +1941,7 @@ extension SidebarPlace {
         case .kind: "doc.text"
         case .lists: "list.bullet.rectangle.portrait"
         case .recent: "clock"
-        case .saved: "line.3.horizontal.decrease.circle"
+        case .saved: "camera.filters"
         case .inbox: "tray"
         }
     }
@@ -1964,7 +1963,6 @@ extension VaultModel {
         case .folder(let path) where store.specialFolder(at: path) != nil: store.specialFolder(at: path)!.symbol
         case .property(let name): store.propertyTypes.type(forKey: name)?.symbol ?? guessedSymbol(name)
         case .kind(_, let name): store.kinds.kind(named: name)?.shownSymbol ?? place.symbol
-        case .saved(let id): store.savedFilter(id)?.icon ?? place.symbol
         default: place.symbol
         }
     }

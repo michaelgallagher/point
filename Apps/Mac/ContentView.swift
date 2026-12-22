@@ -322,7 +322,8 @@ private struct NoteList: View {
                 PlaceHeader()
                 if FilterRow.isShown(for: model) {
                     FilterRow(showsOtherTerms: false)
-                        .padding(.horizontal, Self.fieldPadding)
+                        .padding(.leading, PlaceHeader.titleInset)
+                        .padding(.trailing, Self.fieldPadding)
                         .padding(.vertical, 6)
                 }
             }
@@ -473,7 +474,8 @@ private struct NoteList: View {
                 }
                 if hasRow {
                     FilterRow()
-                        .padding(.horizontal, Self.fieldPadding)
+                        .padding(.leading, NoteListTopBar.titleInset)
+                        .padding(.trailing, Self.fieldPadding)
                         .padding(.top, filterTools.isShown ? 0 : Self.topControlsGap)
                         .padding(.bottom, Self.fieldPadding)
                 }
@@ -545,6 +547,9 @@ extension NoteList {
 
 /// The folder or tag being browsed, with a way back up.
 private struct PlaceHeader: View {
+    /// The name's room from the edge, after the back button; the filters under it line up with it.
+    static let titleInset: CGFloat = 10 + 22 + 6
+
     @EnvironmentObject private var model: VaultModel
 
     var body: some View {

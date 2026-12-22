@@ -110,6 +110,9 @@ struct SidebarTopBar: View {
 /// side's bar: the list scrolls up beneath it and blurs (see `BarEdgeScrollView`). Its empty
 /// space drags the window.
 struct NoteListTopBar: View {
+    /// The name's room from the column's edge; the filters under it line up with it.
+    static let titleInset: CGFloat = 24
+
     @EnvironmentObject private var model: VaultModel
     @ObservedObject var filterTools: FilterToolsState
     @ObservedObject var listCount: ListCountState
@@ -147,7 +150,7 @@ struct NoteListTopBar: View {
         }
         // In line with the list's text: its date headings, and its notes when not grouped
         // (the source list's row inset, then the row's own padding).
-        .padding(.leading, 24)
+        .padding(.leading, Self.titleInset)
         // The filter button just left of the sidebar button.
         .padding(.trailing, TopBar.sidebarButtonInset + TopBar.sidebarButtonWidth)
         .frame(height: model.topBarHeight)

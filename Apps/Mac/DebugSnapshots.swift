@@ -389,9 +389,9 @@ enum DebugSnapshots {
                             Trace.mark("choices of \(rest) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(found?.values.prefix(8).map { "\($0.value) \($0.count)" }.joined(separator: ", ") ?? "none"); without \(found?.without ?? -1)")
                         }
                     case "save":
-                        if let saving = model.savingPlace { model.saveFilter(named: rest, icon: nil, folder: saving.folder, atTop: false, terms: saving.terms + model.termsToSave) }
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, folder: saving.folder, atTop: false, terms: saving.terms + model.termsToSave) }
                     case "savetop":
-                        if let saving = model.savingPlace { model.saveFilter(named: rest, icon: "star", folder: saving.folder, atTop: true, terms: saving.terms + model.termsToSave) }
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, folder: saving.folder, atTop: true, terms: saving.terms + model.termsToSave) }
                     case "opensaved": if let saved = model.store.sidebar.filters.first(where: { $0.name == rest }) { model.browse(.saved(saved.id)) }
                     case "update": model.updateSavedFilter()
                     case "sheet": model.saveFilterAs()

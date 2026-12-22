@@ -162,8 +162,8 @@ final class VaultModel: ObservableObject {
     }
 
     /// Saves a filter, and shows it, its folder unfolded.
-    func saveFilter(named name: String, icon: String?, folder: String, atTop: Bool, terms: [String]) {
-        let new = SidebarSettings.SavedFilter(name: name, icon: icon, folder: folder, atTop: atTop, terms: terms)
+    func saveFilter(named name: String, folder: String, atTop: Bool, terms: [String]) {
+        let new = SidebarSettings.SavedFilter(name: name, folder: folder, atTop: atTop, terms: terms)
         guard store.changeSidebar("Couldn’t save the filter", { $0.filters.append(new) }) else { return }
         if var under = new.listedUnder {
             let key = "expandedSidebarFolders"

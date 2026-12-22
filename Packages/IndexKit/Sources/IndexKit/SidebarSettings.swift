@@ -28,8 +28,6 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         /// Stable while the name changes.
         public var id: String
         public var name: String
-        /// An SF Symbol's name; the filter's own if none.
-        public var icon: String?
         /// Where it looks: a folder's path, or every note if none.
         public var folder: String?
         /// Listed at the sidebar's top level, though it looks in a folder.
@@ -37,8 +35,8 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         /// As the filter field takes them (see `FilterText`): `topics=Housing`, `#work`.
         public var terms: [String]
 
-        public init(id: String = SidebarSettings.newID(), name: String, icon: String? = nil, folder: String? = nil, atTop: Bool = false, terms: [String]) {
-            (self.id, self.name, self.icon, self.terms) = (id, name, icon, terms)
+        public init(id: String = SidebarSettings.newID(), name: String, folder: String? = nil, atTop: Bool = false, terms: [String]) {
+            (self.id, self.name, self.terms) = (id, name, terms)
             self.folder = folder.flatMap { $0.isEmpty ? nil : $0 }
             self.atTop = atTop ? true : nil
         }
