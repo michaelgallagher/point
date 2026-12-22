@@ -149,6 +149,7 @@ struct CommandPalette: View {
                     // browsed; as a page, it fills the tab.
                     .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * PaletteRow.compactHeight + 4, Self.listHeight) : Self.listHeight)
                     .frame(maxHeight: isPage ? .infinity : nil)
+                    .lineWhenScrolled(isShown: !isPage)
                     .overlay {
                         if isBrowsing, items.isEmpty {
                             Text(query.isEmpty ? "Nothing here" : "Nothing matches").foregroundStyle(.secondary)

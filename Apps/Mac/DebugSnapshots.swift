@@ -2105,6 +2105,13 @@ final class FrameLog: NSObject {
         let unbound = PaletteCommand.all(for: model).filter { $0.binding == nil }
         Trace.mark("no keybinding, though it has keys: \(unbound.filter { $0.shortcut != nil }.map(\.name))")
         Trace.mark("no keybinding: \(unbound.map(\.name).filter { !$0.hasPrefix("Apply Template “") })")
+    case "frames": Trace.mark("side \(String(describing: model.targetPaneFrame)) of \(model.paneFrames), window \(model.window?.frame.size ?? .zero)")
+    case "values": NotificationCenter.default.post(name: .init("PointDebugValues"), object: rest) // Opens a filter chip's pop-out.
+    case "scroll": // Scrolls the palette's list (or the pop-out's) down by some points.
+        func scrollViews(in view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews) }
+        for list in NSApp.windows.compactMap(\.contentView).flatMap(scrollViews) where !(list.documentView is NSTableView || list.documentView is NSTextView) && list.frame.width < 500 {
+            list.contentView.scroll(to: NSPoint(x: 0, y: Double(rest) ?? 60)); list.reflectScrolledClipView(list.contentView)
+        }
     case "submit": // ⌘↩, as the field gets it.
         if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: rest == "command" ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                                   windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.postEvent(event, atStart: false) }

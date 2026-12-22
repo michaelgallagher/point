@@ -150,18 +150,17 @@ struct ContentView: View {
                         .onTapGesture { model.isPaletteShown = false }
                         // A tab let go over the palette goes nowhere.
                         .background(TabDropArea.blocking)
-                    // Under the ⌘ button of the side a note will open into, lined up with the
-                    // bar's right edge; inside the window however narrow that side is.
+                    // Under the bar of the side a note will open into, in its middle; inside the window however narrow that side is.
                     GeometryReader { geometry in
                         let window = geometry.frame(in: .global)
                         // As wide as it may be, but no wider than the side it's over (and never
                         // too narrow to use, unless the window is).
                         let side = model.targetPaneFrame?.width ?? window.width
                         let width = min(CommandPalette.widest, max(side - 20, min(360, window.width - 20)))
-                        let right = min(model.targetPaneFrame.map { $0.maxX - window.minX } ?? window.width, window.width) - 10
+                        let middle = model.targetPaneFrame.map { $0.midX - window.minX } ?? window.width / 2
                         CommandPalette(maxWidth: width)
                             .frame(width: width)
-                            .offset(x: max(right - width, 10), y: model.topBarHeight + 2 - window.minY)
+                            .offset(x: max(min(middle - width / 2, window.width - width - 10), 10), y: model.topBarHeight + 2 - window.minY)
                     }
                 }
                 .transition(.opacity)
@@ -423,8 +422,9 @@ private struct NoteList: View {
                     .frame(height: Self.fieldHeight)
             }
         }
-        .padding(.leading, Self.fieldPadding)
-        .padding(.trailing, showsSort && !atTop ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
+        // At the top, in line with the chips and the title above.
+        .padding(.leading, atTop ? NoteListTopBar.titleInset : Self.fieldPadding)
+        .padding(.trailing, atTop ? Self.fieldPadding : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
     }
 
     /// Narrows the list to what's named with what's typed: in one column, the folders, tags
@@ -461,14 +461,10 @@ private struct NoteList: View {
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: 6) {
-                    FilterRow(alwaysOffersMore: showsSort)
-                    FilterSearchButton()
-                }
+                FilterRow(hasSearch: true, alwaysOffersMore: showsSort)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeight = $0 }
                 .padding(.leading, NoteListTopBar.titleInset)
-                // The search button's square under the sidebar button's in the bar above.
-                .padding(.trailing, TopBar.sidebarButtonInset)
+                .padding(.trailing, Self.fieldPadding)
                 .padding(.top, Self.topControlsGap)
                 .padding(.bottom, filterTools.isSearching ? Self.topControlsPadding - Self.topControlsGap : Self.fieldPadding)
                 if filterTools.isSearching {
@@ -480,7 +476,8 @@ private struct NoteList: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
             if !suggestions.isEmpty {
                 FilterSuggestionList(suggestions: suggestions, highlighted: $highlighted, pick: pick)
-                    .padding(.horizontal, Self.fieldPadding)
+                    .padding(.leading, NoteListTopBar.titleInset)
+                    .padding(.trailing, Self.fieldPadding)
                     .padding(.top, rowHeight + Self.topControlsPadding + Self.fieldHeight + 4)
             }
         }
@@ -703,7 +700,7 @@ private struct FilterField: View {
                 ForEach(tokens, id: \.self) { term in
                     FilterTokenView(term: term)
                 }
-                TextField(tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
+                TextField(atTop ? "Search" : tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
                     .textFieldStyle(.plain)
                     .focused(isFocused)
                     .frame(minWidth: 40)

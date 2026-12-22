@@ -59,6 +59,8 @@ struct PaneView: View {
                     }
                     .onChange(of: geometry.size.width) { paneWidth = $0 }
                     .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
+                    // Another side in the same place, as when the last session's tabs come back.
+                    .onChange(of: paneID) { model.paneFrames[$0] = geometry.frame(in: .global) }
             })
             .animation(SidePanel.animation, value: showsReaderNotes)
             #if DEBUG

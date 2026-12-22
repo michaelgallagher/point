@@ -59,7 +59,8 @@ extension VaultModel {
 
     /// Point's own picks, from what the notes here have.
     func pickFilters(from facets: FilterFacets, among count: Int) {
-        guard offersFilters else { return }
+        // Nothing known of them yet (the vault's still being read): the last picks stand.
+        guard offersFilters, count > 0, !facets.properties.isEmpty else { return }
         let key = filterHome.key, kept = filterPicks[key] ?? []
         let picked = facets.goodFilters(among: count, limit: filterLimit, keeping: kept)
         if picked != kept { filterPicks[key] = picked }
@@ -221,8 +222,9 @@ struct FilterRow: View {
     /// In one column, the terms are in the field too, so only the properties' show here.
     var showsOtherTerms = true
 
-    /// In two columns, the row is asked for (the bar's button), so ⋯ is there even where Point
-    /// offers no filters.
+    /// In two columns, the row is asked for (the bar's button), so search is in it, and ⋯ even
+    /// where Point offers no filters.
+    var hasSearch = false
     var alwaysOffersMore = false
 
     /// Whether there's anything to show for the place.
@@ -242,6 +244,7 @@ struct FilterRow: View {
             if tracks { UnreadPill() }
             ForEach(offered, id: \.self) { PropertyPill(property: $0) }
             ForEach(others, id: \.self) { FilterChip(term: $0) }
+            if hasSearch { FilterSearchButton() }
             if !offered.isEmpty || alwaysOffersMore { MoreFiltersButton() }
             if model.canSaveFilter { SaveFilterButton() }
         }
@@ -255,28 +258,36 @@ struct FilterRow: View {
     }
 }
 
-/// At the right of the two-column list's filters: shows or hides the search field under them.
-struct FilterSearchButton: View {
+/// After the two-column list's chips: shows or hides the search field under them.
+private struct FilterSearchButton: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var filterTools: FilterToolsState
-    @State private var isHovering = false
 
     var body: some View {
         let isOn = filterTools.isSearching
-        Button { model.setFilterSearch(shown: !isOn) } label: {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                // As tall as the chips, its centre under the sidebar button's.
-                .frame(width: TopBar.iconSize, height: FilterChip.height)
-                .background(Color.primary.opacity(isOn ? 0.1 : isHovering ? 0.05 : 0), in: Capsule())
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .help(isOn ? "Hide search" : "Search these notes (⇧⌘F)")
-        .accessibilityLabel("Search these notes")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        Button { model.setFilterSearch(shown: !isOn) } label: { PillIcon(symbol: "magnifyingglass", isOn: isOn) }
+            .buttonStyle(.plain)
+            .help(isOn ? "Hide search" : "Search these notes (⇧⌘F)")
+            .accessibilityLabel("Search these notes")
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// An icon that's one of the row's buttons, shaped as they are: the row starts in line with
+/// the title above it, whether a chip or an icon is first.
+private struct PillIcon: View {
+    let symbol: String
+    var isOn = false
+    @State private var isHovering = false
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .frame(width: 28, height: FilterChip.height)
+            .background(isOn ? Color.accentColor.opacity(0.15) : Color.primary.opacity(isHovering ? 0.1 : 0.05), in: Capsule())
+            .contentShape(Capsule())
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -338,6 +349,9 @@ private struct PropertyPill: View {
             .buttonStyle(.plain)
             .help(terms.isEmpty ? "Filter by \(property.lowercased())" : terms.map { FilterText.label(of: $0) }.joined(separator: ", "))
             .accessibilityLabel(terms.isEmpty ? "Filter by \(property)" : "\(Self.name(property)): \(label)")
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugValues"))) { if $0.object as? String == property { isOpen = true } }
+            #endif
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 PropertyValuesList(property: property) { isOpen = false }
                     .environmentObject(model)
@@ -360,6 +374,10 @@ private struct PropertyValuesList: View {
 
     private static let rowHeight: CGFloat = 26
     private static let mostRows = 12
+    /// The rows' and the field's room from the pop-out's edge, and their corners: together,
+    /// the pop-out's own corner, so the two curves run side by side.
+    private static let inset: CGFloat = 8
+    fileprivate static let cornerRadius: CGFloat = 9
 
     /// A value to pick; nil for having none.
     private struct Row: Identifiable {
@@ -390,17 +408,28 @@ private struct PropertyValuesList: View {
 
     var body: some View {
         let rows = rows
+        let hasField = (choices?.values.count ?? 0) > 8
         VStack(spacing: 0) {
-            if let choices, choices.values.count > 8 {
-                TextField("Find in \(property.lowercased())", text: $search)
-                    .textFieldStyle(.roundedBorder)
+            if hasField {
+                // Its icon over the ticks and its text over the values.
+                HStack(spacing: ValueRow.spacing) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: ValueRow.tickWidth)
+                    TextField("Find in \(property.lowercased())", text: $search)
+                    .textFieldStyle(.plain)
                     .focused($isSearching)
-                    .padding(8)
                     .onAppear { DispatchQueue.main.async { isSearching = true } }
                     .onChange(of: search) { _ in highlighted = search.isEmpty ? nil : 0 }
                     .onSubmit { if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]) } }
                     .onKeyPress(.downArrow) { move(1, in: rows) }
                     .onKeyPress(.upArrow) { move(-1, in: rows) }
+                }
+                .padding(.horizontal, ValueRow.sidePadding)
+                .frame(height: 28)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .padding(Self.inset)
             }
             if choices == nil {
                 ProgressView().controlSize(.small).padding(16)
@@ -416,9 +445,12 @@ private struct PropertyValuesList: View {
                                     .frame(height: Self.rowHeight)
                             }
                         }
-                        .padding(5)
+                        .padding(.horizontal, Self.inset)
+                        .padding(.top, hasField ? 0 : Self.inset)
+                        .padding(.bottom, Self.inset)
                     }
-                    .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + 10)
+                    .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + (hasField ? 1 : 2) * Self.inset)
+                    .lineWhenScrolled(isShown: hasField)
                     .onChange(of: highlighted) { index in
                         if let index, rows.indices.contains(index) { scroller.scrollTo(rows[index].id) }
                     }
@@ -445,14 +477,18 @@ private struct ValueRow: View {
     let action: () -> Void
     @State private var isHovering = false
 
+    static let sidePadding: CGFloat = 8
+    static let tickWidth: CGFloat = 12
+    static let spacing: CGFloat = 6
+
     var body: some View {
         let isLit = isHovering || isHighlighted
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: Self.spacing) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 10, weight: .semibold))
                     .opacity(isOn ? 1 : 0)
-                    .frame(width: 12)
+                    .frame(width: Self.tickWidth)
                 Text(label)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -463,10 +499,10 @@ private struct ValueRow: View {
                     .monospacedDigit()
                     .foregroundStyle(isLit ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
             }
-            .padding(.horizontal, 6)
+            .padding(.horizontal, Self.sidePadding)
             .frame(maxHeight: .infinity)
             .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: PropertyValuesList.cornerRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -486,12 +522,8 @@ private struct MoreFiltersButton: View {
             guard let view = anchor.view else { return }
             menu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: FilterChip.height)
+            PillIcon(symbol: "ellipsis")
                 .background(MenuAnchor(holder: anchor))
-                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help("More filters")
@@ -549,5 +581,23 @@ private struct SaveFilterButton: View {
         menu.addItem(.separator())
         menu.addItem(BlockMenuItem("Undo Changes") { model.browse(model.place) })
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
+    }
+}
+
+extension View {
+    /// On a scroll view: a line at its top once it's scrolled, between it and what's fixed above.
+    func lineWhenScrolled(isShown: Bool = true) -> some View { modifier(LineWhenScrolled(isShown: isShown)) }
+}
+
+private struct LineWhenScrolled: ViewModifier {
+    let isShown: Bool
+    @State private var isScrolled = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, now in isScrolled = now }
+            .overlay(alignment: .top) {
+                if isShown { Divider().opacity(isScrolled ? 1 : 0).allowsHitTesting(false) }
+            }
     }
 }
