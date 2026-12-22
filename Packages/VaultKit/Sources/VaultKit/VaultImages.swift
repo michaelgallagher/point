@@ -58,7 +58,7 @@ public enum VaultImages {
     /// What an image named after the note `noteName` is called, with its number: `2026-11-06-meeting-1`
     /// for a note Point named, `Meeting 1` for any other.
     public static func stem(forNote noteName: String, number: Int) -> String {
-        NoteNames.isDated(noteName) ? "\(noteName)-\(number)" : "\(noteName) \(number)"
+        noteName.isHyphenated ? "\(noteName)-\(number)" : "\(noteName) \(number)"
     }
 
     /// A free name in `folder` for a new image of `note`, with the extension `ext`: the first
@@ -76,8 +76,8 @@ public enum VaultImages {
     /// `2026-11-06-meeting-2.png` are, `Meeting notes.png` isn't.
     public static func number(of imageName: String, forNote noteName: String) -> Int? {
         let stem = (imageName as NSString).deletingPathExtension
-        let separator = NoteNames.isDated(noteName) ? "-" : " "
-        let prefix = noteName + separator
+        // With a space too, for one with a plain lowercase name from before Point named notes so.
+        let prefix = noteName + (noteName.isHyphenated && !stem.lowercased().hasPrefix(noteName.lowercased() + " ") ? "-" : " ")
         guard stem.count > prefix.count, stem.lowercased().hasPrefix(prefix.lowercased()) else { return nil }
         let digits = stem.dropFirst(prefix.count)
         guard digits.allSatisfy(\.isASCIIDigit), let number = Int(digits) else { return nil }
@@ -286,4 +286,9 @@ public enum VaultImages {
 
 private extension Character {
     var isASCIIDigit: Bool { isASCII && isNumber }
+}
+
+private extension String {
+    /// A note's name that's all hyphens, as Point's are.
+    var isHyphenated: Bool { NoteNames.isDated(self) || NoteNames.isSlug(self) }
 }

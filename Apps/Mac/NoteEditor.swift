@@ -216,10 +216,12 @@ extension NoteHeader {
         guard let frontmatter = session.frontmatter else { return nil }
         // A list's own properties are shown as the list, under them, but its picked notes.
         let isList = ListDefinition(frontmatter: frontmatter) != nil
-        guard NoteNames.isDated(session.note.name) || isList else { return frontmatter }
+        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
+        let isPointNamed = title != nil && NoteNames.isPointNamed(session.note.name, title: title)
+        guard isPointNamed || isList else { return frontmatter }
         var shown = frontmatter
         shown.properties.removeAll { property in
-            (NoteNames.isDated(session.note.name) && property.key.lowercased() == "title")
+            (isPointNamed && property.key.lowercased() == "title")
                 || (isList && ListDefinition.isShownAsList(property.key))
         }
         return shown.properties.isEmpty ? nil : shown
@@ -282,7 +284,7 @@ private struct TitleField: View {
     private func commit() {
         // A title on several lines (pasted, say) is one line of a file name. A note Point named
         // can have any title: its name is made from it.
-        let title = NoteNames.isDated(note.name) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let title = NoteNames.isPointNamed(note.name, title: note.title) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(draft)
         guard !title.isEmpty, title != note.title else {
             draft = note.title

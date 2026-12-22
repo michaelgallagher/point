@@ -155,7 +155,7 @@ A name like `2026-11-22-2026-11-22-a-over-b.md` happens when the date is added t
 - Never add a date that's already there.
 - Add `-2` when two names clash.
 
-This revises [Titles and file names](structure.md#titles-and-file-names), which put the date in every name.
+*Built 22 December.* This revises [Titles and file names](structure.md#titles-and-file-names), which put the date in every name.
 
 ### Icons
 

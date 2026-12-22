@@ -52,7 +52,7 @@ What that keeps, and what it lets go:
 ## Titles and file names
 
 - **The name you see comes from a `title:` property.** It can be anything: colons, question marks, slashes, capitals. Two notes can share a title.
-- **The file is named from the creation date and the title:** `2026-11-06-questions-about-my-vault.md`. The date is added once, when the note is created.
+- **The file is named from the creation date and the title** (*since 22 December, only meetings, weekly and daily notes get the date: see [File names](collections-and-margin.md#file-names)*): `2026-11-06-questions-about-my-vault.md`. The date is added once, when the note is created.
 - **When the title changes, the file name follows,** with the date kept. Point rewrites the links to it.
 - **A link is written with the file name and the title:** `[[2026-11-06-questions-about-my-vault|Questions: about my vault?]]`. It reads well in other tools. Point shows only the title, and keeps the part after `|` up to date when the title changes.
 - **Existing notes keep their names.** A note without `title:` takes its title from its file name, as now. Only new notes get the new names.

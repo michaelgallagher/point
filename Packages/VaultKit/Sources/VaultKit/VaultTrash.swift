@@ -136,9 +136,9 @@ public enum VaultTrash {
         var folder = item.folder.map { $0.isEmpty ? root : root.appendingPathComponent($0) } ?? root
         var isDirectory: ObjCBool = false
         if !FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) || !isDirectory.boolValue { folder = root }
-        // Back under its file name (a note Point named keeps its dated name).
+        // Back under its file name (numbered as Point's names are, if it's one).
         let name = (item.name as NSString).deletingPathExtension
-        let destination = NoteNames.isDated(name) ? NoteFiles.availableDatedURL(for: name, in: folder)
+        let destination = NoteNames.isDated(name) || NoteNames.isSlug(name) ? NoteFiles.availableNamedURL(for: name, in: folder)
             : NoteFiles.availableURL(for: name, in: folder)
         try FileManager.default.moveItem(at: item.url, to: destination)
         return destination

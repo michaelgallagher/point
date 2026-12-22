@@ -460,14 +460,14 @@ final class VaultStore: ObservableObject {
     }
 
     /// Creates a note in `folder` ("" is the vault root) and returns its ID: untitled (to be
-    /// named by its first line), unless given a title. Point names it with the day and its title
-    /// (`2026-11-06-title.md`, the title in its `title:`), unless `dated` is false (templates,
-    /// named as their title).
+    /// named by its first line), unless given a title. Point names it from its title
+    /// (`a-title.md`, the title in its `title:`; see `NoteNames`), unless `dated` is false
+    /// (templates, named as their title).
     func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, dated: Bool = true) -> Note.ID? {
         guard let root else { return nil }
         do {
             let directory = folder.isEmpty ? root : root.appendingPathComponent(folder)
-            let url = dated ? try NoteFiles.createDated(title: title, text: text, in: directory)
+            let url = dated ? try NoteFiles.createNamed(title: title, text: text, in: directory, typeProperty: kinds.property, taken: takenNames)
                 : try NoteFiles.create(title: title ?? NoteFiles.untitledName(), text: text, in: directory)
             let id = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
             let name = url.deletingPathExtension().lastPathComponent
@@ -516,7 +516,7 @@ final class VaultStore: ObservableObject {
         untitled.remove(id)
         guard let line = PlainText.firstLine(of: text) else { return }
         // Named by Point: its first line is its title, and its name follows.
-        if NoteNames.isDated(note.name) {
+        if NoteNames.isPointNamed(note.name, text: text) {
             retitle(note, to: line, text: text)
             return
         }
@@ -545,11 +545,11 @@ final class VaultStore: ObservableObject {
         // first, a rename that failed, say to a name already taken, left the note open but
         // no longer saving.)
         guard saveBeforeMoving([note], "renamed") else { return }
-        if NoteNames.isDated(note.name) {
+        if NoteNames.isDated(note.name) || NoteNames.isSlug(note.name) {
             guard let text = try? NoteReader.read(contentsOf: note.url) else {
                 return Self.showProblem("Couldn’t rename “\(note.title)”", detail: "Point couldn’t read the note.")
             }
-            return retitle(note, to: title, text: text)
+            if NoteNames.isPointNamed(note.name, text: text) { return retitle(note, to: title, text: text) }
         }
         do {
             let vaultBeforeRename = notes
@@ -567,8 +567,11 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    /// Gives a note Point named a new title: its `title:` set, and its name following, with the
-    /// day it was made kept (`2026-11-06-new-title.md`). Links to it are updated, and their
+    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableNamedURL`).
+    private var takenNames: Set<String> { Set(notes.map { $0.name.lowercased() }) }
+
+    /// Gives a note Point named a new title: its `title:` set, and its name following, with any
+    /// day it had kept (`2026-11-06-new-title.md`). Links to it are updated, and their
     /// labels too where they were its old title. `text` is the note as it is on disk.
     private func retitle(_ note: Note, to newTitle: String, text: String) {
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
@@ -586,8 +589,9 @@ final class VaultStore: ObservableObject {
         untitled.remove(note.id)
         let vaultBefore = notes
         var url = note.url
-        if let name = NoteNames.renamed(note.name, to: title), name != note.name {
-            let available = NoteFiles.availableDatedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url)
+        let name = NoteNames.renamed(note.name, to: title, text: text, typeProperty: kinds.property)
+        if name != note.name {
+            let available = NoteFiles.availableNamedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url, taken: takenNames)
             do {
                 url = try NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent)
             } catch {

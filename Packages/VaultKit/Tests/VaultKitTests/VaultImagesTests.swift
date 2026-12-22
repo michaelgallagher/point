@@ -57,6 +57,9 @@ struct VaultImagesTests {
     }
 
     @Test func imagesFollowTheirNoteRenamed() {
+        #expect(VaultImages.stem(forNote: "a-over-b", number: 1) == "a-over-b-1")
+        #expect(VaultImages.number(of: "a-over-b-1.png", forNote: "a-over-b") == 1)
+        #expect(VaultImages.number(of: "sketches 1.png", forNote: "sketches") == 1) // From before.
         #expect(VaultImages.renamed("2026-11-06-meeting-2.png", fromNote: "2026-11-06-meeting", toNote: "2026-11-06-standup") == "2026-11-06-standup-2.png")
         #expect(VaultImages.renamed("Meeting 3.jpg", fromNote: "Meeting", toNote: "Standup") == "Standup 3.jpg")
         #expect(VaultImages.renamed("Meeting notes.png", fromNote: "Meeting", toNote: "Standup") == nil)

@@ -1737,10 +1737,11 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// its title, above them), and a list's own keys (shown as the list, under them) but its picked notes.
     var shownProperties: [Frontmatter.Property] {
         guard let frontmatter else { return [] }
-        let isDated = NoteNames.isDated(note.name)
+        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
+        let isPointNamed = title != nil && NoteNames.isPointNamed(note.name, title: title)
         let isList = ListDefinition(frontmatter: frontmatter) != nil
         return frontmatter.properties.filter { property in
-            !(isDated && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
+            !(isPointNamed && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
         }
     }
 
@@ -1810,7 +1811,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         }
         // A note Point named keeps its title as typed (it's in `title:`, not the file name).
         let raw = field.text ?? ""
-        let typed = NoteNames.isDated(note.name)
+        let typed = NoteNames.isPointNamed(note.name, title: note.title)
             ? raw.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(raw)
         let untitled = store.isUntitled(note.id)
@@ -1822,7 +1823,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // A note Point named: its `title:` is set in the text here first, then saved with the
         // rest. Set only on disk, the editor's next save found the file changed and put the
         // note's text in a conflict copy, apart from its title.
-        if NoteNames.isDated(note.name), let textView {
+        if NoteNames.isPointNamed(note.name, text: textView?.text ?? ""), let textView {
             let text = textView.text ?? ""
             let (range, replacement) = NoteNames.edit(settingTitle: typed, in: text)
             if (text as NSString).substring(with: range) != replacement { textView.applyAboveBody(range, with: replacement) }
