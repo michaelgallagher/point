@@ -21,6 +21,11 @@ public struct Frontmatter: Equatable, Sendable {
         /// notes have them), so each has its own ID.
         public var occurrence = 1
         public var id: String { occurrence == 1 ? key : "\(key) \(occurrence)" }
+
+        /// One a note doesn't have yet, to edit before it's added.
+        public static func missing(_ key: String, isList: Bool) -> Property {
+            Property(key: key, values: [], isList: isList, range: NSRange(location: 0, length: 0))
+        }
     }
 
     /// The whole block, from the opening `---` through the closing one.

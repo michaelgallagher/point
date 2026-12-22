@@ -2179,6 +2179,40 @@ final class VaultStore: ObservableObject {
         }
         let implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
         if pointTypes.implied != implied { pointTypes.implied = implied }
+        Task { await loadKindProperties() }
+    }
+
+    /// Each kind's properties in its first template's order, by its name in lowercase: what a
+    /// note's chips follow. Read in the background, as the templates can be many.
+    @Published private(set) var kindProperties: [String: [String]] = [:]
+
+    private func loadKindProperties() async {
+        guard let root else { return }
+        let kinds = kinds, settings = settings
+        let found = await Task.detached(priority: .userInitiated) { () -> [String: [String]] in
+            let available = Templates.available(in: root, settings: settings)
+            var found: [String: [String]] = [:]
+            for kind in kinds.kinds {
+                guard let first = NoteKinds.templates(of: kind, among: available).first,
+                      let text = try? String(contentsOf: first.url, encoding: .utf8) else { continue }
+                found[kind.name.lowercased()] = Frontmatter.parse(text)?.properties.map(\.key) ?? []
+            }
+            return found
+        }.value
+        if root == self.root, kinds == self.kinds, found != kindProperties { kindProperties = found }
+    }
+
+    /// The properties of a note's kind in order, and those to ask for when it lacks them: its
+    /// date, and the lists, choices and people (topics, a status), not the free text.
+    func expectedProperties(of frontmatter: Frontmatter) -> (order: [String], prompts: [String]) {
+        let type = frontmatter.properties.first { isNoteTypeProperty($0.key) }?.values.first ?? ""
+        guard let order = kindProperties[type.trimmingCharacters(in: .whitespaces).lowercased()] else { return ([kinds.property, "date"], []) }
+        let prompts = order.filter { key in
+            if isNoteTypeProperty(key) { return false }
+            let type = propertyTypes.type(forKey: key) ?? PropertyType.suggested(forKey: key)
+            return ["date", "status"].contains(key.lowercased()) || type == .list || type == .tags || pointTypes.definition(forKey: key) != nil
+        }
+        return (order, prompts)
     }
 
     /// How notes look in note lists, by their kinds (`detail` and `read` in the kinds file):

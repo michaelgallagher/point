@@ -396,7 +396,7 @@ enum DebugSnapshots {
                     case "update": model.updateSavedFilter()
                     case "sheet": model.saveFilterAs()
                     case "new": model.createNote()
-                    default: break
+                    default: debugNoteStep(words[0], rest, model: model)
                     }
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 6.3 + Double(step) * 1.5) {
@@ -2016,7 +2016,7 @@ enum DebugSnapshots {
         (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews(in:))
     }
 
-    private static func save(_ window: NSWindow?, to url: URL) {
+    static func save(_ window: NSWindow?, to url: URL) {
         guard let view = window?.contentView?.superview ?? window?.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -2070,6 +2070,55 @@ final class FrameLog: NSObject {
         let gaps = zip(frames.dropFirst(), frames).map { ($0 - $1) * 1000 }
         let long = gaps.filter { $0 > 20 }
         Trace.mark("frames \(label): \(frames.count) frames, longest \(String(format: "%.0f", gaps.max() ?? 0)) ms, over 20 ms: \(long.map { String(format: "%.0f", $0) }), all: \(gaps.map { String(format: "%.0f", $0) }.joined(separator: " "))")
+    }
+}
+#endif
+
+#if DEBUG
+/// One of `-PointPlaceSteps`'s steps on the open note: its chips, and typing in it.
+@MainActor private func debugNoteStep(_ step: String, _ rest: String, model: VaultModel) {
+    switch step {
+    // The note's chips: open one's popover, keys sent to the window that has
+    // the keyboard, text typed at the note's end or over a phrase, and the
+    // start of the note as it is.
+    case "open": model.selection = rest
+    case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
+    case "properties": model.toggleProperties()
+    case "reader": model.toggleReaderMode()
+    case "popover": // A picture of the open popover, to the file named.
+        if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {
+            DebugSnapshots.save(popover, to: URL(fileURLWithPath: rest))
+        } else { Trace.mark("no popover open") }
+    case "key":
+        let characters = ["tab": "\t", "return": "\r", "escape": "\u{1b}", "x": "x"][rest] ?? ""
+        let codes: [String: UInt16] = ["tab": 48, "left": 123, "right": 124, "return": 36, "escape": 53, "x": 7]
+        let popover = NSApp.windows.first { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }
+        if let code = codes[rest], let window = popover ?? model.window,
+           let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                        context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { window.sendEvent(event) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("first responder \(model.window?.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none")") }
+    case "title":
+        func fields(in view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        if let content = model.window?.contentView, let title = fields(in: content).first(where: { $0.placeholderString == "Title" }) { model.window?.makeFirstResponder(title) }
+    case "write":
+        if let id = model.selection, let text = EditorSession.editing(id)?.readerTextView {
+            text.insertText(rest, replacementRange: NSRange(location: (text.string as NSString).length, length: 0))
+        }
+    case "undo": if let id = model.selection { EditorSession.editing(id)?.readerTextView?.undoManager?.undo() }
+    case "set":
+        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+        if let id = model.selection, let session = EditorSession.editing(id), let own = session.frontmatter {
+            session.setProperty(parts[0], to: [parts[1]], isList: parts[0] != "date", order: model.store.expectedProperties(of: own).order)
+        }
+    case "head":
+        if let id = model.selection, let session = EditorSession.editing(id), let text = session.text {
+            Trace.mark("head of \(id): \(text.prefix(260).replacingOccurrences(of: "\n", with: "⏎")) … \(text.suffix(30).replacingOccurrences(of: "\n", with: "⏎"))")
+            if let own = session.frontmatter {
+                let expected = model.store.expectedProperties(of: own)
+                Trace.mark("chips \(PropertyChips(own, title: session.note.title, order: expected.order, prompts: expected.prompts).chips.map { ($0.isPrompt ? "+" : "") + $0.key })")
+            }
+        }
+    default: break
     }
 }
 #endif

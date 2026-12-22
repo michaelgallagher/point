@@ -922,6 +922,7 @@ struct PaletteCommand {
             PaletteCommand(name: model.store.showsMargin ? "Hide Margin" : "Show Margin", shortcut: nil, learnedAs: "margin") { model.store.showsMargin.toggle() },
             PaletteCommand(name: "Bigger Text", shortcut: ShortcutStore.shared.label(for: .biggerText)) { model.makeTextBigger() },
             PaletteCommand(name: "Smaller Text", shortcut: ShortcutStore.shared.label(for: .smallerText)) { model.makeTextSmaller() },
+            PaletteCommand(name: "Show All Properties", shortcut: ShortcutStore.shared.label(for: .showProperties)) { model.toggleProperties() },
             PaletteCommand(name: model.showsMarkdown ? "Hide Markdown" : "Show Markdown", shortcut: ShortcutStore.shared.label(for: .showMarkdown), learnedAs: "markdown") { model.showsMarkdown.toggle() },
             PaletteCommand(name: model.store.showsInvisibles ? "Hide Invisibles" : "Show Invisibles", shortcut: ShortcutStore.shared.label(for: .showInvisibles), learnedAs: "invisibles") { model.store.showsInvisibles.toggle() },
             PaletteCommand(name: model.showsTagsInList ? "Hide Tags in List" : "Show Tags in List", shortcut: nil, learnedAs: "tags in list") { model.showsTagsInList.toggle() },

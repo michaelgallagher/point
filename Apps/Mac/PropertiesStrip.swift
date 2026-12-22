@@ -1,7 +1,8 @@
 import SwiftUI
 import VaultKit
 
-/// A note's frontmatter, shown as a one-line summary that expands into editable properties.
+/// A note's frontmatter, shown as a line of chips (`PropertyChipsRow`), or all of it as a
+/// table to edit (View › Show All Properties).
 struct PropertiesStrip: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
@@ -9,15 +10,22 @@ struct PropertiesStrip: View {
     /// The side it's on, for opening what came before it there.
     let paneID: VaultModel.NotePane.ID
     /// Open or closed for this note only (two notes side by side open and close on their
-    /// own). A note not seen yet this session starts the way properties were last left.
+    /// own). A note not seen yet this session starts with its chips.
     @State private var isExpanded: Bool
-    @AppStorage("propertiesExpanded") private var lastExpanded = false
+    /// Counts up as Tab leaves the title, for the chips to take the keyboard.
+    let entries: Int
 
-    init(frontmatter: Frontmatter, session: EditorSession, paneID: VaultModel.NotePane.ID, isExpanded: Bool) {
+    init(frontmatter: Frontmatter, session: EditorSession, paneID: VaultModel.NotePane.ID, isExpanded: Bool, entries: Int) {
         self.frontmatter = frontmatter
         self.session = session
         self.paneID = paneID
+        self.entries = entries
         _isExpanded = State(initialValue: isExpanded)
+    }
+
+    private func toggle() {
+        withAnimation(.easeOut(duration: 0.15)) { isExpanded.toggle() }
+        model.store.propertiesOpen[session.note.id] = isExpanded
     }
     /// The property being dragged to a new place, and where the pointer is.
     @State private var dragging: String?
@@ -29,11 +37,10 @@ struct PropertiesStrip: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { isExpanded.toggle() }
-                model.store.propertiesOpen[session.note.id] = isExpanded
-                lastExpanded = isExpanded
-            } label: {
+            if !isExpanded {
+                PropertyChipsRow(frontmatter: frontmatter, session: session, entries: entries, showAll: toggle)
+            } else {
+            Button(action: toggle) {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
@@ -46,7 +53,8 @@ struct PropertiesStrip: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(isExpanded ? "Hide properties" : "Show properties")
+            .help("Show only the main ones")
+            }
 
             if let key = frontmatter.repeatedKeys.first {
                 Label("“\(key)” is here more than once, so Obsidian can’t read these properties. Remove one in either app.",
@@ -117,6 +125,9 @@ struct PropertiesStrip: View {
             }
         }
         .font(.body)
+        .onReceive(NotificationCenter.default.publisher(for: .pointToggleProperties)) { notification in
+            if notification.userInfo?["pane"] as? VaultModel.NotePane.ID == paneID { toggle() }
+        }
         // Opens to show a property being highlighted.
         .onChange(of: session.revealedProperty) { key in
             if key != nil, !isExpanded { withAnimation(.easeOut(duration: 0.15)) { isExpanded = true } }
@@ -420,13 +431,15 @@ private struct RowFrames: PreferenceKey {
 /// One property's value, edited to suit its type: text or a number in a field, a checkbox,
 /// a date picker, or a list (tags included) as tokens. Values Point doesn't understand
 /// (nested YAML) are shown but can only be changed in raw Markdown.
-private struct PropertyValue: View {
+struct PropertyValue: View {
     @EnvironmentObject private var model: VaultModel
     let property: Frontmatter.Property
     let type: PropertyType
     /// One of Point's own kinds, if it has one.
     let kind: PointTypes.Definition?
     @ObservedObject var session: EditorSession
+    /// The note's type's properties in order, to put one the note lacks in its place.
+    var order: [String] = []
 
     private var isNested: Bool { !property.isList && property.values.isEmpty && property.range.length > property.key.count + 3 }
 
@@ -494,7 +507,7 @@ private struct PropertyValue: View {
     }
 
     private func set(_ values: [String]) {
-        session.setProperty(property.key, to: values, isList: type.isList)
+        session.setProperty(property.key, to: values, isList: type.isList, order: order)
     }
 
     /// Notes for a `[[link]]` being typed: those linked in this field in other notes first
@@ -617,7 +630,7 @@ private struct SuggestionChips: View {
     }
 
     var body: some View {
-        FlowLayout(spacing: 4) {
+        PropertyFlow(spacing: 4) {
             ForEach(Array(suggestions.enumerated()), id: \.element) { index, suggestion in
                 let isTabs = tabTakesOne && index == highlighted
                 Button { pick(suggestion) } label: {
@@ -638,6 +651,12 @@ private struct SuggestionChips: View {
     }
 }
 
+extension EnvironmentValues {
+    /// A value edited in a chip's popover, not the table: suggestions go under the field, in
+    /// the popover's own space, rather than floating over rows.
+    @Entry var editsInPopover = false
+}
+
 /// Suggestions for a field, floating just below it over the rows beneath, like a menu, rather
 /// than in the strip's layout: there, every keystroke that changed how many there were moved
 /// everything below up or down. The field reports where it is and the strip draws them: drawn
@@ -647,8 +666,20 @@ private struct FloatingSuggestions: ViewModifier {
     let suggestions: [String]
     var highlighted: Int = 0
     let pick: (String) -> Void
+    @Environment(\.editsInPopover) private var editsInPopover
 
     func body(content: Content) -> some View {
+        if editsInPopover {
+            VStack(alignment: .leading, spacing: 8) {
+                content
+                SuggestionChips(suggestions: suggestions, highlighted: highlighted, pick: pick)
+            }
+        } else {
+            floating(content)
+        }
+    }
+
+    private func floating(_ content: Content) -> some View {
         content
             .preference(key: ShowsSuggestions.self, value: !suggestions.isEmpty)
             .anchorPreference(key: FloatingSuggestionsKey.self, value: .bounds) { bounds in
@@ -785,6 +816,8 @@ private struct TextValue: View {
     /// through every note's title.
     @State private var suggested: [String] = []
     @State private var highlight = SuggestionHighlight()
+    @Environment(\.editsInPopover) private var editsInPopover
+    @Environment(\.dismiss) private var dismiss
 
     private var displayed: String { property.values.joined(separator: ", ") }
 
@@ -874,14 +907,21 @@ private struct TextValue: View {
             .textFieldStyle(.plain)
             .modifier(PropertyPlaceholder(text: "Empty", isShown: text.isEmpty))
             .focused($isFocused)
-            .onSubmit(commit)
+            .onSubmit {
+                commit()
+                if editsInPopover { dismiss() }
+            }
             .onChange(of: isFocused) { focused in
                 if !focused {
                     isEditing = false
                     commit()
                 }
             }
-            .onAppear { text = displayed }
+            .onAppear {
+                text = displayed
+                if editsInPopover { DispatchQueue.main.async { isFocused = true } }
+            }
+            .onDisappear { if editsInPopover { commit() } }
             .onChange(of: property) { _ in
                 if !isFocused { text = displayed }
             }
@@ -981,11 +1021,13 @@ private struct TokenEditor: View {
     /// through every note's title.
     @State private var matches: [String] = []
     @State private var highlight = SuggestionHighlight()
+    @Environment(\.editsInPopover) private var editsInPopover
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // The field fills the rest of its line, so a click anywhere beside the tokens goes
         // into it, not only one on what's typed (it was no wider than that).
-        FlowLayout(spacing: 4, fillsLast: true) {
+        PropertyFlow(spacing: 4, fillsLast: true) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 Token(text: item, isTag: isTags, link: isTags ? nil : link(item)) {
                     commit(items.enumerated().filter { $0.offset != index }.map(\.element))
@@ -1029,7 +1071,13 @@ private struct TokenEditor: View {
             // changes while an item is added (it went shorter while typing, then back).
             .frame(height: Token.height)
             .focused($isFocused)
-            .onSubmit { add() }
+            // In a chip's popover: ready to type in, Return with nothing typed is done, and
+            // closing it keeps what was typed.
+            .onAppear { if editsInPopover { DispatchQueue.main.async { isFocused = true } } }
+            .onDisappear { if editsInPopover { add() } }
+            .onSubmit {
+                if editsInPopover, draft.trimmingCharacters(in: .whitespaces).isEmpty { dismiss() } else { add() }
+            }
             .onChange(of: draft) { text in
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
                 if text.contains(",") { add() }
@@ -1116,7 +1164,7 @@ private struct Token: View {
 }
 
 /// Lays its views out in rows, left to right, wrapping when a row is full.
-private struct FlowLayout: Layout {
+struct PropertyFlow: Layout {
     var spacing: CGFloat = 4
     /// The last view takes the rest of its row.
     var fillsLast = false

@@ -294,6 +294,7 @@ final class EditorSession: NSObject, ObservableObject {
     private func textDidChange() {
         if let textView, textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
         refreshFrontmatter()
+        stampUpdated()
         if countsWords { recountWords(after: 0.3) }
         pendingSave?.cancel()
         pendingSave = Task { [weak self] in
@@ -306,6 +307,30 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     /// Folds the note as it was left (see `FoldMemory`).
+    /// Brings the note's `updated` date up to now, if it has one, as its text is first edited.
+    /// Written with the edit that caused it, so one undo takes back both.
+    private func stampUpdated() {
+        guard !isStamping, let textView, let onDisk, UpdatedStamp.isStale(frontmatter), !textView.hasMarkedText(),
+              let undo = textView.undoManager, !undo.isUndoing, !undo.isRedoing,
+              let edit = UpdatedStamp.edit(textView.string, saved: onDisk) else { return }
+        // The editor may be about to set the cursor from where the text was: a date of another
+        // length (an empty one filled in) waits until it has.
+        guard (edit.1 as NSString).length == edit.0.length else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let textView = self.textView, let onDisk = self.onDisk, !self.isReleased, !textView.hasMarkedText(),
+                      let edit = UpdatedStamp.edit(textView.string, saved: onDisk) else { return }
+                self.isStamping = true
+                textView.applyEdit(replacing: edit.0, with: edit.1)
+                self.isStamping = false
+            }
+            return
+        }
+        isStamping = true
+        textView.applyEdit(replacing: edit.0, with: edit.1)
+        isStamping = false
+    }
+    private var isStamping = false
+
     private func restoreFolds() {
         guard let textView, let marks = folds?.marks(for: note.id), !marks.isEmpty else { return }
         textView.restoreFolds(marks)
@@ -592,8 +617,26 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     /// Sets a property, as an undoable edit to the note's text.
-    func setProperty(_ key: String, to values: [String], isList: Bool) {
+    /// One the note lacks goes where `order`, its type's properties, has it, or last.
+    func setProperty(_ key: String, to values: [String], isList: Bool, order: [String] = []) {
         guard let textView else { return }
+        if let frontmatter, !order.isEmpty, !frontmatter.properties.contains(where: { $0.key == key }) {
+            // Emptied before it was ever filled in: nothing to write.
+            guard !values.isEmpty else { return }
+            if let place = PropertyChips.place(for: key, in: frontmatter, order: order), place < frontmatter.properties.count {
+                let ns = textView.string as NSString
+                let added = frontmatter.edit(setting: key, to: values, isList: isList)
+                let text = ns.replacingCharacters(in: added.0, with: added.1)
+                if let after = Frontmatter.parse(text), let moved = after.edit(moving: key, to: place, in: text) {
+                    // Both at once, as one edit of the whole block.
+                    let whole = (text as NSString).replacingCharacters(in: moved.0, with: moved.1)
+                    if let block = Frontmatter.parse(whole) {
+                        textView.applyEdit(replacing: frontmatter.range, with: (whole as NSString).substring(with: block.range))
+                        return
+                    }
+                }
+            }
+        }
         let edit = frontmatter?.edit(setting: key, to: values, isList: isList)
             ?? Frontmatter.edit(adding: key, values: values, isList: isList)
         textView.applyEdit(replacing: edit.0, with: edit.1)

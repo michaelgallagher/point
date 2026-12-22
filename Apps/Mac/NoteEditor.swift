@@ -130,6 +130,11 @@ private struct NoteHeader: View {
     @ObservedObject private var reader = Reader.shared
     let paneID: VaultModel.NotePane.ID
     let offersTemplates: Bool
+    /// Counts up as Tab leaves the title, for the chips to take the keyboard.
+    @State private var chipEntries = 0
+    private var showsChips: Bool {
+        shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID) && model.store.propertiesOpen[session.note.id] != true
+    }
 
     /// Read, the header is the title and a byline (authors, site, date, minutes), in the
     /// reader's face: the properties are for editing.
@@ -175,7 +180,8 @@ private struct NoteHeader: View {
                         .padding(.leading, -PanePath.padding)
                 }
                 // Its file name, which can be edited here to rename the note.
-                TitleField(note: session.note, model: model, toText: { session.focusText() })
+                TitleField(note: session.note, model: model, toText: { session.focusText() },
+                           toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
             }
             .padding(.top, showsPath ? 10 : 16)
             .padding(.bottom, shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
@@ -186,7 +192,7 @@ private struct NoteHeader: View {
             // In Markdown mode the properties are in the text, as written, so not shown twice.
             if let frontmatter = shownFrontmatter, !model.showsMarkdown(inPane: paneID) {
                 PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID,
-                                isExpanded: model.store.propertiesOpen[session.note.id] ?? UserDefaults.standard.bool(forKey: "propertiesExpanded"))
+                                isExpanded: model.store.propertiesOpen[session.note.id] ?? false, entries: chipEntries)
             }
             if let list = ListDefinition(frontmatter: session.frontmatter) {
                 ListPanel(list: list, session: session, model: model, store: model.store, paneID: paneID)
@@ -227,6 +233,8 @@ private struct TitleField: View {
     let note: Note
     @ObservedObject var model: VaultModel
     let toText: () -> Void
+    /// Where Tab goes: the properties, or the text.
+    var toNext: (() -> Void)?
     /// Reading: the title's size before text scaling, and its face.
     var size: Double?
     var isSerif = false
@@ -244,6 +252,12 @@ private struct TitleField: View {
             .onSubmit {
                 commit()
                 toText()
+            }
+            .onKeyPress(keys: [.tab]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                commit()
+                (toNext ?? toText)()
+                return .handled
             }
             .onExitCommand {
                 draft = note.title

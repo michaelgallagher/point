@@ -58,7 +58,7 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 2. Clips to Sources. *Built 22 December.*
 3. The sidebar, folder icons, the filter row, saved filters. *Built 22 December.*
 4. Recall's list markers. *Built 22 December: `- !`, `- ?` and `- ~`. They can't be ticked, so they're carried from the three newest meetings only.*
-5. Properties as chips.
+5. Properties as chips, and `updated` kept by Point. *Built 22 December. The type's template sets the order, and at most three missing ones are asked for: the date, lists, people and choices. `created`, `updated`, a repeated title and empty properties stay in the table (⌥⌘P).*
 6. The palette.
 
 Later: the iPhone; the margin when there's no room for it; splits; file names; topic suggestions; the look.
