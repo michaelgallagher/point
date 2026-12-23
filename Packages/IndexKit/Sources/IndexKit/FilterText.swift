@@ -2,8 +2,8 @@ import Foundation
 import VaultKit
 
 /// What's typed in a list's filter field, read as words and a few short terms:
-/// - plain words match the title, as they always have (`service design`; quotes keep a
-///   phrase together, `"org design"`);
+/// - plain words are looked for in the title, the text and the properties (`service design`;
+///   quotes keep a phrase together, `"org design"`): see `text`;
 /// - `#tag`, with the tags nested under it;
 /// - `property:value`, a property containing the value (`topics:"service design"`,
 ///   `format:book`), only for a property the vault has; else it's plain words, so a title
@@ -22,6 +22,8 @@ import VaultKit
 public struct FilterText: Equatable, Sendable {
     /// The plain words, as typed, joined by single spaces: matched against titles.
     public var words: String
+    /// The same with any quotes left in, as the index is asked for them.
+    private var written: String
     /// What the terms ask the index.
     public var filters: [NoteQuery.Filter]
     /// `is:unread` (true) or `is:read` (false), when given.
@@ -33,7 +35,7 @@ public struct FilterText: Equatable, Sendable {
 
     /// Reads it. `isProperty` says whether the vault has a property by that name (any case).
     public init(_ text: String, now: Date = Date(), calendar: Calendar = .current, isProperty: (String) -> Bool) {
-        var words: [String] = []
+        var words: [String] = [], written: [String] = []
         var filters: [NoteQuery.Filter] = []
         // Where a term for the same property (or a tag) went already: a second is "either".
         var alternatives: [String: Int] = [:]
@@ -49,6 +51,7 @@ public struct FilterText: Equatable, Sendable {
             switch Self.term(body, now: now, calendar: calendar, isProperty: isProperty) {
             case .word:
                 words.append(Self.unquoted(token))
+                written.append(token)
             case .partial:
                 break
             case .unread(let value):
@@ -69,6 +72,7 @@ public struct FilterText: Equatable, Sendable {
             }
         }
         self.words = words.joined(separator: " ")
+        self.written = written.joined(separator: " ")
         self.filters = filters
         self.unread = unread
     }
@@ -76,6 +80,45 @@ public struct FilterText: Equatable, Sendable {
     /// Whether a title matches the plain words.
     public func matchesTitle(_ title: String) -> Bool {
         words.isEmpty || title.localizedStandardContains(words)
+    }
+
+    /// What finds the plain words anywhere in a note: its title, text or properties, in any
+    /// order, each the start of a word. Nil with none, or only a letter or two, one at a time:
+    /// nearly every note has a word starting with it.
+    public var text: NoteQuery.Filter? {
+        guard Fuzzy.words(words).contains(where: { $0.count > 1 }) else { return nil }
+        return .text(written)
+    }
+
+    /// Whether a title has every one of the plain words, in any order: such a note is named
+    /// with them, not only one that mentions them.
+    public func isInTitle(_ title: String) -> Bool { titleTest()(FoldedTitle(title)) }
+
+    /// A title without its capitals and accents, kept to test again as each letter's typed.
+    public struct FoldedTitle: Sendable {
+        let text: String
+        /// Its words, each after a space.
+        let words: String
+
+        public init(_ title: String) {
+            text = Self.folded(title)
+            words = " " + Fuzzy.words(text).joined(separator: " ")
+        }
+
+        static func folded(_ text: String) -> String {
+            // (Made native, which is much the quickest to look through.)
+            var folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            folded.makeContiguousUTF8()
+            return folded
+        }
+    }
+
+    /// `isInTitle`, for asking of thousands: the words are read once.
+    public func titleTest() -> (FoldedTitle) -> Bool {
+        let phrase = FoldedTitle.folded(words), starts = Fuzzy.words(phrase).map { " " + $0 }
+        return { title in
+            title.text.contains(phrase) || (!starts.isEmpty && starts.allSatisfy { title.words.contains($0) })
+        }
     }
 
     // MARK: Reading
@@ -178,6 +221,33 @@ public struct FilterText: Equatable, Sendable {
 
     private static func unquoted(_ text: String) -> String {
         text.replacingOccurrences(of: "\"", with: "")
+    }
+}
+
+// MARK: Suggesting
+
+extension FilterText {
+    /// What's being typed at the end of a field, to suggest for: its last few plain words
+    /// together, longest first, then fewer (`with service design`, `service design`, `design`),
+    /// each with how many words it is. A term (`#work`) ends them. A space after a word doesn't
+    /// put it away: there may be more to come (`line `, of `Line management`).
+    public static func phrases(endingIn text: String, most: Int = 4) -> [(phrase: String, words: Int)] {
+        let last = tokens(text).reversed().prefix(most).prefix { token in !token.contains { marks.contains($0) || "#@\"".contains($0) } && !token.hasPrefix("-") }
+        return (0..<last.count).reversed().map { (last.prefix($0 + 1).reversed().joined(separator: " "), $0 + 1) }
+    }
+
+    /// How well a value matches what's typed, 0 best: all of it, its start, the start of a word
+    /// in it, any part of it, or each word somewhere (`management line`). Nil if it doesn't.
+    public static func rank(_ value: String, typed: String) -> Int? {
+        func plain(_ text: String) -> String { text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let value = plain(value), typed = plain(typed)
+        if typed.isEmpty { return 2 }
+        if value == typed { return 0 }
+        if value.hasPrefix(typed) { return 1 }
+        if value.contains(" " + typed) || value.contains("/" + typed) { return 2 }
+        if value.contains(typed) { return 3 }
+        let words = Fuzzy.words(typed), within = Fuzzy.words(value)
+        return words.count > 1 && words.allSatisfy { word in within.contains { $0.hasPrefix(word) } } ? 4 : nil
     }
 }
 

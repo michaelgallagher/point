@@ -213,6 +213,32 @@ struct FilterTextTests {
         #expect(read("\"org design\"").words == "org design")
     }
 
+    @Test func plainWordsAreLookedForInTheTextToo() {
+        #expect(read("service design").text == .text("service design"))
+        #expect(read("\"org design\" #work").text == .text("\"org design\""))
+        #expect(read("#work").text == nil)
+        // A letter on its own starts a word in nearly every note.
+        #expect(read("a").text == nil)
+        #expect(read("service design").isInTitle("Design of services"))
+        #expect(read("cafe").isInTitle("Café notes"))
+        #expect(!read("service design").isInTitle("Design of things"))
+    }
+
+    @Test func suggestsForTheLastWordsTogether() {
+        func phrases(_ text: String) -> [String] { FilterText.phrases(endingIn: text).map(\.phrase) }
+        #expect(phrases("service design") == ["service design", "design"])
+        #expect(phrases("line ") == ["line"])
+        #expect(phrases("#work service des") == ["service des", "des"])
+        #expect(phrases("service #wo") == [])
+        #expect(phrases("") == [])
+        #expect(FilterText.phrases(endingIn: "about line man").map(\.words) == [3, 2, 1])
+        #expect(FilterText.rank("AI", typed: "ai") == 0)
+        #expect(FilterText.rank("Service design", typed: "service des") == 1)
+        #expect(FilterText.rank("NHS service design", typed: "service") == 2)
+        #expect(FilterText.rank("Line management", typed: "management line") == 4)
+        #expect(FilterText.rank("Line management", typed: "management land") == nil)
+    }
+
     @Test func readsTerms() {
         #expect(read("#writing").filters == [.tag("writing")])
         #expect(read("-#draft").filters == [.not(.tag("draft"))])

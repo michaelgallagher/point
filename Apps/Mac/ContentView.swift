@@ -585,7 +585,7 @@ extension SidebarPlace {
 }
 
 /// The filter field: at the foot of the sidebar's list, tokens for what notes must be
-/// (`Topics: design`, `#work`, `Unread`), then what's typed, matched with titles; at the top of
+/// (`Topics: design`, `#work`, `Unread`), then what's typed, looked for in titles and text; at the top of
 /// the two-column list, the typed text alone, with what's filtering as chips below it (see
 /// `FilterChips`). While a word is typed, what it could mean among the notes here is suggested
 /// (above the field at the foot, below it at the top); picking one (with the arrow keys and
@@ -618,7 +618,7 @@ private struct FilterField: View {
             }
             field
         }
-        .help("Filter by title, or pick a tag, a property's value or a time as you type")
+        .help("Search titles and text, or pick a tag, a property's value or a time as you type")
         // Backspace in an empty field takes the last token away. (The text field takes the
         // key before `onKeyPress` would see it.)
         .onAppear {

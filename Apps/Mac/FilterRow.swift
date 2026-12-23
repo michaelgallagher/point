@@ -181,8 +181,13 @@ extension VaultModel {
         let filter = FilterText((terms + [noteFilter]).joined(separator: " ")) { self.isProperty($0) }
         let onlyUnread = filter.unread ?? (showsOnlyUnread ? true : nil)
         let looks = store.listLooks
+        var worded: Set<Note.ID> = []
+        if let text = filter.text {
+            guard let found = try? await index.notes(matching: NoteQuery([text], sort: [])) else { return nil }
+            worded = Set(found)
+        }
         let left = filterScope.filter { note in
-            guard filter.matchesTitle(note.title) else { return false }
+            guard filter.matchesTitle(note.title) || worded.contains(note.id) else { return false }
             guard let onlyUnread else { return true }
             let look = looks[note.id]
             return onlyUnread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true

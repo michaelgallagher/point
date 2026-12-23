@@ -2004,6 +2004,15 @@ final class VaultStore: ObservableObject {
     }
     private var valueListCache: [String: (generation: Int, values: [(value: String, count: Int)])] = [:]
 
+    /// A title ready to look for typed words in, kept: thousands are asked for at each letter.
+    func foldedTitle(_ title: String) -> FilterText.FoldedTitle {
+        if let known = foldedTitles[title] { return known }
+        let folded = FilterText.FoldedTitle(title)
+        foldedTitles[title] = folded
+        return folded
+    }
+    private var foldedTitles: [String: FilterText.FoldedTitle] = [:]
+
     // MARK: Queries
 
     /// What each query asked of the index last found, and as of which change to it.
@@ -2566,10 +2575,15 @@ final class VaultStore: ObservableObject {
             guard let found = noteIDs(matching: NoteQuery(filter.filters, sort: [])) else { return nil }
             ids = Set(found)
         }
+        var worded: Set<Note.ID> = []
+        if let text = filter.text {
+            guard let found = noteIDs(matching: NoteQuery([text], sort: [])) else { return nil }
+            worded = Set(found)
+        }
         let looks = listLooks
         return notes.filter { note in
             if let ids, !ids.contains(note.id) { return false }
-            guard filter.matchesTitle(note.title) else { return false }
+            guard filter.matchesTitle(note.title) || worded.contains(note.id) else { return false }
             guard let unread = filter.unread else { return true }
             let look = looks[note.id]
             return unread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true

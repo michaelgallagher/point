@@ -101,6 +101,8 @@ extension VaultModel {
         // notes, so with any, only notes show.
         func shows(_ name: String) -> Bool { !filterText.hasTerms && filterText.matchesTitle(name) }
         let matches = filterMatches
+        // A note with the words typed in its text or properties too, not only its title.
+        let named = titleMatches, worded = wordMatches, hasWords = !filterText.words.isEmpty
         // Only the unread, if asked here or typed (`is:unread`), and the note open from the
         // list while it's open: marking it read doesn't whisk it away. (The button is two
         // columns only: one has nowhere to turn it off.)
@@ -109,7 +111,7 @@ extension VaultModel {
         // of times.
         let selected = selection, looks = store.listLooks
         func shows(_ note: Note) -> Bool {
-            guard filterText.matchesTitle(note.title) else { return false }
+            guard !hasWords || named.contains(note.id) || worded.contains(note.id) else { return false }
             if let matches, !matches.contains(note.id) { return false }
             guard let unread, note.id != selected else { return true }
             let look = looks[note.id]
@@ -250,6 +252,16 @@ extension VaultModel {
         case .everything: store.sidebar.folders[""]
         default: nil
         }
+        // Found by what's typed: those named with it first, then those that mention it.
+        if !filterText.words.isEmpty {
+            let inTitles = titleMatches
+            let named = notes.filter { inTitles.contains($0.id) }
+            if !named.isEmpty, named.count < notes.count {
+                let mentioning = notes.filter { !inTitles.contains($0.id) }
+                return [.dateGroup("In titles", first: named[0].id)] + named.map { .note($0.id) }
+                    + [.dateGroup("In text", first: mentioning[0].id)] + mentioning.map { .note($0.id) }
+            }
+        }
         guard !isFiltering, !showsOnlyUnread,
               let cutoff = look?.older.flatMap(ListDefinition.Recent.init(parsing:))?.cutoff(from: Date()) else { return noteRows(notes) }
         // By the date they're sorted by.
@@ -258,6 +270,14 @@ extension VaultModel {
         guard !older.isEmpty else { return noteRows(notes) }
         let shown = showsOlder.contains(place.key)
         return noteRows(notes.filter { !isOlder($0) }) + [.older(older.count, shown: shown)] + (shown ? noteRows(older) : [])
+    }
+
+    /// Whether a note is in the list for words typed that its title hasn't: its row says where
+    /// they are. Reads the filter once, for asking of many.
+    var showsMentions: (Note.ID) -> Bool {
+        guard filterText.text != nil else { return { _ in false } }
+        let worded = wordMatches, named = titleMatches
+        return { id in worded.contains(id) && !named.contains(id) }
     }
 
     /// Notes under headings by a property's value (as `placeNoteRows` picks it), the headings in alphabetical order,
@@ -699,7 +719,9 @@ struct SidebarTable: NSViewRepresentable {
             // (Each a published property, slow to read: read once, not for each row.)
             let looks = model.store.listLooks, showsTags = model.showsTagsInList
             let tags = showsTags ? model.store.tagsByNote : [:], indexed = showsTags ? model.store.indexedTags : [:]
+            let mentions = model.showsMentions
             return { id in
+                if mentions(id) { return true }
                 if let detail = looks[id]?.detail, detail.count > 1 || detail.first?.isEmpty == false { return true }
                 // As `VaultStore.listTags(for:)` finds them.
                 return showsTags && !(tags[id] ?? indexed[id] ?? []).isEmpty
@@ -719,6 +741,13 @@ struct SidebarTable: NSViewRepresentable {
             let day: Date
         }
 
+        /// The words typed and how many notes have them: a note found by its text has a line
+        /// under its title for where.
+        private var wordsStamp: String {
+            let words = model.filterText.words
+            return words.isEmpty ? "" : "\(words)|\(model.wordMatches.count)"
+        }
+
         private func heightContext(for tableView: NSTableView) -> HeightContext {
             HeightContext(width: tableView.bounds.width, wraps: wrapsTitles, density: model.sidebarDensity, dateStyle: model.listDateStyle,
                           sort: model.sort, listDate: model.listDate, day: today)
@@ -727,27 +756,37 @@ struct SidebarTable: NSViewRepresentable {
         private func heightInputs(for tableView: NSTableView) -> HeightInputs {
             HeightInputs(version: model.store.listVersion, width: tableView.bounds.width, wraps: wrapsTitles,
                          density: model.sidebarDensity, dateStyle: model.listDateStyle, sort: model.sort,
-                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today)
+                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today, words: wordsStamp)
         }
 
         /// Every row's height, for the rows as they are now. A note's is looked up, while
         /// nothing it comes from has changed: thousands come back at once when a filter is
         /// cleared, and each would otherwise be worked out again.
         private func measuredHeights(in tableView: NSTableView) -> [CGFloat] {
-            let inputs = heightInputs(for: tableView)
-            if inputs != noteHeightsInputs { noteHeights = [:]; noteHeights.reserveCapacity(rows.count); noteHeightsInputs = inputs }
-            let context = heightContext(for: tableView), secondLines = secondLines()
+            // (What's typed changes only which notes have a line for where it was found: each
+            // height is kept, with that line and without.)
+            var inputs = heightInputs(for: tableView)
+            inputs.words = ""
+            if inputs != noteHeightsInputs {
+                noteHeights = [:]
+                mentionHeights = [:]
+                noteHeights.reserveCapacity(rows.count)
+                noteHeightsInputs = inputs
+            }
+            let context = heightContext(for: tableView), secondLines = secondLines(), mentions = model.showsMentions
             return rows.indices.map { row in
                 guard case .note(let id) = rows[row] else { return measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines) }
-                if let known = noteHeights[id] { return known }
+                let isMention = mentions(id)
+                if let known = isMention ? mentionHeights[id] : noteHeights[id] { return known }
                 let height = measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines)
-                noteHeights[id] = height
+                if isMention { mentionHeights[id] = height } else { noteHeights[id] = height }
                 return height
             }
         }
 
         /// Each note's row height, for `noteHeightsInputs`.
         private var noteHeights: [Note.ID: CGFloat] = [:]
+        private var mentionHeights: [Note.ID: CGFloat] = [:]
         private var noteHeightsInputs: HeightInputs?
 
         private func measuredHeight(ofRow row: Int, in tableView: NSTableView, _ context: HeightContext,
@@ -864,6 +903,7 @@ struct SidebarTable: NSViewRepresentable {
             let listDate: VaultModel.ListDate
             let showsTags: Bool
             let day: Date
+            var words: String
         }
         private var shownHeightInputs: HeightInputs?
         /// What a row's view is handed by the table, beyond its row and the model it watches
@@ -1735,6 +1775,67 @@ struct SidebarRowView: View {
 /// A note in the sidebar: its name, and optionally its date and tags. Its kind can mark it
 /// unread (a dot before it) and put some of its properties under its name.
 struct SidebarNoteRow: View {
+    /// The line under a note's title: its kind's detail and tags; or, found by the words typed
+    /// being in its text, the part of it they're in. Watches the filter itself, so only this
+    /// line is drawn again as more is typed.
+    private struct SecondLine: View {
+        let id: Note.ID
+        let title: String
+        @ObservedObject var model: VaultModel
+        @ObservedObject var filterTools: FilterToolsState
+        let isEmphasized: Bool
+        @State private var found: (asked: String, snippet: String?)?
+
+        var body: some View {
+            let words = model.filterText.words
+            let isMention = !words.isEmpty && model.showsMentions(id)
+            let asked = isMention ? "\(id)|\(words)|\(model.store.indexGeneration)" : ""
+            Group {
+                // The last words' line stands until the new one comes.
+                if isMention, let found, found.asked.hasPrefix(id + "|"), let snippet = found.snippet {
+                    Text(marked(snippet))
+                } else if let line = model.listSecondLine(for: id) {
+                    Text(line)
+                } else if isMention {
+                    Text(" ") // Its room, until it's known.
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .task(id: asked) {
+                guard isMention, found?.asked != asked, let index = model.store.index, case .text(let text)? = model.filterText.text else { return }
+                let snippet = try? await index.snippet(of: text, in: id)
+                guard !Task.isCancelled else { return }
+                found = (asked, snippet)
+            }
+        }
+
+        /// The words found stand out from the rest.
+        private func marked(_ snippet: String) -> AttributedString {
+            var line = AttributedString(), run = "", isMatch = false
+            func end() {
+                var part = AttributedString(run)
+                if isMatch {
+                    part.font = .subheadline.weight(.semibold)
+                    part.foregroundColor = isEmphasized ? .white : .primary
+                }
+                line += part
+                run = ""
+            }
+            for character in snippet {
+                if character == SearchResult.matchStart || character == SearchResult.matchEnd {
+                    end()
+                    isMatch = character == SearchResult.matchStart
+                } else {
+                    run.append(character)
+                }
+            }
+            end()
+            return line
+        }
+    }
+
     let note: Note
     @ObservedObject var model: VaultModel
     /// On as many lines as it takes, rather than cut short.
@@ -1864,12 +1965,7 @@ struct SidebarNoteRow: View {
                         .monospacedDigit()
                 }
             }
-            if let line = model.listSecondLine(for: note.id) {
-                Text(line)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            SecondLine(id: note.id, title: note.title, model: model, filterTools: model.filterTools, isEmphasized: isEmphasized)
         }
         // Unread, as Mail marks it: a dot in the margin, so titles stay lined up.
         .overlay(alignment: .topLeading) {

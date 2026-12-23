@@ -89,3 +89,11 @@ Later: the iPhone; the look.
 - **File names** are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
 - **The palette** opens a tenth of the way down the window, less in a short one.
 - **The margin comes and goes** with a fade, the text sliding to its new place (laid out once, then moved, so a long note costs no more). It has no scroll bar, and doesn't scroll, when everything fits.
+
+## Search in the notes list (23 December 2026)
+
+- **Looks in titles, text and properties,** in the place shown, together with the filters: Meeting and "service design" finds meetings with both words. It had only looked in titles. Words can come in any order, each the start of a word; words in quotes are found together, in order (`FilterText.text`, `SearchIndex.match(for:)`).
+- **Titles first:** notes with the words in their titles are under "In titles", the rest under "In text", each showing the words where they were found (`SearchIndex.snippet`). With only one sort, the list is headed by date as usual.
+- **Suggestions go by the last few words together,** not only the last one, so "service design" and "line " (with a space) offer the topics they start. An exact name comes first.
+- **Not yet:** misspelt words, which the palette forgives. Each letter typed holds the app for about 35 to 100 ms on a vault of 3,600 notes, about as before: most of it is making the visible rows again.
+- Inbox's count under its title was the whole vault's.

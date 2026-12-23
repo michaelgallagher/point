@@ -64,7 +64,7 @@ public struct NoteQuery: Codable, Sendable, Equatable, Hashable {
         /// Links to the note with this name, in its text or its properties.
         case linksTo(String)
         /// Words in the title, text or properties, as search finds them (whole words and
-        /// prefixes, any order).
+        /// prefixes, any order; words in quotes, together and in that order).
         case text(String)
         case all([Filter])
         case any([Filter])
@@ -203,9 +203,8 @@ extension NoteQuery.Filter {
             bindings.append(LinkName.normalised(name))
             return "n.row IN (SELECT note FROM links WHERE name = ?)"
         case .text(let words):
-            let terms = Fuzzy.words(words)
-            guard !terms.isEmpty else { return "1" }
-            bindings.append(terms.map { "\"\($0)\"*" }.joined(separator: " AND "))
+            guard let match = SearchIndex.match(for: words) else { return "1" }
+            bindings.append(match)
             return "n.row IN (SELECT rowid FROM words WHERE words MATCH ?)"
         case .all(let filters):
             guard !filters.isEmpty else { return "1" }
