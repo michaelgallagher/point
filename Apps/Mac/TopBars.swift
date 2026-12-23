@@ -165,7 +165,7 @@ extension VaultModel {
     func listCountLabel(shown: Int?) -> String {
         // A saved filter as saved: just what it finds.
         let isAsSaved = place.isSaved && !savedFilterChanged
-        let count = isAsSaved ? shown ?? noteCount(of: place) : place.isSaved ? filterScope.count : noteCount(of: place)
+        let count = isAsSaved ? shown ?? noteCount(of: place) : place.isSaved || place == .allNotes ? filterScope.count : noteCount(of: place)
         let noun = switch place {
         case .trash: count == 1 ? "item" : "items"
         case .types: count == 1 ? "type" : "types"
