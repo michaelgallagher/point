@@ -19,6 +19,8 @@ import VaultKit
 /// Terms for different things all apply; two or more for the same property (`status:draft
 /// status:idea`), or two or more tags, are either one, unless `all:status` (or `all:tags`)
 /// says a note must have every one.
+/// `topics=Design` finds what's on anything nested in Design too, where the vault's topics are
+/// in a tree (see `TopicTree`): `nested` says what is.
 /// A term half typed (`#`, `topics:`) is left out, so the list doesn't empty while it's typed.
 public struct FilterText: Equatable, Sendable {
     /// The plain words, as typed, joined by single spaces: matched against titles.
@@ -34,8 +36,10 @@ public struct FilterText: Equatable, Sendable {
     public var hasTerms: Bool { !filters.isEmpty || unread != nil }
     public var isEmpty: Bool { words.isEmpty && !hasTerms }
 
-    /// Reads it. `isProperty` says whether the vault has a property by that name (any case).
-    public init(_ text: String, now: Date = Date(), calendar: Calendar = .current, isProperty: (String) -> Bool) {
+    /// Reads it. `isProperty` says whether the vault has a property by that name (any case), and
+    /// `nested` which other values a property's value takes in.
+    public init(_ text: String, now: Date = Date(), calendar: Calendar = .current, nested: (_ property: String, _ value: String) -> [String] = { _, _ in [] },
+                isProperty: (String) -> Bool) {
         var words: [String] = [], written: [String] = []
         var filters: [NoteQuery.Filter] = []
         // Where a term for the same property (or a tag) went already: a second is "either".
@@ -59,7 +63,11 @@ public struct FilterText: Equatable, Sendable {
                 break
             case .unread(let value):
                 unread = negated ? !value : value
-            case .filter(let filter):
+            case .filter(var filter):
+                if let (property, value, isExact) = Self.reading(body), isExact, let value, case .property(let name, .equals(_)) = filter {
+                    let inside = nested(property, value)
+                    if !inside.isEmpty { filter = .property(name, .equalsAny([value] + inside)) }
+                }
                 if negated {
                     filters.append(.not(filter))
                 } else if let key = Self.alternativeKey(body), !wantsAll.contains(key == "#" ? "tags" : key) {

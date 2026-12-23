@@ -81,6 +81,9 @@ public struct NoteQuery: Codable, Sendable, Equatable, Hashable {
         /// A value equal to this (ignoring case). For a value that's a link, the linked name
         /// matches too, so `people is Sam Lee` finds `people: ["[[Sam Lee]]"]`.
         case equals(String)
+        /// A value equal to any of these, as `equals` has it: one question of the index, where
+        /// a topic has many nested in it.
+        case equalsAny([String])
         /// A value containing this (ignoring case).
         case contains(String)
         /// A number or date value compared with this one: a number (`3`), a date
@@ -247,6 +250,12 @@ extension NoteQuery.Condition {
             let trimmed = value.trimmingCharacters(in: .whitespaces)
             bindings += [trimmed, LinkName.normalised(trimmed)]
             return "(v.value = ? COLLATE NOCASE OR v.link = ?)"
+        case .equalsAny(let values):
+            let trimmed = values.map { $0.trimmingCharacters(in: .whitespaces) }
+            bindings += trimmed
+            bindings += trimmed.map(LinkName.normalised)
+            let marks = trimmed.map { _ in "?" }.joined(separator: ",")
+            return "(v.value COLLATE NOCASE IN (\(marks)) OR v.link IN (\(marks)))"
         case .contains(let value):
             bindings.append("%" + SearchIndex.escapedLike(value.trimmingCharacters(in: .whitespaces)) + "%")
             return "v.value LIKE ? ESCAPE '\\'"
@@ -313,6 +322,9 @@ extension NoteQuery.Condition {
             }
             bindings.append(value)
             return "\(column) = ? COLLATE NOCASE"
+        case .equalsAny(let values):
+            guard !values.isEmpty else { return "0" }
+            return "(" + values.map { Self.equals($0).sql(field: field, &bindings, now: now, calendar: calendar) }.joined(separator: " OR ") + ")"
         case .contains(let value):
             bindings.append("%" + SearchIndex.escapedLike(value) + "%")
             return "\(column) LIKE ? ESCAPE '\\'"

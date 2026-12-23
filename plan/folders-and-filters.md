@@ -98,3 +98,12 @@ Later: the iPhone; the look.
 - **Return keeps the words typed as a chip,** and empties the field for more: every chip must be in the note, and a chip of several words is any order unless quoted. Clicking it offers Leave Out (`-word`, which can be typed too). With nothing typed, Return opens the first note, as it did.
 - **Not yet:** misspelt words, which the palette forgives. Each letter typed holds the app for about 35 to 100 ms on a vault of 3,600 notes, about as before: most of it is making the visible rows again.
 - Inbox's count under its title was the whole vault's.
+
+## Topics nested in topics (23 December 2026)
+
+A note on Service maps has only that topic. That it's also on Design comes from a tree of topics, kept in `.point/topics.json` (`TopicTree`), not from the notes: theirs mostly say what a topic is related to.
+
+- Filtering by a topic finds everything nested in it, in the filter row, saved filters and typed terms (`topics=Design`). Part of a name (`topics:design`) is still only that.
+- The file is flat, a topic to an entry with what it's `partOf`, so two devices' changes to different topics are both kept. A topic can be part of two, never of itself.
+- Renaming a topic, in Point or elsewhere, renames it in the tree.
+- To come: the tree in the sidebar, under Topics; a page for each topic, with a note or without; choosing what a new topic is part of; the iPhone.

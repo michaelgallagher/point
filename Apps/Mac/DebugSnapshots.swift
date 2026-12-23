@@ -384,6 +384,7 @@ enum DebugSnapshots {
                         let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
                         model.pick(parts[1], of: parts[0], adding: true)
                     case "all": model.setMatchesAll(!model.matchesAll(of: rest), of: rest)
+                    case "values": NotificationCenter.default.post(name: .init("PointDebugValues"), object: rest) // Opens a filter's pop-out.
                     case "clear": model.clearAllFilters()
                     case "focus": model.focusSearch()
                     case "filters":
@@ -397,7 +398,7 @@ enum DebugSnapshots {
                         Task {
                             let asked = Date()
                             let found = await model.choices(of: rest)
-                            Trace.mark("choices of \(rest) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(found?.values.prefix(8).map { "\($0.value) \($0.count)" }.joined(separator: ", ") ?? "none"); without \(found?.without ?? -1)")
+                            Trace.mark("choices of \(rest) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(found?.values.prefix(8).map { "\($0.value) \($0.count)" }.joined(separator: ", ") ?? "none"); without \(found?.without ?? -1)\(found?.nestedCounts.map { "; nested " + $0.sorted { $0.value > $1.value }.prefix(12).map { "\($0.key) \($0.value)" }.joined(separator: ", ") } ?? "")")
                         }
                     case "save":
                         if let saving = model.savingPlace { model.saveFilter(named: rest, folder: saving.folder, atTop: false, terms: saving.terms + model.termsToSave) }

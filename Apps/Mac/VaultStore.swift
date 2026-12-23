@@ -139,6 +139,7 @@ final class VaultStore: ObservableObject {
                     self?.loadKinds()
                     self?.loadBookmarks()
                     self?.loadSidebar()
+                    self?.loadTopics()
                 }
             },
         ]
@@ -288,7 +289,11 @@ final class VaultStore: ObservableObject {
         propertyTypes = PropertyTypes.load(vault: url)
         pointTypes = PointTypes.load(vault: url)
         loadKinds()
+        topicTree = TopicTree()
+        topicsByNote = [:]
+        topicsBeforeRename = nil
         loadSidebar()
+        loadTopics()
         indexedTags = [:]
         listLooks = [:]
         listLooksLoaded = false
@@ -357,6 +362,8 @@ final class VaultStore: ObservableObject {
         Trace.mark("followed a note moved elsewhere: \(gone.id) → \(new.id)")
         EditorSession.follow(gone.url, to: new)
         if untitled.remove(gone.id) != nil { untitled.insert(new.id) }
+        // Links to it were changed by whatever renamed it.
+        topicRenamed(gone.title, to: new.title)
         searchHistory.renamed(from: gone.id, to: new.id)
         foldMemory?.renamed(from: gone.id, to: new.id)
         if pendingOpen?.id == gone.id { pendingOpen?.id = new.id }
@@ -617,6 +624,7 @@ final class VaultStore: ObservableObject {
                                 modified: note.modified, created: note.created, isDownloaded: true)
         }
         if untitled.remove(note.id) != nil { untitled.insert(newID) }
+        if let renamed = notes.first(where: { $0.id == newID }) { topicRenamed(note.title, to: renamed.title) }
         // What search has learned about it follows it too.
         searchHistory.renamed(from: note.id, to: newID)
         foldMemory?.renamed(from: note.id, to: newID)
@@ -953,6 +961,12 @@ final class VaultStore: ObservableObject {
             }.value
             guard generation == vaultGeneration else { return }
             if case .property(let name) = rename, !change.edits.isEmpty { renamePropertyType(name, to: new) }
+            topicsBeforeRename = nil
+            if case .value(let name, let value) = rename, name.lowercased() == TopicTree.property {
+                let before = topicTree
+                topicRenamed(TopicTree.name(in: value), to: TopicTree.name(in: new))
+                if topicTree != before { topicsBeforeRename = (before, topicTree) }
+            }
             lastVaultChange = change.edits.isEmpty ? nil : change
             let count = change.edits.count
             vaultChangeNotice = VaultChangeNotice(text: count == 0 ? "Nothing to change" : "\(label) in \(count == 1 ? "1 note" : "\(count) notes")",
@@ -969,6 +983,10 @@ final class VaultStore: ObservableObject {
         NotificationCenter.default.post(name: .pointSaveNow, object: self)
         Task {
             let missed = await Task.detached(priority: .userInitiated) { VaultChanges.undo(change) }.value
+            if let trees = topicsBeforeRename, topicTree == trees.after {
+                changeTopics("Couldn’t put the topic back in the topic tree") { $0 = trees.before }
+            }
+            topicsBeforeRename = nil
             vaultChangeNotice = VaultChangeNotice(text: missed.isEmpty ? "Undone" : "Undone, except in \(missed.count == 1 ? "1 note" : "\(missed.count) notes") changed since",
                                                   canUndo: false)
             Task { await reload() }
@@ -1831,6 +1849,7 @@ final class VaultStore: ObservableObject {
             if changed > 0 || propertySummaries.isEmpty, let summaries = try? await index.propertySummaries(), generation == vaultGeneration {
                 propertySummaries = summaries
             }
+            if changed > 0 || topicsByNote.isEmpty { await refreshTopics() }
             if changed > 0 || !listLooksLoaded { await refreshListLooks() }
             if changed > 0 || tagTree.entries.isEmpty {
                 guard let tags = try? await index.tagsByNote(), generation == vaultGeneration else { return }
@@ -2546,6 +2565,122 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    // MARK: Topics
+
+    /// Which topics are part of which (`.point/topics.json`).
+    @Published private(set) var topicTree = TopicTree() { didSet { listVersion += 1; topicCountsCache = nil } }
+    /// Each note's topics, by name, as its links show them: from the index, after each change to it.
+    @Published private(set) var topicsByNote: [Note.ID: [String]] = [:] { didSet { topicCountsCache = nil } }
+    private var topicCountsCache: [String: Int]?
+
+    /// How many notes are on each topic (in lower case), or on anything nested in it.
+    var topicCounts: [String: Int] {
+        if let topicCountsCache { return topicCountsCache }
+        let counts = topicTree.counts(ofNotes: topicsByNote.values)
+        topicCountsCache = counts
+        return counts
+    }
+
+    private func refreshTopics() async {
+        let generation = vaultGeneration
+        guard let index, let values = try? await index.propertyValues(named: [TopicTree.property]) else { return }
+        let topics = await Task.detached(priority: .utility) {
+            values.compactMapValues { properties -> [String]? in
+                let names = (properties[TopicTree.property] ?? []).map(TopicTree.name(in:)).filter { !$0.isEmpty }
+                return names.isEmpty ? nil : names
+            }
+        }.value
+        guard generation == vaultGeneration, topics != topicsByNote else { return }
+        topicsByNote = topics
+    }
+
+    /// Reads the tree again (another device may have changed it). False, keeping the one read
+    /// before, if the file can't be read: then nothing writes over it.
+    @discardableResult
+    func loadTopics() -> Bool {
+        guard let root else { return false }
+        let url = root.appendingPathComponent(TopicTree.path)
+        var loaded = TopicTree()
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                loaded = try TopicTree(json: Data(contentsOf: url))
+            } catch {
+                PointLog.problem("couldn't read the topic tree: \(error.localizedDescription)")
+                return false
+            }
+            loaded = joiningConflicts(of: loaded, at: url)
+        }
+        if loaded != topicTree { topicTree = loaded }
+        return true
+    }
+
+    /// Two devices changed the tree before either had the other's: iCloud keeps one and hides
+    /// the other, so its topics are put in with this one's, and only once that's saved is the
+    /// hidden one let go. One that can't be read stays.
+    private func joiningConflicts(of tree: TopicTree, at url: URL) -> TopicTree {
+        guard let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !versions.isEmpty else { return tree }
+        var joined = tree, read: [NSFileVersion] = []
+        for version in versions {
+            guard let data = try? Data(contentsOf: version.url), let other = try? TopicTree(json: data) else { continue }
+            joined = joined.merged(with: other)
+            read.append(version)
+        }
+        do {
+            if joined != tree { try joined.json().write(to: url, options: .atomic) }
+            for version in read {
+                version.isResolved = true
+                try? version.remove()
+            }
+            return joined
+        } catch {
+            PointLog.problem("couldn't join two devices' topic trees: \(error.localizedDescription)")
+            return tree
+        }
+    }
+
+    /// Changes the tree, as last saved, and saves it, if that changed anything. Says whether
+    /// it's as asked now.
+    @discardableResult
+    func changeTopics(_ problem: String, _ change: (inout TopicTree) -> Void) -> Bool {
+        guard let root else { return false }
+        guard loadTopics() else {
+            Self.showProblem(problem, detail: "Point couldn’t read \(TopicTree.path), so it left it as it is.")
+            return false
+        }
+        var changed = topicTree
+        change(&changed)
+        guard changed != topicTree else { return true }
+        do {
+            let url = root.appendingPathComponent(TopicTree.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try changed.json().write(to: url, options: .atomic)
+            topicTree = changed
+            return true
+        } catch {
+            Self.showProblem(problem, error)
+            return false
+        }
+    }
+
+    /// The tree before a topic was renamed across the vault, and after, for its Undo.
+    private var topicsBeforeRename: (before: TopicTree, after: TopicTree)?
+
+    /// A topic's place in the tree follows its new name.
+    private func topicRenamed(_ old: String, to new: String) {
+        guard topicTree.contains(old), old != new else { return }
+        changeTopics("Couldn’t rename the topic in the topic tree") { $0.rename(old, to: new) }
+    }
+
+    /// The values a property's value takes in, as well as itself: the topics nested in one.
+    func values(nestedIn value: String, of property: String) -> [String] {
+        property.lowercased() == TopicTree.property ? topicTree.nested(in: value) : []
+    }
+
+    /// A filter's text, read as this vault has it: its properties, and its topics' tree.
+    func filter(_ text: String) -> FilterText {
+        FilterText(text, nested: { values(nestedIn: $1, of: $0) }) { isProperty($0) }
+    }
+
     func savedFilter(_ id: String) -> SidebarSettings.SavedFilter? { sidebar.filter(id) }
 
     /// The filters listed under a folder, or at the sidebar's top level (nil), as places.
@@ -2603,7 +2738,7 @@ final class VaultStore: ObservableObject {
         if let read = savedTexts[id], read.terms == saved.terms, read.day == day, read.version == listVersion {
             filter = read.filter
         } else {
-            filter = FilterText(saved.terms.joined(separator: " ")) { isProperty($0) }
+            filter = self.filter(saved.terms.joined(separator: " "))
             savedTexts[id] = (saved.terms, day, listVersion, filter)
         }
         guard let found = notes(notes(inside: saved.folder ?? ""), matching: filter) else { return [] }

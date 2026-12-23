@@ -147,6 +147,8 @@ extension VaultModel {
         var without: Int
         /// Whether that's listed: kept once it has been.
         var offersWithout: Bool
+        /// For topics: how many each would show, in lower case, with those nested in it.
+        var nestedCounts: [String: Int]?
     }
 
     /// A property's values among the notes the other filters leave, with how many each would
@@ -162,23 +164,30 @@ extension VaultModel {
         var values = facets.property(property)?.values ?? []
         var without = left.count { !ids.contains($0) }
         let offersWithout = without > 0 || hasFilterToken(FilterText.term(without: property))
+        var counted = left
         // Where a note must have every value, each narrows what's left to add to it.
         if matchesAll(of: property), !own.isEmpty {
             guard let narrowed = await notes(filteredBy: filterTokens), let found = try? await index.facets(of: narrowed) else { return nil }
             let counts = Dictionary((found.property(property)?.values ?? []).map { ($0.value.lowercased(), $0.count) }) { a, _ in a }
             for at in values.indices { values[at].count = counts[values[at].value.lowercased()] ?? 0 }
             without = narrowed.count { !ids.contains($0) }
+            counted = narrowed
         }
         for ticked in own.compactMap({ FilterText.reading($0)?.value }) where !values.contains(where: { $0.value.caseInsensitiveCompare(ticked) == .orderedSame }) {
             values.append(FilterFacets.Value(value: ticked, count: 0))
         }
-        return PropertyChoices(values: values, without: without, offersWithout: offersWithout)
+        var choices = PropertyChoices(values: values, without: without, offersWithout: offersWithout)
+        if property.lowercased() == TopicTree.property, !store.topicTree.isEmpty {
+            let topics = store.topicsByNote
+            choices.nestedCounts = store.topicTree.counts(ofNotes: counted.lazy.compactMap { topics[$0] })
+        }
+        return choices
     }
 
     /// The notes here that these terms, what's typed and Only Unread leave.
     private func notes(filteredBy terms: [String]) async -> [Note.ID]? {
         guard let index = store.index else { return nil }
-        let filter = FilterText((terms + [noteFilter]).joined(separator: " ")) { self.isProperty($0) }
+        let filter = store.filter((terms + [noteFilter]).joined(separator: " "))
         let onlyUnread = filter.unread ?? (showsOnlyUnread ? true : nil)
         let looks = store.listLooks
         var worded: Set<Note.ID> = []
@@ -473,11 +482,95 @@ private struct PropertyValuesList: View {
         let value: String?
         let label: String
         let count: Int
-        var id: String { value.map { "=" + $0.lowercased() } ?? "none" }
+        /// Topics nested in others, and those above it, down to it (one can be in two).
+        var above: [String] = []
+        var unfolds = false
+        /// Found by its name, away from its place in the tree: what it's part of.
+        var place: String?
+        var id: String { value.map { "=" + (above + [$0]).joined(separator: "\u{1F}").lowercased() } ?? "none" }
+    }
+
+    /// Topics unfolded, by their rows' IDs.
+    @State private var unfolded: Set<String> = []
+
+    /// Topics as the tree has them: those with any notes here, or ticked, the most notes first.
+    /// Their order holds while the pop-out's open.
+    private func nestedRows(_ choices: VaultModel.PropertyChoices, words: [Substring]) -> [Row] {
+        let tree = model.store.topicTree, counts = choices.nestedCounts ?? [:], order = nestedOrder
+        let ticked = tickedTopics
+        let has: (String) -> Bool = { order[$0.lowercased()] != nil || ticked.contains($0.lowercased()) }
+        func sorted(_ names: [String]) -> [String] {
+            names.filter(has).sorted {
+                let a = order[$0.lowercased()] ?? 0, b = order[$1.lowercased()] ?? 0
+                return a != b ? a > b : $0.localizedStandardCompare($1) == .orderedAscending
+            }
+        }
+        func row(_ name: String, above: [String]) -> Row {
+            Row(value: name, label: name, count: counts[name.lowercased()] ?? 0, above: above, unfolds: tree.children(of: name).contains(where: has))
+        }
+        let unplaced = choices.values.map(\.value).filter { !tree.contains($0) }
+        guard words.isEmpty else {
+            return sorted(tree.names + unplaced).filter { name in words.allSatisfy { name.lowercased().contains($0) } }.map {
+                Row(value: $0, label: $0, count: counts[$0.lowercased()] ?? 0, place: tree.parents(of: $0).first)
+            }
+        }
+        var rows: [Row] = []
+        func add(_ names: [String], above: [String]) {
+            for name in names where !above.contains(name) {
+                let row = row(name, above: above)
+                rows.append(row)
+                if row.unfolds, unfolded.contains(row.id) { add(sorted(tree.children(of: name)), above: above + [name]) }
+            }
+        }
+        // What was ticked when it opened comes first, as for any property.
+        let top = sorted(tree.children(of: nil) + tree.stranded + unplaced)
+        let first = top.filter { name in firstTopics.contains(name.lowercased()) }
+        add(first + top.filter { !first.contains($0) }, above: [])
+        return rows
+    }
+
+    /// How many notes each topic had when first listed, which orders them.
+    @State private var nestedOrder: [String: Int] = [:]
+    @State private var firstTopics: Set<String> = []
+
+    /// The topics ticked, in lower case.
+    private var tickedTopics: Set<String> {
+        Set(model.terms(of: property).compactMap { FilterText.reading($0)?.value?.lowercased() })
+    }
+
+    /// Topics found already by one they're nested in that's ticked.
+    private var coveredTopics: Set<String> {
+        guard choices?.nestedCounts != nil else { return [] }
+        return Set(tickedTopics.flatMap { model.store.topicTree.nested(in: $0) }.map { $0.lowercased() })
+    }
+
+    /// First listed: what's ticked is in sight, those it's nested in unfolded.
+    private func arrangeTopics(_ counts: [String: Int]) {
+        guard nestedOrder.isEmpty else {
+            // Another filter gone, topics can be here that weren't.
+            for (name, count) in counts where nestedOrder[name] == nil { nestedOrder[name] = count }
+            return
+        }
+        nestedOrder = counts
+        let tree = model.store.topicTree
+        for name in tickedTopics {
+            let path = tree.path(to: name)
+            firstTopics.insert((path.first ?? name).lowercased())
+            for at in path.indices { unfolded.insert(Row(value: path[at], label: "", count: 0, above: Array(path[..<at])).id) }
+        }
+    }
+
+    private func fold(_ row: Row) {
+        if unfolded.remove(row.id) == nil { unfolded.insert(row.id) }
     }
 
     private var rows: [Row] {
         guard let choices else { return [] }
+        if choices.nestedCounts != nil {
+            let words = search.lowercased().split(separator: " "), none = "No " + property.lowercased()
+            let without = choices.offersWithout && words.allSatisfy { none.lowercased().contains($0) }
+            return nestedRows(choices, words: words) + (without ? [Row(value: nil, label: none, count: choices.without)] : [])
+        }
         let words = search.lowercased().split(separator: " ")
         var rows = choices.values.map { Row(value: $0.value, label: $0.value, count: $0.count) }
         if choices.offersWithout { rows.append(Row(value: nil, label: "No " + property.lowercased(), count: choices.without)) }
@@ -512,12 +605,15 @@ private struct PropertyValuesList: View {
             return value
         } + found.values.filter { !listed.contains($0.value.lowercased()) }
         next.without = found.without
+        next.nestedCounts = found.nestedCounts
         next.offersWithout = choices.offersWithout || found.offersWithout
         return next
     }
 
     var body: some View {
-        let rows = rows
+        let rows = rows, covered = coveredTopics
+        // Room for the arrows, where any topic unfolds.
+        let isNested = search.isEmpty && rows.contains(where: \.unfolds)
         let hasField = (choices?.values.count ?? 0) > 8
         VStack(spacing: 0) {
             if hasField {
@@ -535,6 +631,8 @@ private struct PropertyValuesList: View {
                     .onSubmit { if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]); search = "" } }
                     .onKeyPress(.downArrow) { move(1, in: rows) }
                     .onKeyPress(.upArrow) { move(-1, in: rows) }
+                    .onKeyPress(.rightArrow) { fold(highlighted, in: rows, open: true) }
+                    .onKeyPress(.leftArrow) { fold(highlighted, in: rows, open: false) }
                 }
                 .padding(.horizontal, ValueRow.sidePadding)
                 .frame(height: 28)
@@ -551,7 +649,10 @@ private struct PropertyValuesList: View {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                                 ValueRow(label: row.label, count: row.count, isOn: isOn(row), isQuiet: row.value == nil,
-                                         isHighlighted: highlighted == index) { pick(row) }
+                                         isHighlighted: highlighted == index, place: row.place,
+                                         isCovered: row.value.map { covered.contains($0.lowercased()) } ?? false,
+                                         depth: row.above.count, hasArrows: isNested,
+                                         unfold: row.unfolds ? { fold(row) } : nil, isUnfolded: unfolded.contains(row.id)) { pick(row) }
                                     .frame(height: Self.rowHeight)
                             }
                         }
@@ -574,14 +675,25 @@ private struct PropertyValuesList: View {
                 }
             }
         }
-        .frame(width: 260)
-        .task(id: model.filterTokens) { if let found = await model.choices(of: property) { choices = updated(found) } }
+        .frame(width: choices?.nestedCounts == nil ? 260 : 300)
+        .task(id: model.filterTokens) {
+            guard let found = await model.choices(of: property) else { return }
+            if let counts = found.nestedCounts { arrangeTopics(counts) }
+            choices = updated(found)
+        }
         .onAppear { wantsAll = model.matchesAll(of: property) }
     }
 
     private func move(_ step: Int, in rows: [Row]) -> KeyPress.Result {
         guard !rows.isEmpty else { return .ignored }
         highlighted = highlighted.map { ($0 + step + rows.count) % rows.count } ?? (step > 0 ? 0 : rows.count - 1)
+        return .handled
+    }
+
+    /// → and ← unfold and fold the topic highlighted, while nothing's typed for them to move in.
+    private func fold(_ index: Int?, in rows: [Row], open: Bool) -> KeyPress.Result {
+        guard search.isEmpty, let index, rows.indices.contains(index), rows[index].unfolds, unfolded.contains(rows[index].id) != open else { return .ignored }
+        fold(rows[index])
         return .handled
     }
 }
@@ -631,25 +743,46 @@ private struct ValueRow: View {
     let isOn: Bool
     let isQuiet: Bool
     let isHighlighted: Bool
+    /// What a topic is part of, where it's found by name.
+    var place: String?
+    /// Found already by a topic ticked that it's nested in: a paler tick.
+    var isCovered = false
+    /// How deep a topic is nested, and its arrow, if others are nested in it.
+    var depth = 0
+    var hasArrows = false
+    var unfold: (() -> Void)?
+    var isUnfolded = false
     let action: () -> Void
     @State private var isHovering = false
 
+    static let arrowWidth: CGFloat = 16
+    static let indent: CGFloat = 16
     static let sidePadding: CGFloat = 8
     static let tickWidth: CGFloat = 15
     static let spacing: CGFloat = 6
 
     var body: some View {
         let isLit = isHovering || isHighlighted
+        let arrowRoom = hasArrows ? CGFloat(depth) * Self.indent + Self.arrowWidth : 0
         Button(action: action) {
             HStack(spacing: Self.spacing) {
-                Image(systemName: isOn ? "checkmark.square.fill" : "square")
+                Image(systemName: isOn || isCovered ? "checkmark.square.fill" : "square")
                     .font(.system(size: 13))
-                    .foregroundStyle(isLit ? AnyShapeStyle(.white) : isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                    .foregroundStyle(isLit ? AnyShapeStyle(.white) : isOn ? AnyShapeStyle(Color.accentColor)
+                                     : isCovered ? AnyShapeStyle(Color.accentColor.opacity(0.4)) : AnyShapeStyle(.tertiary))
                     .frame(width: Self.tickWidth)
+                    .padding(.leading, arrowRoom)
                 Text(label)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(isLit ? AnyShapeStyle(.white) : isQuiet || (count == 0 && !isOn) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                if let place {
+                    Text(place)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .foregroundStyle(isLit ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
+                        .layoutPriority(-1)
+                }
                 Spacer(minLength: 8)
                 Text(count.formatted())
                     .font(.callout)
@@ -663,8 +796,26 @@ private struct ValueRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityValue(isCovered && !isOn ? "Included" : "")
+        // Over the row's own button, so a click on it only unfolds.
+        .overlay(alignment: .leading) {
+            if hasArrows, let unfold {
+                Button(action: unfold) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(isUnfolded ? 90 : 0))
+                        .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                        .frame(width: Self.arrowWidth + 4)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, Self.sidePadding - 4 + CGFloat(depth) * Self.indent)
+                .accessibilityLabel((isUnfolded ? "Fold " : "Unfold ") + label)
+            }
+        }
+        .onHover { isHovering = $0 }
     }
 }
 

@@ -1764,7 +1764,7 @@ final class VaultModel: ObservableObject {
         let text = (filterTokens + [noteFilter]).joined(separator: " ")
         let version = store.listVersion
         if let cached = filterTextCache, cached.text == text, cached.version == version { return cached.filter }
-        let filter = FilterText(text) { self.isProperty($0) }
+        let filter = store.filter(text)
         filterTextCache = (text, version, filter)
         return filter
     }
