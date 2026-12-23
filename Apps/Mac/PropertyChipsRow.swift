@@ -286,6 +286,9 @@ private struct ChipEditor: View {
             ?? model.store.propertyTypes.type(forKey: chip.key) ?? PropertyType.suggested(forKey: chip.key)
     }
 
+    @State private var isPlacingTopic = false
+    private var isTopics: Bool { chip.key.lowercased() == TopicSuggester.property }
+
     var body: some View {
         let kind = model.store.pointTypes.definition(forKey: chip.key)
         VStack(alignment: .leading, spacing: 8) {
@@ -299,15 +302,17 @@ private struct ChipEditor: View {
                     set(value.map { [$0] } ?? [])
                     dismiss()
                 }
+            } else if isTopics, !model.store.topicTree.isEmpty {
+                TopicPicker(values: PropertyValue.items(of: property, as: .list).filter { !$0.isEmpty }, isPlacing: $isPlacingTopic) { set($0) }
             } else {
                 PropertyValue(property: property, type: type, kind: kind, session: session, order: order)
                     .environment(\.editsInPopover, true)
                     .frame(maxWidth: .infinity, minHeight: type == .checkbox || kind?.type == .rating ? 22 : 84, alignment: .topLeading)
             }
-            if chip.key.lowercased() == TopicSuggester.property { suggested }
+            if isTopics, !isPlacingTopic { suggested }
         }
         .padding(12)
-        .frame(width: type == .date ? nil : 280, alignment: .leading)
+        .frame(width: type == .date ? nil : isTopics ? 320 : 280, alignment: .leading)
     }
 
     /// Topics it might be on too, from its text as it is now.
