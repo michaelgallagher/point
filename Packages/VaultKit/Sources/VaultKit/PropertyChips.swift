@@ -22,6 +22,8 @@ public struct PropertyChips: Equatable, Sendable {
     /// Kept by Point and the clipper, not read each time.
     static let recordKeeping: Set<String> = ["created", "updated", "modified", "cssclasses"]
     static let mostPrompts = 3
+    /// A sentence or two, too long for a chip: the Mac shows it as a line under the title.
+    public static let description = "description"
 
     /// - Parameters:
     ///   - order: the type's properties, in its template's order.
@@ -47,7 +49,7 @@ public struct PropertyChips: Equatable, Sendable {
             asked += 1
             return asked <= Self.mostPrompts
         }
-        others = frontmatter.properties.count - chips.filter { $0.property != nil }.count
+        others = frontmatter.properties.count { $0.key.lowercased() != Self.description } - chips.filter { $0.property != nil }.count
     }
 
     static func isEmpty(_ property: Frontmatter.Property) -> Bool {
@@ -61,7 +63,7 @@ public struct PropertyChips: Equatable, Sendable {
 
     private static func isLeftOut(_ property: Frontmatter.Property, title: String) -> Bool {
         let key = property.key.lowercased()
-        if recordKeeping.contains(key) || isNested(property) { return true }
+        if recordKeeping.contains(key) || key == description || isNested(property) { return true }
         return key == "title" && property.values.first?.caseInsensitiveCompare(title) == .orderedSame
     }
 

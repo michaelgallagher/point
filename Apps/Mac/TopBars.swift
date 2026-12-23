@@ -170,6 +170,10 @@ extension VaultModel {
             let topics = store.topicTree.names.count
             return topics == 1 ? "1 topic" : "\(topics.formatted()) topics"
         }
+        if place == store.peoplePlace, !isFiltering, !showsOnlyUnread {
+            let people = store.personNames.count
+            return people == 1 ? "1 person" : "\(people.formatted()) people"
+        }
         let noun = switch place {
         case .trash: count == 1 ? "item" : "items"
         case .types: count == 1 ? "type" : "types"
@@ -486,7 +490,7 @@ struct PaneTabs: View {
     /// note is in. None for a blank tab.
     static func tooltip(title: String, noteID: Note.ID?) -> String {
         guard let noteID else { return "" }
-        if TopicPageID.topic(of: noteID) != nil { return title + "\nTopic" }
+        if let subject = Subject(pageID: noteID) { return title + "\n" + subject.kind }
         let folder = (noteID as NSString).deletingLastPathComponent
         return folder.isEmpty ? title : "\(title)\n\(folder)"
     }
@@ -510,7 +514,7 @@ struct PaneTabs: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? TopicPageID.topic(of: $0.noteID) ?? "New tab" }
+            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? Subject(pageID: $0.noteID)?.name ?? "New tab" }
             let layout = TabLayout(titles: titles)
             let shown = min(layout.rowWidth, geometry.size.width)
             let _ = scroll.measure(shown: shown, rowWidth: layout.rowWidth)
@@ -1050,6 +1054,10 @@ private struct PaneMenuButton: View {
             menu.addItem(BlockMenuItem("Reveal in Finder") { model.showInFinder(note) })
             menu.addItem(.separator())
             menu.addItem(BlockMenuItem("Delete File") { model.moveToTrash(note) })
+        }
+        if let note = model.shownNote(pane.tab.noteID), case .topic(let topic)? = model.store.subject(of: note) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            model.topicMenuItems(topic, under: model.store.topicTree.parents(of: topic).first, isOpen: true).forEach(menu.addItem)
         }
         // Last, when the split button has no room.
         if includesSplit {

@@ -1,14 +1,14 @@
 import Foundation
 
-/// Which topics are part of which (Design › Service design › Service maps), and a line on what
-/// each is about. Kept in `.point/topics.json`, so it goes wherever the vault goes, and changed
-/// in Point. Notes aren't: one on Service maps has only that topic, and being on Design too
-/// follows from the tree.
+/// Which topics are part of which (Design › Service design › Service maps). Kept in
+/// `.point/topics.json`, so it goes wherever the vault goes, and changed in Point. Notes
+/// aren't: one on Service maps has only that topic, and being on Design too follows from the
+/// tree. What a topic is about is in its own note, if it has one.
 ///
 /// ```json
 /// { "topics": {
 ///     "Design": {},
-///     "Service design": { "about": "How the parts of a service fit together.", "partOf": ["Design"] } } }
+///     "Service design": { "partOf": ["Design"] } } }
 /// ```
 ///
 /// Each topic is there once, by name, with what it's part of: two devices' changes to different
@@ -22,24 +22,20 @@ public struct TopicTree: Codable, Equatable, Sendable {
 
     public struct Topic: Codable, Equatable, Sendable {
         public var partOf: [String]
-        /// What it's about, in a line.
-        public var about: String?
 
-        public init(partOf: [String] = [], about: String? = nil) { (self.partOf, self.about) = (partOf, about) }
+        public init(partOf: [String] = []) { self.partOf = partOf }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             partOf = try container.decodeIfPresent([String].self, forKey: .partOf) ?? []
-            about = try container.decodeIfPresent(String.self, forKey: .about)
         }
 
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
             if !partOf.isEmpty { try container.encode(partOf, forKey: .partOf) }
-            try container.encodeIfPresent(about, forKey: .about)
         }
 
-        private enum CodingKeys: CodingKey { case partOf, about }
+        private enum CodingKeys: CodingKey { case partOf }
     }
 
     public private(set) var topics: [String: Topic] { didSet { lookup = Lookup(topics) } }
@@ -102,7 +98,6 @@ public struct TopicTree: Codable, Equatable, Sendable {
     public func contains(_ name: String) -> Bool { lookup.names[name.lowercased()] != nil }
     /// A topic as the tree spells it.
     public func spelling(_ name: String) -> String? { lookup.names[name.lowercased()] }
-    public func about(_ name: String) -> String? { spelling(name).flatMap { topics[$0]?.about } }
 
     /// The topics directly in one, or at the top level (nil), by name.
     public func children(of name: String?) -> [String] { lookup.children[name?.lowercased() ?? ""] ?? [] }
@@ -206,14 +201,6 @@ public struct TopicTree: Codable, Equatable, Sendable {
         return true
     }
 
-    /// Says what a topic is about; nothing, or only spaces, forgets it.
-    public mutating func setAbout(_ about: String?, of name: String) {
-        let line = about?.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces) ?? ""
-        let name = spelling(name) ?? Self.cleaned(name)
-        guard !name.isEmpty, topics[name] != nil || !line.isEmpty else { return }
-        topics[name, default: Topic()].about = line.isEmpty ? nil : line
-    }
-
     /// Takes a topic out of the tree. What was directly in it is part of what it was part of.
     public mutating func remove(_ name: String) {
         guard let name = spelling(name) else { return }
@@ -241,11 +228,7 @@ public struct TopicTree: Codable, Equatable, Sendable {
             changed[key]?.partOf = topic.partOf.map { $0.caseInsensitiveCompare(name) == .orderedSame ? kept : $0 }
                 .filter { $0.lowercased() != key.lowercased() && seen.insert($0.lowercased()).inserted }
         }
-        if let existing {
-            if changed[existing]?.about == nil { changed[existing]?.about = moved.about }
-        } else {
-            changed[new] = moved
-        }
+        if existing == nil { changed[new] = moved }
         topics = changed
     }
 
@@ -255,9 +238,8 @@ public struct TopicTree: Codable, Equatable, Sendable {
     public func merged(with other: TopicTree) -> TopicTree {
         var tree = self
         let new = other.topics.keys.filter { !contains($0) }.sorted()
-        for name in new { tree.topics[name] = Topic(about: other.topics[name]?.about) }
+        for name in new { tree.topics[name] = Topic() }
         for name in new { for parent in other.parents(of: name) { tree.add(name, to: parent) } }
-        for (name, topic) in other.topics where contains(name) && about(name) == nil { tree.setAbout(topic.about, of: name) }
         return tree
     }
 
@@ -266,7 +248,7 @@ public struct TopicTree: Codable, Equatable, Sendable {
         func lines(_ names: [String], depth: Int, inside: Set<String>) -> [String] {
             names.flatMap { name -> [String] in
                 guard !inside.contains(name) else { return [] }
-                let line = String(repeating: "  ", count: depth) + "- [[\(name)]]" + (topics[name]?.about.map { ": " + $0 } ?? "")
+                let line = String(repeating: "  ", count: depth) + "- [[\(name)]]"
                 return [line] + lines(children(of: name), depth: depth + 1, inside: inside.union([name]))
             }
         }

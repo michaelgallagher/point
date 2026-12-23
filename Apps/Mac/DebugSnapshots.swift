@@ -2097,6 +2097,9 @@ final class FrameLog: NSObject {
     // start of the note as it is.
     case "open": model.selection = rest
     case "topic": model.openTopic(rest)
+    case "person": model.selection = model.store.opened(Subject.person(rest).pageID)
+    case "undotree": model.store.undoTopicChange()
+    case "notice": Trace.mark("notice: \(model.store.vaultChangeNotice?.text ?? "none")")
     case "renametopic": // "Forms>Form design", in every note that has it; "undotopic" undoes it.
         let parts = rest.split(separator: ">").map(String.init)
         model.store.rename(.value(property: "topics", value: model.store.writtenTopic(parts[0])), to: "[[\(parts[1])]]")
@@ -2197,17 +2200,17 @@ final class FrameLog: NSObject {
         func fields(in view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
         if let content = model.window?.contentView, let title = fields(in: content).first(where: { $0.placeholderString == "Title" }) { model.window?.makeFirstResponder(title) }
     case "write":
-        if let id = model.selection, let text = EditorSession.editing(id)?.readerTextView {
+        if let id = model.shownNote(model.selection)?.id, let text = EditorSession.editing(id)?.readerTextView {
             text.insertText(rest, replacementRange: NSRange(location: (text.string as NSString).length, length: 0))
         }
-    case "undo": if let id = model.selection { EditorSession.editing(id)?.readerTextView?.undoManager?.undo() }
+    case "undo": if let id = model.shownNote(model.selection)?.id { EditorSession.editing(id)?.readerTextView?.undoManager?.undo() }
     case "set":
         let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
-        if let id = model.selection, let session = EditorSession.editing(id), let own = session.frontmatter {
+        if let id = model.shownNote(model.selection)?.id, let session = EditorSession.editing(id), let own = session.frontmatter {
             session.setProperty(parts[0], to: [parts[1]], isList: parts[0] != "date", order: model.store.expectedProperties(of: own).order)
         }
     case "head":
-        if let id = model.selection, let session = EditorSession.editing(id), let text = session.text {
+        if let id = model.shownNote(model.selection)?.id, let session = EditorSession.editing(id), let text = session.text {
             Trace.mark("head of \(id): \(text.prefix(260).replacingOccurrences(of: "\n", with: "⏎")) … \(text.suffix(30).replacingOccurrences(of: "\n", with: "⏎"))")
             if let own = session.frontmatter {
                 let expected = model.store.expectedProperties(of: own)

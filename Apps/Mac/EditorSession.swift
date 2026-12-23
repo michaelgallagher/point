@@ -147,8 +147,15 @@ final class EditorSession: NSObject, ObservableObject {
     var debugTextView: MarkdownTextView? { textView }
     #endif
 
-    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil) {
+    /// What a note with no file yet starts with (a topic's page): its file is made on the first
+    /// save of anything more, and `onWritten` told.
+    private var starter: String?
+    private let onWritten: ((Note) -> Void)?
+
+    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil, starter: String? = nil, onWritten: ((Note) -> Void)? = nil) {
         self.note = note
+        self.starter = starter
+        self.onWritten = onWritten
         self.drafts = drafts
         self.folds = folds
         super.init()
@@ -190,6 +197,7 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     private func read() async throws -> String {
+        if let starter { return starter }
         let note = note
         return try await Task.detached { try NoteReader.read(note) }.value
     }
@@ -379,6 +387,16 @@ final class EditorSession: NSObject, ObservableObject {
         guard text != onDisk else { return true }
         if conflict != nil, !leaving { return false }
         do {
+            if starter != nil {
+                try FileManager.default.createDirectory(at: note.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try NoteWriter.recreate(text, at: note.url)
+                starter = nil
+                self.onDisk = text
+                saveProblem = nil
+                drafts?.remove(for: note.id)
+                onWritten?(note)
+                return true
+            }
             switch try NoteWriter.write(text, to: note.url, expecting: onDisk, ifChanged: leaving ? .saveCopy : .report) {
             case .saved, .savedAsConflictCopy:
                 self.onDisk = text

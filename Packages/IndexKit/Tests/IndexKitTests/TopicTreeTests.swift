@@ -6,7 +6,7 @@ struct TopicTreeTests {
     /// Design › Service design › Service maps, Forms (also in Technology), Typography; Housing.
     private var tree: TopicTree {
         TopicTree(topics: [
-            "Design": .init(), "Service design": .init(partOf: ["Design"], about: "How the parts fit."),
+            "Design": .init(), "Service design": .init(partOf: ["Design"]),
             "Service maps": .init(partOf: ["service design"]), "Forms": .init(partOf: ["Design", "Technology"]),
             "Technology": .init(), "Housing": .init(),
         ])
@@ -83,12 +83,10 @@ struct TopicTreeTests {
         var tree = tree
         tree.rename("service design", to: "Services")
         #expect(tree.path(to: "Service maps") == ["Design", "Services"])
-        #expect(tree.about("Services") == "How the parts fit.")
         tree.rename("Services", to: "SERVICES")
         #expect(tree.spelling("services") == "SERVICES")
         tree.rename("SERVICES", to: "design")
         #expect(tree.path(to: "Service maps") == ["Design"])
-        #expect(tree.about("Design") == "How the parts fit.")
         #expect(!tree.contains("Services"))
         #expect(tree.parents(of: "Design").isEmpty)
     }
@@ -107,11 +105,9 @@ struct TopicTreeTests {
         mac.put("Service maps", in: "Housing")
         phone.put("Repairs", in: "Homes")
         phone.put("Homes", in: "Housing")
-        phone.setAbout("Rents and repairs.", of: "Housing")
         phone.put("Service maps", in: "Technology")
         let both = mac.merged(with: phone)
         #expect(both.path(to: "Repairs") == ["Housing", "Homes"])
-        #expect(both.about("Housing") == "Rents and repairs.")
         #expect(both.path(to: "Service maps") == ["Housing"])
     }
 
@@ -120,12 +116,7 @@ struct TopicTreeTests {
         #expect(text.contains("\"Design\" : {\n\n    }"))
         #expect(try TopicTree(json: tree.json()) == tree)
         #expect(try TopicTree(json: Data("{}".utf8)).isEmpty)
-        var tree = tree
-        tree.setAbout(" Homes,\nand so on ", of: "housing")
-        #expect(tree.about("Housing") == "Homes, and so on")
-        tree.setAbout(" ", of: "Housing")
-        #expect(tree.about("Housing") == nil)
-        #expect(tree.markdown.hasPrefix("- [[Design]]\n  - [[Forms]]\n  - [[Service design]]: How the parts fit.\n    - [[Service maps]]\n"))
+        #expect(tree.markdown.hasPrefix("- [[Design]]\n  - [[Forms]]\n  - [[Service design]]\n    - [[Service maps]]\n"))
     }
 
     @Test func aLinksTopicIsWhatItLinksTo() {

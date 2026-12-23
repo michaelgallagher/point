@@ -121,7 +121,9 @@ final class VaultModel: ObservableObject {
     func titleSuggestions(for partial: String) -> [String] { store.titleSuggestions(for: partial) }
     func makeTextBigger() { store.makeTextBigger() }
     func makeTextSmaller() { store.makeTextSmaller() }
-    func rename(_ note: Note, to title: String) { store.rename(note, to: title) }
+    func rename(_ note: Note, to title: String) {
+        if store.unwrittenPage(of: note.id) != nil { rename(unwritten: note, to: title) } else { store.rename(note, to: title) }
+    }
     func move(noteID: Note.ID, toFolder folder: String) { store.move(noteID: noteID, toFolder: folder) }
     func moveFolder(_ path: String, into parent: String) { store.moveFolder(path, into: parent) }
     var trashedNotes: [VaultTrash.Item] { store.trashedNotes }
@@ -1357,8 +1359,10 @@ final class VaultModel: ObservableObject {
             if let note = resolver.resolve(wikiTarget: target, from: sourceID) {
                 show(note.id)
             } else if store.isTopic(TopicTree.name(in: "[[\(target)]]")) {
-                // A topic with no note of its own has its page: no empty note is made.
-                show(TopicPageID.id(of: store.topicSpelling(TopicTree.name(in: "[[\(target)]]"))))
+                // A topic or person with no note has a page all the same: no empty note is made.
+                show(pageID(ofTopic: TopicTree.name(in: "[[\(target)]]")))
+            } else if let person = store.personNames[TopicTree.name(in: "[[\(target)]]").lowercased()] {
+                show(store.opened(Subject.person(person).pageID))
             } else if let id = store.createLinkedNote(named: target) {
                 show(id)
             } else {

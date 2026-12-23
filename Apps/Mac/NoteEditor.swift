@@ -27,7 +27,8 @@ struct NoteEditor: View {
         self.paneID = paneID
         self.tabID = tabID
         self.offersTemplates = offersTemplates
-        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory))
+        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory,
+                                                             starter: model.store.unwrittenText(note.id), onWritten: { [weak store = model.store] in store?.wrote($0) }))
         connections = model.connections(for: note)
         store = model.store
     }
@@ -159,7 +160,12 @@ private struct NoteHeader: View {
     }
 
     private var writingHeader: some View {
-        VStack(spacing: 0) {
+        let subject = model.store.subject(of: session.note)
+        // A topic kept with the topics is found by the tree, not its folder.
+        let topic: String? = if case .topic(let name)? = subject { name } else { nil }
+        let isInTopics = topic != nil && model.store.topicsPlace == .folder(FolderTree.folder(of: session.note.id))
+        let showsPath = showsPath && !isInTopics
+        return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
                 // with the title's, its hover shading reaching out to the left).
@@ -168,11 +174,16 @@ private struct NoteHeader: View {
                         .frame(height: 22)
                         .padding(.leading, -PanePath.padding)
                 }
+                if let topic { TopicCrumbs(model: model, topic: topic, paneID: paneID) }
                 // Its file name, which can be edited here to rename the note.
                 TitleField(note: session.note, model: model, toText: { session.focusText() },
                            toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
+                if !model.showsMarkdown(inPane: paneID), subject != nil || DescriptionField.property(of: session.frontmatter) != nil {
+                    DescriptionField(session: session, model: model, prompt: subject?.isTopic == false ? "Say who they are…" : "Say what this is about…")
+                        .padding(.top, 1)
+                }
             }
-            .padding(.top, showsPath ? 10 : 16)
+            .padding(.top, showsPath || topic != nil ? 10 : 16)
             .padding(.bottom, !isBare && shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
@@ -200,7 +211,11 @@ private struct NoteHeader: View {
                 BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
                 RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true)
             }
-            TopicReadout(model: model, note: session.note, paneID: paneID)
+            if let topic {
+                NestedTopics(model: model, topic: topic, paneID: paneID)
+                    .modifier(RelatedReadout.Standalone(isOn: true, columnWidth: model.store.textColumnWidth))
+                    .padding(.top, 4)
+            }
             if offersTemplates, session.isEmpty {
                 TemplateChoices(session: session)
             }
@@ -590,6 +605,7 @@ private struct EditorView: NSViewRepresentable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak textView] in textView?.alphaValue = 1 }
         header.sizingOptions = [] // The editor sizes it: the full width, at the height it reports.
         textView.headerView = header
+        updateSubject(of: textView)
         let noteID = session.note.id
         textView.onOpenLink = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID) }
         textView.onOpenLinkInNewTab = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID, as: .newTab) }
@@ -745,6 +761,7 @@ private struct EditorView: NSViewRepresentable {
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        updateSubject(of: textView)
         if textView.trailingReserve != marginReserve {
             // The margin coming or going: the text is laid out where it'll be, once, and slides
             // there from where it was.
@@ -762,6 +779,22 @@ private struct EditorView: NSViewRepresentable {
             context.coordinator.notesGeneration = model.store.notesGeneration
             textView.restyleAll()
         }
+    }
+
+    /// Below a topic's or person's own text, their notes; and where the text would be, while
+    /// there's none, what it's for.
+    private func updateSubject(of textView: MarkdownTextView) {
+        guard !isReading, let subject = model.store.subject(of: session.note) else {
+            if textView.footerView != nil { (textView.footerView, textView.footerHeight, textView.placeholder) = (nil, 0, nil) }
+            return
+        }
+        textView.placeholder = "Write about \(subject.name)…"
+        guard textView.footerView == nil else { return }
+        let list = InNoteHostingView(rootView: SubjectNotesHost(model: model, note: session.note, paneID: paneID) { [weak textView] height in
+            textView?.footerHeight = height
+        })
+        list.sizingOptions = []
+        textView.footerView = list
     }
 
     /// For reading (the reader's type, face and width, and no typing) or for writing.

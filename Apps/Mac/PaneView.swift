@@ -133,15 +133,11 @@ struct PaneView: View {
                 // top bar laid over the page went with the note, and was made afresh (its tabs'
                 // scrolling and all) every time the note changed.
                 ZStack {
-                    if let note = model.note(pane.tab.noteID) {
+                    if let note = model.shownNote(pane.tab.noteID) {
                         NoteEditor(note: note, model: model, paneID: paneID, tabID: pane.tab.id, offersTemplates: note.id == model.freshNoteID)
                             .environment(\.topBarCover, underBar)
                             .environment(\.isBelowOtherSide, isBelow)
                             .id(paneID.uuidString + note.id)
-                    } else if let topic = TopicPageID.topic(of: pane.tab.noteID) {
-                        TopicPage(topic: topic, paneID: paneID)
-                            .padding(.top, underBar)
-                            .id(paneID.uuidString + topic)
                     } else if let image = model.store.image(pane.tab.noteID) {
                         ImageViewer(image: image)
                             .padding(.top, underBar)

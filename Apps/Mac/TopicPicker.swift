@@ -209,9 +209,10 @@ struct TopicPicker: View {
         let above: String? = if case .topic(let topic) = parent { topic } else { nil }
         let isSaved = model.store.changeTopics("Couldn’t add the topic") { tree in
             tree.put(name, in: above)
-            tree.setAbout(about, of: name)
         }
         guard isSaved else { return }
+        let line = about.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !line.isEmpty { model.store.writeNote(on: .topic(name), about: line) }
         set(values + ["[[\(name)]]"])
         (placing, self.parent, typed, highlighted) = (nil, nil, "", -1)
     }

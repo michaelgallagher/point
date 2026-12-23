@@ -3,15 +3,29 @@ import IndexKit
 import SwiftUI
 import VaultKit
 
-/// A topic's page is open in a tab as a note is, by an ID of its own (`topic:Service design`),
-/// whether or not the topic has a note.
-enum TopicPageID {
-    static let prefix = "topic:"
-    static func id(of topic: String) -> Note.ID { prefix + topic }
-    static func topic(of id: Note.ID?) -> String? {
-        guard let id, id.hasPrefix(prefix), id.count > prefix.count else { return nil }
-        return String(id.dropFirst(prefix.count))
+/// What a note can be the page of: a topic, or a person. The page is their note, with where the
+/// topic is above its text, and the notes on it (or with them) below. One with no note has a
+/// page too, open in a tab by an ID of its own (`topic:Service design`), until there's
+/// something to save in it (see `VaultStore.pageNote`).
+enum Subject: Equatable {
+    case topic(String), person(String)
+
+    static let topicPrefix = "topic:", personPrefix = "person:"
+
+    init?(pageID id: Note.ID?) {
+        guard let id else { return nil }
+        if id.hasPrefix(Self.topicPrefix), id.count > Self.topicPrefix.count {
+            self = .topic(String(id.dropFirst(Self.topicPrefix.count)))
+        } else if id.hasPrefix(Self.personPrefix), id.count > Self.personPrefix.count {
+            self = .person(String(id.dropFirst(Self.personPrefix.count)))
+        } else { return nil }
     }
+
+    var name: String { switch self { case .topic(let name), .person(let name): name } }
+    var pageID: Note.ID { (isTopic ? Self.topicPrefix : Self.personPrefix) + name }
+    var isTopic: Bool { if case .topic = self { true } else { false } }
+    /// The type its note has.
+    var kind: String { isTopic ? "Topic" : "Person" }
 }
 
 /// A change to the topic tree that needs another topic chosen.
@@ -35,7 +49,7 @@ enum TopicEdit: Identifiable, Equatable {
         switch self {
         case .move(let name, _): "What is “\(name)” part of?"
         case .alsoIn(let name): "What else is “\(name)” part of?"
-        case .add(let name): name.map { "Add a topic to “\($0)”" } ?? "Add a topic"
+        case .add(let name): name.map { "Nest a topic in “\($0)”" } ?? "Add a topic"
         }
     }
 }
@@ -60,15 +74,39 @@ extension VaultStore {
         topicNames.values.filter { !topicTree.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
-    /// The topic's own note, if it has one.
-    func topicNote(_ name: String) -> Note? { linkResolver.resolve(wikiTarget: name, from: "") }
+    /// The folder whose place in the sidebar shows everyone the notes name: People, likewise.
+    var peoplePlace: SidebarPlace? {
+        guard !personNames.isEmpty else { return nil }
+        return folderTree.noteCounts.keys.first { $0.lowercased() == "people" }.map { .folder($0) }
+    }
+
+    /// What a note is the page of, if anything: a topic by its name or another it goes by, if
+    /// that's in the tree or notes are on it; else a person the notes name.
+    func subject(of note: Note) -> Subject? {
+        if let page = unwrittenPage(of: note.id) { return Subject(pageID: page) }
+        // (Of two notes with one name, the one links go to.)
+        guard linkResolver.resolve(wikiTarget: note.name, from: "")?.id == note.id else { return nil }
+        let names = [note.name] + (otherNames[note.name.lowercased()] ?? [])
+        if let name = names.first(where: topicTree.contains) { return .topic(topicSpelling(name)) }
+        if let name = names.first(where: { personNames[$0.lowercased()] != nil }) { return .person(personNames[name.lowercased()] ?? name) }
+        return names.first { topicCounts[$0.lowercased()] != nil }.map { .topic(topicSpelling($0)) }
+    }
+
+    /// What a page's ID opens: the note, if there is one by now.
+    func opened(_ id: Note.ID) -> Note.ID { Subject(pageID: id).flatMap { topicNote($0.name)?.id } ?? id }
 }
 
 extension VaultModel {
-    func openTopic(_ name: String) { selection = TopicPageID.id(of: store.topicSpelling(name)) }
+    func openTopic(_ name: String) { selection = pageID(ofTopic: name) }
 
-    /// Whether a tab can show this: a note there is, or a topic's page.
-    func canShow(_ id: Note.ID) -> Bool { store.notesByID[id] != nil || TopicPageID.topic(of: id) != nil }
+    /// What to open for a topic: its note, or the page of one that has none.
+    func pageID(ofTopic name: String) -> Note.ID { store.opened(Subject.topic(store.topicSpelling(name)).pageID) }
+
+    /// Whether a tab can show this: a note there is, or a topic's or person's page.
+    func canShow(_ id: Note.ID) -> Bool { store.notesByID[id] != nil || Subject(pageID: id) != nil }
+
+    /// The note a tab shows: one there is, or the one a topic's or person's page would be.
+    func shownNote(_ id: Note.ID?) -> Note? { note(id) ?? store.pageNote(id) }
 
     /// The whole tree, in the sidebar.
     func showTopicTree() {
@@ -83,9 +121,15 @@ extension VaultModel {
         filterTokens = [FilterText.term(property: TopicTree.property, is: name)]
     }
 
-    /// Does what was asked with the topic chosen; nil for the top level.
+    /// Does what was asked with the topic chosen; nil for the top level. Says what it did, with
+    /// an Undo: a topic can take hundreds of notes with it.
     func perform(_ edit: TopicEdit, with choice: String?) {
-        store.changeTopics("Couldn’t change the topic tree") { tree in
+        let done: String = switch edit {
+        case .move(let name, _): choice.map { "Moved “\(name)” into “\($0)”" } ?? "Moved “\(name)” to the top level"
+        case .alsoIn(let name): "“\(name)” is now part of “\(choice ?? "")” too"
+        case .add(let parent): parent.map { "Nested “\(choice ?? "")” in “\($0)”" } ?? "Added “\(choice ?? "")”"
+        }
+        store.changeTopics("Couldn’t change the topic tree", done: done) { tree in
             switch edit {
             case .move(let name, let from): tree.put(name, in: choice, insteadOf: from)
             case .alsoIn(let name): if let choice { tree.add(name, to: choice) }
@@ -94,33 +138,30 @@ extension VaultModel {
         }
     }
 
-    /// What can be done with a topic: for its row in the tree, and its page. `parent` is what
-    /// it's shown under, where it's part of two.
-    func topicMenuItems(_ name: String, under parent: String?) -> [NSMenuItem] {
-        let id = TopicPageID.id(of: name), parents = store.topicTree.parents(of: name)
-        var items: [NSMenuItem] = [
+    /// What can be done with a topic: for its row in the tree, and in its note's menu (`isOpen`).
+    /// `parent` is what it's shown under, where it's part of two.
+    func topicMenuItems(_ name: String, under parent: String?, isOpen: Bool = false) -> [NSMenuItem] {
+        let id = pageID(ofTopic: name), parents = store.topicTree.parents(of: name)
+        var items: [NSMenuItem] = isOpen ? [] : [
             BlockMenuItem("Open in New Tab") { self.newTab(noteID: id) },
             BlockMenuItem("Open to the Side") { self.openToTheSide(id) },
-            BlockMenuItem("List Its Notes") { self.listNotes(onTopic: name) },
-            .separator(),
-            BlockMenuItem("Move…") { self.editingTopics = .move(name, from: parents.count > 1 ? parent : nil) },
         ]
+        items.append(BlockMenuItem("Show in Notes List") { self.listNotes(onTopic: name) })
+        items.append(.separator())
+        items.append(BlockMenuItem("Move Topic…") { self.editingTopics = .move(name, from: parents.count > 1 ? parent : nil) })
         if !parents.isEmpty { items.append(BlockMenuItem("Also Part Of…") { self.editingTopics = .alsoIn(name) }) }
-        items.append(BlockMenuItem("Add Topic…") { self.editingTopics = .add(to: name) })
+        items.append(BlockMenuItem("Add Nested Topic…") { self.editingTopics = .add(to: name) })
         if parents.count > 1, let parent {
             items.append(BlockMenuItem("Remove from “\(parent)”") {
-                self.store.changeTopics("Couldn’t change the topic tree") { $0.put(name, in: nil, insteadOf: parent) }
+                self.store.changeTopics("Couldn’t change the topic tree", done: "Took “\(name)” out of “\(parent)”") { $0.put(name, in: nil, insteadOf: parent) }
             })
         }
-        items.append(.separator())
-        items.append(BlockMenuItem("Rename…") {
-            if let note = self.store.topicNote(name) { self.renaming = note } else {
-                self.renamingAcrossVault = .value(property: TopicTree.property, value: self.store.writtenTopic(name))
-            }
-        })
         if store.topicTree.contains(name) {
-            items.append(BlockMenuItem("Take Out of Tree") { self.store.changeTopics("Couldn’t change the topic tree") { $0.remove(name) } })
+            items.append(BlockMenuItem("Take Out of Tree") {
+                self.store.changeTopics("Couldn’t change the topic tree", done: "Took “\(name)” out of the tree") { $0.remove(name) }
+            })
         }
+        items.append(BlockMenuItem("Rename Topic…") { self.rename(topic: name) })
         items.append(.separator())
         items.append(BlockMenuItem("Copy Topic Tree as Markdown") {
             NSPasteboard.general.clearContents()
@@ -128,176 +169,184 @@ extension VaultModel {
         })
         return items
     }
+
+    /// Its note, if that has the topic's name, which links and the tree follow; else in every
+    /// note on it.
+    private func rename(topic name: String) {
+        if let note = store.topicNote(name), note.name.caseInsensitiveCompare(name) == .orderedSame { renaming = note } else {
+            renamingAcrossVault = .value(property: TopicTree.property, value: store.writtenTopic(name))
+        }
+    }
+
+    /// A new title for a page with no note yet: the topic's name in every note on it.
+    func rename(unwritten note: Note, to title: String) {
+        guard let page = store.unwrittenPage(of: note.id), case .topic(let name)? = Subject(pageID: page) else { return NSSound.beep() }
+        store.rename(.value(property: TopicTree.property, value: store.writtenTopic(name)), to: "[[\(title)]]")
+    }
 }
 
-// MARK: The page
+// MARK: On its note
 
-/// A topic's page: where it is in the tree, what it's about, the topics nested in it and its
-/// notes, those on a nested topic under that topic's name. The page and the tree in the
-/// sidebar are two views of one file: either can change it.
-struct TopicPage: View {
-    @EnvironmentObject private var model: VaultModel
+/// Above a topic's title: its way down the tree, a line for each topic it's part of.
+struct TopicCrumbs: View {
+    @ObservedObject var model: VaultModel
     let topic: String
     let paneID: VaultModel.NotePane.ID
-    @State private var about = ""
-    @FocusState private var isWritingAbout: Bool
-    /// The part of the page whose chooser is open.
+    /// The line whose chooser is open.
     @State private var choosing: TopicEdit?
-    /// The groups whose notes all show, not only the latest.
-    @State private var whole: Set<String> = []
-
-    private static let latest = 8
-    private var tree: TopicTree { model.store.topicTree }
-    private var isPlaced: Bool { tree.contains(topic) }
 
     var body: some View {
-        let content = model.store.topicContent(topic)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
-                    crumbs
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(topic)
-                            .font(.system(size: 24 * model.store.typography.bodySize / 15 * model.textScale, weight: .semibold))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        BarMenu("Topic options", systemImage: "ellipsis", help: "Move, rename and more") {
-                            let menu = NSMenu()
-                            model.topicMenuItems(topic, under: tree.parents(of: topic).first).forEach(menu.addItem)
-                            return menu
-                        }
-                    }
-                }
-                if isPlaced { aboutField.padding(.top, 2) }
-                nested.padding(.top, 14)
-                if let note = content.note { noteRow(note).padding(.top, 18) }
-                HStack {
-                    Text(content.count == 1 ? "1 note" : "\(content.count.formatted()) notes").foregroundStyle(.secondary)
-                    Spacer()
-                    if content.count > 0 {
-                        Button("Show in list") { model.listNotes(onTopic: topic) }
-                            .buttonStyle(.link)
-                            .help("List every note on \(topic), to filter further")
-                    }
-                }
-                .font(.callout)
-                .padding(.top, 22)
-                ForEach(content.groups) { group in notes(of: group) }
-            }
-            .padding(.top, 10)
-            .padding(.bottom, 60)
-            .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
-            .padding(.horizontal, 28)
-            .frame(maxWidth: .infinity)
-        }
-        .onAppear { about = tree.about(topic) ?? "" }
-        .onChange(of: tree.about(topic)) { _, new in if !isWritingAbout { about = new ?? "" } }
-        .onChange(of: isWritingAbout) { _, writing in if !writing { saveAbout() } }
-        .onDisappear(perform: saveAbout)
-    }
-
-    private func saveAbout() {
-        guard isPlaced, about.trimmingCharacters(in: .whitespacesAndNewlines) != tree.about(topic) ?? "" else { return }
-        model.store.changeTopics("Couldn’t save what the topic is about") { $0.setAbout(about, of: topic) }
-    }
-
-    // MARK: Where it is
-
-    /// Its way down the tree, a line for each topic it's part of.
-    private var crumbs: some View {
-        let parents = tree.parents(of: topic)
-        return VStack(alignment: .leading, spacing: 0) {
+        let tree = model.store.topicTree, parents = tree.parents(of: topic)
+        VStack(alignment: .leading, spacing: 0) {
             if parents.isEmpty {
-                crumbLine([], edit: .move(topic, from: nil), action: isPlaced ? "Move…" : "Choose what it’s part of…")
+                line([], edit: .move(topic, from: nil), action: tree.contains(topic) ? "Move…" : "Choose what it’s part of…")
             }
             ForEach(parents, id: \.self) { parent in
-                crumbLine(tree.path(to: parent) + [parent], edit: .move(topic, from: parents.count > 1 ? parent : nil), action: "Move…")
+                line(tree.path(to: parent) + [parent], edit: .move(topic, from: parents.count > 1 ? parent : nil), action: "Move…")
             }
         }
         .padding(.leading, -PanePath.padding)
     }
 
-    private func crumbLine(_ path: [String], edit: TopicEdit, action: String) -> some View {
+    private func line(_ path: [String], edit: TopicEdit, action: String) -> some View {
         PropertyFlow(spacing: 0) {
             TextButton(text: "Topics", help: "Show the topic tree") { model.showTopicTree() }
             ForEach(path, id: \.self) { name in
                 HStack(spacing: 0) {
                     Text("/").foregroundStyle(.tertiary).padding(.horizontal, 1)
-                    TextButton(text: name, help: "Open “\(name)”") { openTopic(name) }
+                    TextButton(text: name, help: "Open “\(name)”") { model.openFromPage(model.pageID(ofTopic: name), inPane: paneID) }
                 }
             }
             TextButton(text: action, help: "Choose what “\(topic)” is part of", isAccented: true) { choosing = edit }
                 .padding(.leading, 6)
-                .popover(isPresented: isChoosing(edit), arrowEdge: .bottom) { TopicChooser(edit: edit, isPopover: true) }
+                .popover(isPresented: $choosing.isShowing(edit), arrowEdge: .bottom) { TopicChooser(edit: edit, isPopover: true).environmentObject(model) }
         }
         .font(PanePath.font)
     }
+}
 
-    private func isChoosing(_ edit: TopicEdit) -> Binding<Bool> {
-        Binding { choosing == edit } set: { if !$0, choosing == edit { choosing = nil } }
-    }
+/// Under a topic's properties: the topics nested in it.
+struct NestedTopics: View {
+    @ObservedObject var model: VaultModel
+    let topic: String
+    let paneID: VaultModel.NotePane.ID
+    @State private var choosing: TopicEdit?
 
-    private func openTopic(_ topic: String) { open(TopicPageID.id(of: model.store.topicSpelling(topic))) }
-
-    /// Here, or as links open: ⌘ in a new tab, ⌥⌘ on the other side.
-    private func open(_ id: Note.ID) {
-        let keys = NSEvent.modifierFlags.intersection([.command, .option])
-        model.open(id, inPane: paneID, as: keys == [.command, .option] ? .otherSide : keys == .command ? .newTab : .here)
-    }
-
-    // MARK: What it's about, and what's in it
-
-    private var aboutField: some View {
-        TextField("Say what this is about…", text: $about, axis: .vertical)
-            .textFieldStyle(.plain)
-            .font(.system(size: model.store.typography.bodySize * model.textScale))
-            .foregroundStyle(.secondary)
-            .focused($isWritingAbout)
-            .onSubmit { isWritingAbout = false }
-    }
-
-    @ViewBuilder private var nested: some View {
-        let children = tree.children(of: topic), counts = model.store.topicCounts, edit = TopicEdit.add(to: topic)
+    var body: some View {
+        let children = model.store.topicTree.children(of: topic), counts = model.store.topicCounts, edit = TopicEdit.add(to: topic)
         PropertyFlow(spacing: 6) {
             if !children.isEmpty {
                 Text("Nested topics:").foregroundStyle(.secondary).padding(.trailing, 2)
                 ForEach(children, id: \.self) { child in
-                    TopicPill(name: child, count: counts[child.lowercased()] ?? 0) { openTopic(child) }
+                    TopicPill(name: child, count: counts[child.lowercased()] ?? 0) { model.openFromPage(model.pageID(ofTopic: child), inPane: paneID) }
                 }
             }
-            TextButton(text: "Add topic", help: "Add a topic to “\(topic)”", isAccented: true) { choosing = edit }
+            TextButton(text: "Add nested topic", help: "Nest a topic in “\(topic)”", isAccented: true) { choosing = edit }
                 .padding(.leading, children.isEmpty ? -PanePath.padding : 0)
-                .popover(isPresented: isChoosing(edit), arrowEdge: .bottom) { TopicChooser(edit: edit, isPopover: true) }
+                .popover(isPresented: $choosing.isShowing(edit), arrowEdge: .bottom) { TopicChooser(edit: edit, isPopover: true).environmentObject(model) }
         }
         .font(.callout)
     }
+}
 
-    // MARK: Its notes
+private extension Binding where Value == TopicEdit? {
+    func isShowing(_ edit: TopicEdit) -> Binding<Bool> {
+        Binding<Bool> { wrappedValue == edit } set: { if !$0, wrappedValue == edit { wrappedValue = nil } }
+    }
+}
 
-    private func noteRow(_ note: Note) -> some View {
-        Button { open(note.id) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "doc.text").foregroundStyle(Color.accentColor)
-                Text("Your note on \(topic)").lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help("Open “\(note.title)”")
+extension VaultModel {
+    /// Here, or as links open: ⌘ in a new tab, ⌥⌘ on the other side.
+    func openFromPage(_ id: Note.ID, inPane paneID: NotePane.ID) {
+        let keys = NSEvent.modifierFlags.intersection([.command, .option])
+        open(id, inPane: paneID, as: keys == [.command, .option] ? .otherSide : keys == .command ? .newTab : .here)
+    }
+}
+
+/// A note's `description`, under its title: a sentence or two, too long for a chip. On a
+/// topic's or person's note it's asked for; on any other it shows if there is one.
+struct DescriptionField: View {
+    @ObservedObject var session: EditorSession
+    @ObservedObject var model: VaultModel
+    let prompt: String
+    @State private var draft = ""
+    @FocusState private var isWriting: Bool
+
+    /// The property, as the note spells it.
+    static func property(of frontmatter: Frontmatter?) -> Frontmatter.Property? {
+        frontmatter?.properties.first { $0.key.lowercased() == PropertyChips.description }
     }
 
-    @ViewBuilder private func notes(of group: VaultStore.TopicContent.Group) -> some View {
+    private var saved: String { Self.property(of: session.frontmatter)?.values.joined(separator: " ") ?? "" }
+
+    var body: some View {
+        TextField(prompt, text: $draft, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.system(size: model.store.typography.bodySize * model.textScale))
+            .foregroundStyle(.secondary)
+            .focused($isWriting)
+            .onSubmit { isWriting = false }
+            .onExitCommand { draft = saved; isWriting = false }
+            .onAppear { draft = saved }
+            .onChange(of: saved) { _, new in if !isWriting { draft = new } }
+            .onChange(of: isWriting) { _, writing in if !writing { save() } }
+            .onDisappear(perform: save)
+    }
+
+    private func save() {
+        let line = draft.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        guard line != saved else { return }
+        let key = Self.property(of: session.frontmatter)?.key ?? PropertyChips.description
+        if line.isEmpty { session.removeProperty(key) } else { session.setProperty(key, to: [line], isList: false) }
+    }
+}
+
+/// Below a topic's or person's own text: the notes on it, those on a nested topic under that
+/// topic's name; or those with them, by them and about them. Drawn, not written in the file.
+struct SubjectNotesList: View {
+    @ObservedObject var model: VaultModel
+    @ObservedObject var store: VaultStore
+    let note: Note
+    let paneID: VaultModel.NotePane.ID
+    /// The groups whose notes all show, not only the latest.
+    @State private var whole: Set<String> = []
+
+    private static let latest = 8
+
+    var body: some View {
+        if let subject = store.subject(of: note) {
+            let content = store.notes(of: subject)
+            VStack(alignment: .leading, spacing: 0) {
+                Divider().padding(.trailing, 5)
+                HStack {
+                    Text(content.count == 1 ? "1 note" : "\(content.count.formatted()) notes").foregroundStyle(.secondary)
+                    Spacer()
+                    if subject.isTopic, content.count > 0 {
+                        Button("Show in notes list") { model.listNotes(onTopic: subject.name) }
+                            .buttonStyle(.link)
+                            .help("List every note on \(subject.name), to filter further")
+                    }
+                }
+                .font(.callout)
+                .padding(.top, 14)
+                ForEach(content.groups) { group in notes(of: group) }
+            }
+            .padding(.leading, 5) // In line with the text, as the header is.
+            .padding(.top, 20)
+            .padding(.bottom, 40)
+            .frame(maxWidth: store.textColumnWidth, alignment: .leading)
+            .padding(.horizontal, 28)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private func notes(of group: VaultStore.SubjectNotes.Group) -> some View {
         let shown = whole.contains(group.id) ? group.notes : Array(group.notes.prefix(Self.latest))
         HStack(spacing: 0) {
-            if group.topic == topic {
-                Text("On \(topic)").padding(.horizontal, PanePath.padding)
+            if let topic = group.topic {
+                TextButton(text: topic, help: "Open “\(topic)”") { model.openFromPage(model.pageID(ofTopic: topic), inPane: paneID) }
             } else {
-                TextButton(text: group.topic, help: "Open “\(group.topic)”") { openTopic(group.topic) }
+                Text(group.title).padding(.horizontal, PanePath.padding)
             }
             Text(group.notes.count.formatted()).foregroundStyle(.tertiary).monospacedDigit()
         }
@@ -308,7 +357,7 @@ struct TopicPage: View {
         .padding(.top, 18)
         .padding(.bottom, 2)
         ForEach(shown) { note in
-            TopicNoteRow(note: note, topics: model.store.topicsByNote[note.id] ?? [], sort: model.sort) { open(note.id) }
+            TopicNoteRow(note: note, topics: store.topicsByNote[note.id] ?? [], sort: model.sort) { model.openFromPage(note.id, inPane: paneID) }
         }
         if group.notes.count > Self.latest {
             Button(shown.count < group.notes.count ? "Show all \(group.notes.count.formatted())" : "Show fewer") {
@@ -318,6 +367,23 @@ struct TopicPage: View {
             .font(.callout)
             .padding(.top, 6)
         }
+    }
+}
+
+/// Measures the list, so the editor can make room for it below the text.
+struct SubjectNotesHost: View {
+    let model: VaultModel
+    let note: Note
+    let paneID: VaultModel.NotePane.ID
+    let onHeight: (CGFloat) -> Void
+
+    var body: some View {
+        SubjectNotesList(model: model, store: model.store, note: note, paneID: paneID)
+            .environmentObject(model)
+            .transaction { $0.animation = nil }
+            .fixedSize(horizontal: false, vertical: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in DispatchQueue.main.async { onHeight(height) } }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
@@ -396,31 +462,6 @@ private struct TopicNoteRow: View {
     }
 }
 
-/// On a topic's own note: its page, where its notes and its place in the tree are.
-struct TopicReadout: View {
-    @ObservedObject var model: VaultModel
-    let note: Note
-    let paneID: VaultModel.NotePane.ID
-
-    var body: some View {
-        let store = model.store
-        if let topic = [note.title, note.name].first(where: store.isTopic), store.topicNote(topic)?.id == note.id {
-            let count = store.topicCounts[topic.lowercased()] ?? 0, parent = store.topicTree.parents(of: topic).first
-            Button { model.open(TopicPageID.id(of: store.topicSpelling(topic)), inPane: paneID, as: .here) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "lightbulb").frame(width: PropertiesStrip.chevronWidth)
-                    Text((parent.map { "Topic in \($0)" } ?? "Topic") + " · " + (count == 1 ? "1 note" : "\(count.formatted()) notes")).lineLimit(1)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Open the topic’s page")
-            .modifier(RelatedReadout.Standalone(isOn: true, columnWidth: store.textColumnWidth))
-        }
-    }
-}
-
 // MARK: Choosing a topic
 
 /// Finds a topic by name, for the tree: each with what it's part of. Where one can be added,
@@ -433,6 +474,9 @@ struct TopicChooser: View {
     @State private var typed = ""
     /// -1 for none, so Return does nothing until something's typed or picked.
     @State private var highlighted = -1
+    /// One in the tree already, chosen to nest here: whether to move it is asked, as all its
+    /// notes go with it.
+    @State private var settling: String?
     @FocusState private var isTyping: Bool
 
     private struct Choice: Identifiable {
@@ -458,7 +502,8 @@ struct TopicChooser: View {
         }
         // Topics to put something in: those in the tree. To add: any.
         let isAdding = if case .add = edit { true } else { false }
-        let all = tree.names + (isAdding ? store.unplacedTopics : [])
+        // (Those in the tree already only once something's typed: choosing one moves it.)
+        let all = (isAdding && low.isEmpty ? [] : tree.names) + (isAdding ? store.unplacedTopics : [])
         var found = all.filter { (low.isEmpty || $0.lowercased().contains(low)) && fits($0) }.map { ($0, counts[$0.lowercased()] ?? 0, $0.lowercased().hasPrefix(low)) }
         found.sort { a, b in a.2 != b.2 ? a.2 : a.1 != b.1 ? a.1 > b.1 : a.0 < b.0 }
         var choices = found.prefix(60).map { topic, _, _ in
@@ -475,8 +520,34 @@ struct TopicChooser: View {
     }
 
     var body: some View {
+        if let settling, case .add(let parent?) = edit { settle(settling, in: parent) } else { finder }
+    }
+
+    private func settle(_ topic: String, in parent: String) -> some View {
+        let path = model.store.topicTree.path(to: topic), count = model.store.topicCounts[topic.lowercased()] ?? 0
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("“\(topic)” is already in the tree").font(.headline)
+            Text((path.isEmpty ? "It’s at the top level" : "It’s in " + path.joined(separator: " › ")) + ", with \(count == 1 ? "1 note" : "\(count.formatted()) notes").")
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Back") { settling = nil }
+                Spacer()
+                if !path.isEmpty {
+                    Button("Keep in both") { dismiss(); model.perform(.alsoIn(topic), with: parent) }
+                }
+                Button("Move it here") { dismiss(); model.perform(.move(topic, from: nil), with: parent) }
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.small)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(isPopover ? 12 : 20)
+        .frame(width: isPopover ? 320 : 400)
+    }
+
+    private var finder: some View {
         let choices = choices
-        VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 8) {
             Text(edit.question).font(.callout.weight(.medium)).foregroundStyle(.secondary).lineLimit(2)
             TextField("Find a topic", text: $typed)
                 .textFieldStyle(.roundedBorder)
@@ -498,7 +569,7 @@ struct TopicChooser: View {
                 .frame(height: Self.rowHeight * 9)
                 .onChange(of: highlighted) { _, index in if choices.indices.contains(index) { scroller.scrollTo(choices[index].id) } }
             }
-            .overlay { if choices.isEmpty { Text("No topics").foregroundStyle(.secondary) } }
+            .overlay { if choices.isEmpty { Text(typed.isEmpty ? "Type a topic’s name" : "No topics").foregroundStyle(.secondary) } }
             if !isPopover {
                 HStack {
                     Spacer()
@@ -511,6 +582,7 @@ struct TopicChooser: View {
     }
 
     private func pick(_ choice: Choice) {
+        if case .add(_?) = edit, let topic = choice.topic, model.store.topicTree.contains(topic) { return settling = topic }
         dismiss()
         model.perform(edit, with: choice.topic)
     }
