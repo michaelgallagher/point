@@ -227,7 +227,7 @@ extension VaultModel {
         return sections.filter { !$0.isEmpty }.enumerated().flatMap { index, rows in index == 0 ? rows : [.divider] + rows }
     }
 
-    /// How an unfolded topic is remembered: by its way down the tree, as one can be in two topics.
+    /// How an unfolded topic is remembered: by its way down the tree.
     static func expansionKey(topic: String, above: [String]) -> String {
         Subject.topicPrefix + (above + [topic]).joined(separator: "\u{1F}").lowercased()
     }
@@ -254,7 +254,7 @@ extension VaultModel {
             result.append(.header(.unplacedTopics))
             if !collapsed.contains(.unplacedTopics) { result += unplaced.map { .topic($0) } }
         }
-        let own = Set((tree.names + unplaced).compactMap { store.topicNote($0)?.id })
+        let own = Set((tree.names + unplaced).compactMap { store.pageNote(of: .topic($0))?.id })
         let others = notes.filter { !own.contains($0.id) }
         if !others.isEmpty {
             result.append(.header(.notes))
@@ -268,7 +268,7 @@ extension VaultModel {
         let isNarrowed = isFiltering || showsOnlyUnread
         let people = isNarrowed && (filterText.words.isEmpty || filterText.hasTerms) ? []
             : store.personNames.values.filter { !isNarrowed || named($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let own = Set(people.compactMap { store.topicNote($0)?.id })
+        let own = Set(people.compactMap { store.pageNote(of: .person($0))?.id })
         let others = notes.filter { !own.contains($0.id) }
         guard !others.isEmpty else { return people.map { .person($0) } }
         return people.map { .person($0) } + (people.isEmpty ? [] : [.header(.notes)]) + (collapsed.contains(.notes) && !people.isEmpty ? [] : placeNoteRows(others))
@@ -1359,8 +1359,7 @@ struct SidebarTable: NSViewRepresentable {
             guard info.draggingSource != nil, !dragged.isEmpty else { return false }
             if let topic = draggedTopic {
                 guard rows.indices.contains(row), case .topic(let target, _) = rows[row] else { return false }
-                let isInTwo = model.store.topicTree.parents(of: topic.name).count > 1
-                return model.store.changeTopics("Couldn’t move the topic", done: "Moved “\(topic.name)” into “\(target)”") { $0.put(topic.name, in: target, insteadOf: isInTwo ? topic.from : nil) }
+                return model.store.changeTopics("Couldn’t move the topic", done: "Moved “\(topic.name)” into “\(target)”") { $0.put(topic.name, in: target) }
             }
             if let key = draggedKey, dropOperation == .above {
                 guard isGapAtTop(row) else { return false }
@@ -1400,8 +1399,8 @@ struct SidebarTable: NSViewRepresentable {
             case .trashed(let trashed):
                 menu.addItem(item("Put Back") { $0.store.restore(trashed) })
                 menu.addItem(item("Delete Now") { $0.store.deleteForever(trashed) })
-            case .topic(let name, let above):
-                model.topicMenuItems(name, under: above.last).forEach(menu.addItem)
+            case .topic(let name, _):
+                model.topicMenuItems(name).forEach(menu.addItem)
             case .note(let id) where model.listSelection.count > 1 && model.listSelection.contains(id):
                 // One of several picked: for them all.
                 let notes = model.actedOn

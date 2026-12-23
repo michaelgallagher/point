@@ -2598,9 +2598,8 @@ final class VaultStore: ObservableObject {
     /// What's listed below a topic's or person's own text.
     struct SubjectNotes {
         struct Group: Identifiable {
+            /// Empty for a topic's, which are all together.
             let title: String
-            /// The nested topic whose notes these are, to open it.
-            var topic: String?
             var notes: [Note]
             var id: String { title.lowercased() }
         }
@@ -2609,25 +2608,21 @@ final class VaultStore: ObservableObject {
         var count: Int { groups.reduce(0) { $0 + $1.notes.count } }
     }
 
-    /// The notes on a topic, then on each topic nested in it (or anything nested in that); or
-    /// those with a person, by them, and about them. Newest first; as last worked out while
+    /// The notes on a topic, or on anything nested in it; or those with a person, by them, and
+    /// about them. Newest first; as last worked out while
     /// nothing's changed.
     func notes(of subject: Subject) -> SubjectNotes {
         if subjectNotes.version != listVersion { subjectNotes = (listVersion, [:]) }
         if let known = subjectNotes.of[subject.pageID] { return known }
         let started = Date()
         defer { Trace.mark("notes of \(subject.name) in \(String(format: "%.1f", Date().timeIntervalSince(started) * 1000)) ms") }
-        let own = topicNote(subject.name)?.id
+        let own = pageNote(of: subject)?.id
         var groups: [SubjectNotes.Group], members: [(at: Int, id: Note.ID)] = []
         switch subject {
         case .topic(let topic):
-            groups = [.init(title: "On \(topic)", notes: [])]
-            var groupOf = [topic.lowercased(): 0]
-            for child in topicTree.children(of: topic) {
-                for name in [child] + topicTree.nested(in: child) where groupOf[name.lowercased()] == nil { groupOf[name.lowercased()] = groups.count }
-                groups.append(.init(title: child, topic: child, notes: []))
-            }
-            for (id, topics) in topicsByNote { if let at = topics.compactMap({ groupOf[$0.lowercased()] }).min() { members.append((at, id)) } }
+            groups = [.init(title: "", notes: [])]
+            let names = Set(([topic] + topicTree.nested(in: topic)).map { $0.lowercased() })
+            for (id, topics) in topicsByNote where topics.contains(where: { names.contains($0.lowercased()) }) { members.append((0, id)) }
         case .person(let name):
             groups = [.init(title: "With \(name)", notes: []), .init(title: "By \(name)", notes: []), .init(title: "About \(name)", notes: [])]
             let key = name.lowercased(), all = [peopleByNote, authorsByNote, topicsByNote]
@@ -2650,7 +2645,7 @@ final class VaultStore: ObservableObject {
     /// Who each note says took part, and who wrote it.
     private(set) var peopleByNote: [Note.ID: [String]] = [:]
     private(set) var authorsByNote: [Note.ID: [String]] = [:]
-    /// Everyone named in either, by their name in lower case, as a note spells it.
+    /// Everyone named in either, or with a note of their own, by their name in lower case, as a note spells it.
     private(set) var personNames: [String: String] = [:]
     /// How many notes are with, by or about each (in lower case).
     private(set) var personCounts: [String: Int] = [:]
@@ -2658,9 +2653,26 @@ final class VaultStore: ObservableObject {
     /// by one is the same as by another.
     private(set) var otherNames: [String: [String]] = [:]
 
-    /// The note a name leads to: by its own name, or by another it gives itself (`aliases`).
-    func topicNote(_ name: String) -> Note? {
-        linkResolver.resolve(wikiTarget: name, from: "") ?? otherNames[name.lowercased()]?.first.flatMap { linkResolver.resolve(wikiTarget: $0, from: "") }
+    /// The notes that can be a topic's page, or a person's, by their names in lower case; nil
+    /// until they've been read.
+    private var pages: Pages?
+
+    private struct Pages: Equatable, Sendable {
+        var topics: [String: Note.ID] = [:], people: [String: Note.ID] = [:]
+        /// The people with a note that says it's a person's, named in other notes or not.
+        var written: [String] = []
+    }
+
+
+    /// The note that's a topic's or person's page: by its own name, or by another it gives
+    /// itself (`aliases`). Only a topic or project is a topic's, so an article that shares its
+    /// name (Onboarding) isn't taken for it; and only a person, or a note that doesn't say what
+    /// it is, is a person's.
+    func pageNote(of subject: Subject) -> Note? {
+        let names = [subject.name] + (otherNames[subject.name.lowercased()] ?? [])
+        guard let pages else { return names.lazy.compactMap { self.linkResolver.resolve(wikiTarget: $0, from: "") }.first }
+        let ids = subject.isTopic ? pages.topics : pages.people
+        return names.lazy.compactMap { ids[$0.lowercased()].flatMap { self.notesByID[$0] } }.first
     }
 
     // MARK: Notes not written yet
@@ -2672,11 +2684,13 @@ final class VaultStore: ObservableObject {
     /// The note a topic's or person's page is: theirs, or the one there'd be.
     func pageNote(_ id: Note.ID?) -> Note? {
         guard let id, let subject = Subject(pageID: id), let root else { return nil }
-        if let note = topicNote(subject.name) { return note }
+        if let note = pageNote(of: subject) { return note }
         if let known = unwritten[id] { return known }
         let folder = folder(for: subject), title = NoteFiles.sanitizedTitle(subject.name)
         guard !title.isEmpty else { return nil }
         let path = (folder.isEmpty ? "" : folder + "/") + title + ".md"
+        // (There's a note there that doesn't say it's a topic: it's that one.)
+        if let note = notesByID[path] { return note }
         let note = Note(id: path, url: root.appendingPathComponent(path), title: title, modified: Date(), created: Date(), isDownloaded: true)
         unwritten[id] = note
         return note
@@ -2703,6 +2717,9 @@ final class VaultStore: ObservableObject {
     func wrote(_ note: Note) {
         guard let page = unwrittenPage(of: note.id) else { return }
         unwritten[page] = nil
+        if let subject = Subject(pageID: page) {
+            if subject.isTopic { pages?.topics[subject.name.lowercased()] = note.id } else { pages?.people[subject.name.lowercased()] = note.id }
+        }
         add(note)
         NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": page, "new": note.id])
     }
@@ -2730,7 +2747,9 @@ final class VaultStore: ObservableObject {
 
     private func refreshTopics() async {
         let generation = vaultGeneration
-        let wanted = [TopicTree.property, "people", "author", "authors", "aliases"]
+        let type = kinds.property.lowercased(), topicsFolder = folder(for: .topic("")).lowercased()
+        let wanted = [TopicTree.property, "people", "author", "authors", "aliases", type]
+        let all = notes.map(\.id)
         guard let index, let values = try? await index.propertyValues(named: wanted) else { return }
         typealias Names = [Note.ID: [String]]
         let found = await Task.detached(priority: .utility) { () -> (topics: Names, people: Names, authors: Names, other: [String: [String]]) in
@@ -2750,14 +2769,34 @@ final class VaultStore: ObservableObject {
             }
             return (names([TopicTree.property]), names(["people"]), names(["author", "authors"]), other)
         }.value
+        let pages = await Task.detached(priority: .utility) { () -> Pages in
+            var pages = Pages()
+            // (Of two with one name, one that says what it is, then the shorter path, as links go.)
+            for id in all.sorted(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }) {
+                let name = ((id as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
+                switch values[id]?[type]?.first(where: { !$0.isEmpty }).map({ TopicTree.name(in: $0).lowercased() }) {
+                case "topic", "project": pages.topics[name] = pages.topics[name] ?? id
+                case "person":
+                    pages.written.append(((id as NSString).lastPathComponent as NSString).deletingPathExtension)
+                    pages.people[name] = pages.people[name].flatMap { values[$0]?[type]?.isEmpty == false ? $0 : nil } ?? id
+                case nil:
+                    if (id as NSString).deletingLastPathComponent.lowercased() == topicsFolder { pages.topics[name] = pages.topics[name] ?? id } else { pages.people[name] = pages.people[name] ?? id }
+                default: break
+                }
+            }
+            return pages
+        }.value
         guard generation == vaultGeneration else { return }
-        if found.people != peopleByNote || found.authors != authorsByNote || found.other != otherNames || personNames.isEmpty || found.topics != topicsByNote {
+        let changedPages = self.pages != pages
+        self.pages = pages
+        if changedPages || found.people != peopleByNote || found.authors != authorsByNote || found.other != otherNames || personNames.isEmpty || found.topics != topicsByNote {
             (peopleByNote, authorsByNote, otherNames) = (found.people, found.authors, found.other)
             var names: [String: String] = [:], on: [String: Set<Note.ID>] = [:]
             for (id, people) in Array(found.people) + Array(found.authors) {
                 for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
             }
-            for (id, topics) in found.topics { for name in topics where names[name.lowercased()] != nil { on[name.lowercased()]?.insert(id) } }
+            for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+            for (id, topics) in found.topics { for name in topics where names[name.lowercased()] != nil { on[name.lowercased(), default: []].insert(id) } }
             objectWillChange.send()
             (personNames, personCounts) = (names, on.mapValues(\.count))
             listVersion += 1

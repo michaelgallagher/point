@@ -1389,6 +1389,8 @@ final class VaultModel: ObservableObject {
     @Published var renamingAcrossVault: VaultStore.VaultRename?
     /// A change to the topic tree asked for from a menu, to choose a topic for.
     @Published var editingTopics: TopicEdit?
+    /// The note a description is being added to, from its menu.
+    @Published var describing: Note.ID?
     /// Whether the sheet listing the images no note shows is up.
     @Published var isShowingUnusedImages = false
     /// Where a new folder is being made, while the New Folder sheet is showing.

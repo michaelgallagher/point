@@ -3,11 +3,11 @@ import Testing
 @testable import IndexKit
 
 struct TopicTreeTests {
-    /// Design › Service design › Service maps, Forms (also in Technology), Typography; Housing.
+    /// Design › Service design › Service maps, Forms; Housing; Technology.
     private var tree: TopicTree {
         TopicTree(topics: [
-            "Design": .init(), "Service design": .init(partOf: ["Design"]),
-            "Service maps": .init(partOf: ["service design"]), "Forms": .init(partOf: ["Design", "Technology"]),
+            "Design": .init(), "Service design": .init(partOf: "Design"),
+            "Service maps": .init(partOf: "service design"), "Forms": .init(partOf: "Design"),
             "Technology": .init(), "Housing": .init(),
         ])
     }
@@ -17,7 +17,7 @@ struct TopicTreeTests {
         #expect(tree.children(of: "design") == ["Forms", "Service design"])
         #expect(Set(tree.nested(in: "Design")) == ["Forms", "Service design", "Service maps"])
         #expect(tree.above("service maps") == ["Service design", "Design"])
-        #expect(tree.parents(of: "Forms") == ["Design", "Technology"])
+        #expect(tree.parent(of: "Forms") == "Design")
         #expect(tree.path(to: "Service maps") == ["Design", "Service design"])
         #expect(tree.spelling("HOUSING") == "Housing")
         #expect(!tree.contains("Repairs"))
@@ -27,7 +27,7 @@ struct TopicTreeTests {
         let counts = tree.counts(ofNotes: [["Service maps", "Forms"], ["Design"], ["Repairs"], ["service design"]])
         #expect(counts["design"] == 3)
         #expect(counts["service design"] == 2)
-        #expect(counts["technology"] == 1)
+        #expect(counts["technology"] == nil)
         #expect(counts["repairs"] == 1)
         #expect(counts["housing"] == nil)
     }
@@ -40,21 +40,13 @@ struct TopicTreeTests {
         let toTop = tree.put("service maps", in: nil)
         #expect(toTop)
         #expect(tree.children(of: nil).contains("Service maps"))
-        // One of the two it's in.
-        let swapped = tree.put("Forms", in: "Housing", insteadOf: "design")
-        #expect(swapped)
-        #expect(tree.parents(of: "Forms") == ["Housing", "Technology"])
-        let added = tree.add("Forms", to: "Design")
-        #expect(added)
-        #expect(tree.parents(of: "Forms") == ["Housing", "Technology", "Design"])
     }
 
     @Test func aTopicCannotGoInsideItself() {
         var tree = tree
         let inNested = tree.put("Design", in: "Service maps")
         let inSelf = tree.put("Design", in: "design")
-        let added = tree.add("Design", to: "Forms")
-        #expect(!inNested && !inSelf && !added)
+        #expect(!inNested && !inSelf)
         #expect(tree == self.tree)
     }
 
@@ -75,8 +67,7 @@ struct TopicTreeTests {
         tree.remove("Service design")
         #expect(tree.path(to: "Service maps") == ["Design"])
         tree.remove("Design")
-        #expect(tree.children(of: nil) == ["Housing", "Service maps", "Technology"])
-        #expect(tree.parents(of: "Forms") == ["Technology"])
+        #expect(tree.children(of: nil) == ["Forms", "Housing", "Service maps", "Technology"])
     }
 
     @Test func followsARenameAndJoinsTwo() {
@@ -88,11 +79,26 @@ struct TopicTreeTests {
         tree.rename("SERVICES", to: "design")
         #expect(tree.path(to: "Service maps") == ["Design"])
         #expect(!tree.contains("Services"))
-        #expect(tree.parents(of: "Design").isEmpty)
+        #expect(tree.parent(of: "Design") == nil)
+        // Joined to one that was in it, that takes its place.
+        tree.rename("Design", to: "Forms")
+        #expect(tree.children(of: "Forms") == ["Service maps"])
+        #expect(tree.parent(of: "Forms") == nil)
+        var deep = self.tree
+        deep.rename("Design", to: "Service maps")
+        #expect(deep.stranded.isEmpty)
+        #expect(deep.path(to: "Service design") == ["Service maps"])
+    }
+
+    @Test func aListOfWhatItsPartOfIsReadAsTheFirst() throws {
+        let old = #"{ "topics": { "Design": {}, "Housing": {}, "Forms": { "partOf": ["Design", "Housing"] } } }"#
+        let tree = try TopicTree(json: Data(old.utf8))
+        #expect(tree.parent(of: "Forms") == "Design")
+        #expect(String(decoding: try tree.json(), as: UTF8.self).contains(#""partOf" : "Design""#))
     }
 
     @Test func aLoopMadeByHandIsStillSeen() {
-        let looped = TopicTree(topics: ["A": .init(partOf: ["B"]), "B": .init(partOf: ["A"]), "C": .init(partOf: ["C", "gone"])])
+        let looped = TopicTree(topics: ["A": .init(partOf: "B"), "B": .init(partOf: "A"), "C": .init(partOf: "C")])
         #expect(looped.nested(in: "A") == ["B"])
         #expect(looped.path(to: "A") == ["B"])
         #expect(looped.children(of: nil) == ["C"])

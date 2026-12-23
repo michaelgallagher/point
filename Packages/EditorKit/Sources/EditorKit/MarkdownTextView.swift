@@ -661,42 +661,12 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// Where the text ends, with the margin below it, as the view was last sized to fit.
     private var textHeight: CGFloat = 0
 
-    /// Shown where the text would start while there's none (the properties aside).
-    public var placeholder: String? {
-        didSet {
-            guard placeholder != oldValue else { return }
-            placeholderLabel.stringValue = placeholder ?? ""
-            if placeholder == nil { placeholderLabel.removeFromSuperview() } else { addSubview(placeholderLabel) }
-            layoutFooter()
-        }
-    }
-
-    private let placeholderLabel: NSTextField = {
-        let label = PlaceholderLabel(labelWithString: "")
-        label.textColor = .placeholderTextColor
-        return label
-    }()
-
-    /// Clicks go to the text it stands in for.
-    private final class PlaceholderLabel: NSTextField {
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    }
-
     func layoutFooter() {
         let end = headerHeight + textHeight
         if let footerView {
             let frame = NSRect(x: 0, y: end, width: max(bounds.width - trailingReserve, 1), height: max(footerHeight, 1))
             if footerView.frame != frame { footerView.frame = frame }
         }
-        guard placeholder != nil else { return }
-        let text = string as NSString, start = min(bodyStart, text.length)
-        placeholderLabel.isHidden = showsMarkdown || !text.substring(from: start).allSatisfy(\.isWhitespace)
-        guard !placeholderLabel.isHidden else { return }
-        // (Not the text's own font: with only properties, that's their hidden lines'.)
-        placeholderLabel.font = .systemFont(ofSize: (CGFloat(typography.bodySize) * textScale).rounded())
-        placeholderLabel.sizeToFit()
-        placeholderLabel.setFrameOrigin(NSPoint(x: textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0) - 2,
-                                                y: textContainerOrigin.y))
     }
 
     /// Makes room for the header and footer (and any space below) when the view grows or

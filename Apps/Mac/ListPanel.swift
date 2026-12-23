@@ -765,6 +765,8 @@ struct ListResults: View {
     var pageHeadingSize: CGFloat? = nil
     /// A list note's: how far its heading row is held down as the note scrolls.
     var stick: ListStick? = nil
+    /// Its columns' first widths, where they're not the usual ones.
+    var firstWidths: [String: CGFloat] = [:]
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
@@ -791,7 +793,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick, firstWidths: firstWidths)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))

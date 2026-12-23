@@ -2099,6 +2099,17 @@ final class FrameLog: NSObject {
     case "topic": model.openTopic(rest)
     case "person": model.selection = model.store.opened(Subject.person(rest).pageID)
     case "undotree": model.store.undoTopicChange()
+    case "sortpage": // "title" or "type up", in the first table below a topic's text.
+        let parts = rest.split(separator: " ").map(String.init)
+        func tables(in view: NSView) -> [ListNSTableView] { ((view as? ListNSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+        let table = model.window?.contentView.flatMap { tables(in: $0).first }
+        table?.sortDescriptors = [NSSortDescriptor(key: parts[0], ascending: parts.count > 1)]
+    case "insert": // Where the keyboard is in the window, whether or not it's in front.
+        (model.window?.firstResponder as? NSTextView)?.insertText(rest, replacementRange: NSRange(location: NSNotFound, length: 0))
+    case "leave": model.window?.makeFirstResponder(nil)
+    case "morerows": NotificationCenter.default.post(name: .init("PointDebugMoreRows"), object: nil)
+    case "topicmenu": Trace.mark("menu: \(model.topicMenuItems(rest, isOpen: true).map(\.title))")
+    case "describe": model.describing = model.shownNote(model.selection)?.id
     case "notice": Trace.mark("notice: \(model.store.vaultChangeNotice?.text ?? "none")")
     case "renametopic": // "Forms>Form design", in every note that has it; "undotopic" undoes it.
         let parts = rest.split(separator: ">").map(String.init)
@@ -2110,10 +2121,10 @@ final class FrameLog: NSObject {
         let path = rest.split(separator: ">").map(String.init), key = "expandedSidebarFolders"
         let open = Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init)).union([VaultModel.expansionKey(topic: path.last!, above: path.dropLast())])
         UserDefaults.standard.set(open.sorted().joined(separator: "\n"), forKey: key)
-    case "moving": model.editingTopics = .move(rest, from: nil)
+    case "moving": model.editingTopics = .move(rest)
     case "perform": // "Forms>Design": Forms made part of Design.
         let parts = rest.split(separator: ">").map(String.init)
-        model.perform(.move(parts[0], from: nil), with: parts.count > 1 ? parts[1] : nil)
+        model.perform(.move(parts[0]), with: parts.count > 1 ? parts[1] : nil)
         Trace.mark("now \(model.store.topicTree.path(to: parts[0]) + [parts[0]])")
     case "popover": // A picture of the popover open now, to the file named.
         DebugSnapshots.save(model.window?.childWindows?.first, to: URL(fileURLWithPath: rest))

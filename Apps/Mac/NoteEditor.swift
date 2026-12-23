@@ -161,10 +161,9 @@ private struct NoteHeader: View {
 
     private var writingHeader: some View {
         let subject = model.store.subject(of: session.note)
-        // A topic kept with the topics is found by the tree, not its folder.
+        // A topic is found by the tree, wherever it's kept.
         let topic: String? = if case .topic(let name)? = subject { name } else { nil }
-        let isInTopics = topic != nil && model.store.topicsPlace == .folder(FolderTree.folder(of: session.note.id))
-        let showsPath = showsPath && !isInTopics
+        let showsPath = showsPath && topic == nil
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
@@ -178,8 +177,8 @@ private struct NoteHeader: View {
                 // Its file name, which can be edited here to rename the note.
                 TitleField(note: session.note, model: model, toText: { session.focusText() },
                            toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
-                if !model.showsMarkdown(inPane: paneID), subject != nil || DescriptionField.property(of: session.frontmatter) != nil {
-                    DescriptionField(session: session, model: model, prompt: subject?.isTopic == false ? "Say who they are…" : "Say what this is about…")
+                if !model.showsMarkdown(inPane: paneID), model.describing == session.note.id || DescriptionField.property(of: session.frontmatter) != nil {
+                    DescriptionField(session: session, model: model)
                         .padding(.top, 1)
                 }
             }
@@ -209,12 +208,7 @@ private struct NoteHeader: View {
             }
             if shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) {
                 BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
-                RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true)
-            }
-            if let topic {
-                NestedTopics(model: model, topic: topic, paneID: paneID)
-                    .modifier(RelatedReadout.Standalone(isOn: true, columnWidth: model.store.textColumnWidth))
-                    .padding(.top, 4)
+                if subject == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true) }
             }
             if offersTemplates, session.isEmpty {
                 TemplateChoices(session: session)
@@ -784,12 +778,11 @@ private struct EditorView: NSViewRepresentable {
     /// Below a topic's or person's own text, their notes; and where the text would be, while
     /// there's none, what it's for.
     private func updateSubject(of textView: MarkdownTextView) {
-        guard !isReading, let subject = model.store.subject(of: session.note) else {
-            if textView.footerView != nil { (textView.footerView, textView.footerHeight, textView.placeholder) = (nil, 0, nil) }
+        guard !isReading, model.store.subject(of: session.note) != nil else {
+            if textView.footerView != nil { (textView.footerView, textView.footerHeight) = (nil, 0) }
             return
         }
-        textView.placeholder = "Write about \(subject.name)…"
-        guard textView.footerView == nil else { return }
+                guard textView.footerView == nil else { return }
         // Once the note itself is showing, so a long list doesn't hold it up.
         guard textView.headerHeight > 0 else {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak textView] in
@@ -802,6 +795,7 @@ private struct EditorView: NSViewRepresentable {
         })
         list.sizingOptions = []
         textView.footerView = list
+        Trace.mark("notes listed below \(session.note.title)")
     }
 
     /// For reading (the reader's type, face and width, and no typing) or for writing.

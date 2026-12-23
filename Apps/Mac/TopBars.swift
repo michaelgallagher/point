@@ -1055,9 +1055,14 @@ private struct PaneMenuButton: View {
             menu.addItem(.separator())
             menu.addItem(BlockMenuItem("Delete File") { model.moveToTrash(note) })
         }
+        if let note = model.shownNote(pane.tab.noteID), model.store.subject(of: note) != nil, !model.showsMarkdown(inPane: pane.id) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let isDescribed = EditorSession.editing(note.id).flatMap { DescriptionField.property(of: $0.frontmatter) } != nil
+            menu.addItem(BlockMenuItem(isDescribed ? "Edit Description" : "Add Description") { model.describing = note.id })
+        }
         if let note = model.shownNote(pane.tab.noteID), case .topic(let topic)? = model.store.subject(of: note) {
             if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-            model.topicMenuItems(topic, under: model.store.topicTree.parents(of: topic).first, isOpen: true).forEach(menu.addItem)
+            model.topicMenuItems(topic, isOpen: true).forEach(menu.addItem)
         }
         // Last, when the split button has no room.
         if includesSplit {

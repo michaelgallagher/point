@@ -8,31 +8,28 @@ import Foundation
 /// ```json
 /// { "topics": {
 ///     "Design": {},
-///     "Service design": { "partOf": ["Design"] } } }
+///     "Service design": { "partOf": "Design" } } }
 /// ```
 ///
-/// Each topic is there once, by name, with what it's part of: two devices' changes to different
-/// topics can both be kept, and a topic can be part of two. One that's there and part of nothing
-/// is at the top level; one that isn't there has yet to be given a place. Names match whatever
-/// their case.
+/// Each topic is there once, by name, with the one topic it's part of, so two devices' changes
+/// to different topics can both be kept. One that's there and part of nothing is at the top
+/// level; one that isn't there has yet to be given a place. Names match whatever their case.
 public struct TopicTree: Codable, Equatable, Sendable {
     public static let path = ".point/topics.json"
     /// The property the tree is of.
     public static let property = "topics"
 
     public struct Topic: Codable, Equatable, Sendable {
-        public var partOf: [String]
+        public var partOf: String?
 
-        public init(partOf: [String] = []) { self.partOf = partOf }
+        public init(partOf: String? = nil) { self.partOf = partOf }
 
+        /// (Lists of what it's part of were written once, when it could be more than one: the first.)
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
-            partOf = try container.decodeIfPresent([String].self, forKey: .partOf) ?? []
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            if !partOf.isEmpty { try container.encode(partOf, forKey: .partOf) }
+            if let list = try? container.decode([String].self, forKey: .partOf) { partOf = list.first } else {
+                partOf = try container.decodeIfPresent(String.self, forKey: .partOf)
+            }
         }
 
         private enum CodingKeys: CodingKey { case partOf }
@@ -75,17 +72,16 @@ public struct TopicTree: Codable, Equatable, Sendable {
         var names: [String: String] = [:]
         /// In alphabetical order; "" for the top level.
         var children: [String: [String]] = [:]
-        var parents: [String: [String]] = [:]
+        var parent: [String: String] = [:]
 
         init(_ topics: [String: Topic]) {
             // (In order, so of two spellings of one name the same one is always taken.)
             for name in topics.keys.sorted(by: >) { names[name.lowercased()] = name }
             for (key, name) in names {
-                var seen: Set<String> = [key]
                 // A parent that isn't in the tree (taken out by hand) counts for nothing.
-                let above = (topics[name]?.partOf ?? []).compactMap { names[$0.lowercased()] }.filter { seen.insert($0.lowercased()).inserted }
-                parents[key] = above
-                for parent in above.isEmpty ? [""] : above { children[parent.lowercased(), default: []].append(name) }
+                let above = (topics[name]?.partOf?.lowercased()).flatMap { $0 == key ? nil : names[$0] }
+                parent[key] = above
+                children[above?.lowercased() ?? "", default: []].append(name)
             }
             for key in children.keys { children[key]!.sort { $0.localizedStandardCompare($1) == .orderedAscending } }
         }
@@ -102,30 +98,28 @@ public struct TopicTree: Codable, Equatable, Sendable {
     /// The topics directly in one, or at the top level (nil), by name.
     public func children(of name: String?) -> [String] { lookup.children[name?.lowercased() ?? ""] ?? [] }
     /// What a topic is directly part of.
-    public func parents(of name: String) -> [String] { lookup.parents[name.lowercased()] ?? [] }
+    public func parent(of name: String) -> String? { lookup.parent[name.lowercased()] }
 
     /// Every topic nested in one, at any depth, each once.
-    public func nested(in name: String) -> [String] { reached(from: name) { children(of: $0) } }
-    /// Everything a topic is part of, at any height, each once.
-    public func above(_ name: String) -> [String] { reached(from: name) { parents(of: $0) } }
-
     /// (A file changed by hand could have a topic inside itself: each is gone through once.)
-    private func reached(from name: String, _ next: (String) -> [String]) -> [String] {
-        var seen: Set<String> = [name.lowercased()], found: [String] = [], waiting = next(name)
+    public func nested(in name: String) -> [String] {
+        var seen: Set<String> = [name.lowercased()], found: [String] = [], waiting = children(of: name)
         while !waiting.isEmpty {
             let topic = waiting.removeFirst()
             guard seen.insert(topic.lowercased()).inserted else { continue }
             found.append(topic)
-            waiting += next(topic)
+            waiting += children(of: topic)
         }
         return found
     }
 
-    /// The way down to a topic from the top level, itself not included: by the first thing each
-    /// is part of.
+    /// Everything a topic is part of, the nearest first.
+    public func above(_ name: String) -> [String] { path(to: name).reversed() }
+
+    /// The way down to a topic from the top level, itself not included.
     public func path(to name: String) -> [String] {
         var path: [String] = [], seen: Set<String> = [name.lowercased()], at = name
-        while let parent = parents(of: at).first, seen.insert(parent.lowercased()).inserted {
+        while let parent = parent(of: at), seen.insert(parent.lowercased()).inserted {
             path.insert(parent, at: 0)
             at = parent
         }
@@ -168,50 +162,26 @@ public struct TopicTree: Codable, Equatable, Sendable {
     }
 
     /// Makes a topic part of another, or puts it at the top level (nil), in place of what it was
-    /// part of: all of that, or just `old`, where it's part of two. Both are added to the tree
-    /// if they're not in it. False if it can't be.
+    /// part of. Both are added to the tree if they're not in it. False if it can't be.
     @discardableResult
-    public mutating func put(_ name: String, in parent: String?, insteadOf old: String? = nil) -> Bool {
+    public mutating func put(_ name: String, in parent: String?) -> Bool {
         let name = spelling(name) ?? Self.cleaned(name)
         let parent = parent.map { spelling($0) ?? Self.cleaned($0) }
         guard !name.isEmpty, parent?.isEmpty != true, parent.map({ canPut(name, in: $0) }) ?? true else { return false }
         var changed = topics
-        var topic = changed[name] ?? Topic()
-        var above = parents(of: name)
-        if let old, let index = above.firstIndex(where: { $0.caseInsensitiveCompare(old) == .orderedSame }) {
-            above.remove(at: index)
-            if let parent, !above.contains(parent) { above.insert(parent, at: index) }
-        } else {
-            above = parent.map { [$0] } ?? []
-        }
-        topic.partOf = above
-        changed[name] = topic
+        changed[name] = Topic(partOf: parent)
         if let parent, changed[parent] == nil { changed[parent] = Topic() }
         topics = changed
-        return true
-    }
-
-    /// Makes a topic part of another as well as what it's part of already.
-    @discardableResult
-    public mutating func add(_ name: String, to parent: String) -> Bool {
-        let above = parents(of: name)
-        guard !above.contains(where: { $0.caseInsensitiveCompare(parent) == .orderedSame }) else { return true }
-        guard put(name, in: parent), let name = spelling(name), let parent = spelling(parent) else { return false }
-        topics[name]?.partOf = above + [parent]
         return true
     }
 
     /// Takes a topic out of the tree. What was directly in it is part of what it was part of.
     public mutating func remove(_ name: String) {
         guard let name = spelling(name) else { return }
-        let above = parents(of: name), below = children(of: name)
+        let above = parent(of: name), below = children(of: name)
         var changed = topics
         changed[name] = nil
-        for child in below {
-            var next = parents(of: child).filter { $0 != name }
-            for parent in above where !next.contains(parent) && parent != child { next.append(parent) }
-            changed[child]?.partOf = next
-        }
+        for child in below { changed[child]?.partOf = above == child ? nil : above }
         topics = changed
     }
 
@@ -223,11 +193,9 @@ public struct TopicTree: Codable, Equatable, Sendable {
         let kept = existing ?? new
         var changed = topics
         let moved = changed.removeValue(forKey: name) ?? Topic()
-        for (key, topic) in changed {
-            var seen: Set<String> = []
-            changed[key]?.partOf = topic.partOf.map { $0.caseInsensitiveCompare(name) == .orderedSame ? kept : $0 }
-                .filter { $0.lowercased() != key.lowercased() && seen.insert($0.lowercased()).inserted }
-        }
+        for (key, topic) in changed where topic.partOf?.caseInsensitiveCompare(name) == .orderedSame { changed[key]?.partOf = kept }
+        // The one it's joining, if that was somewhere in it, takes its place.
+        if let existing, nested(in: name).contains(existing) { changed[existing]?.partOf = moved.partOf }
         if existing == nil { changed[new] = moved }
         topics = changed
     }
@@ -239,7 +207,7 @@ public struct TopicTree: Codable, Equatable, Sendable {
         var tree = self
         let new = other.topics.keys.filter { !contains($0) }.sorted()
         for name in new { tree.topics[name] = Topic() }
-        for name in new { for parent in other.parents(of: name) { tree.add(name, to: parent) } }
+        for name in new { if let parent = other.parent(of: name) { tree.put(name, in: parent) } }
         return tree
     }
 

@@ -114,7 +114,8 @@ struct PropertiesStrip: View {
             // Bookmarked, said between the properties and what's related.
             BookmarkReadout(store: model.store, note: session.note.id)
             // What's related to it, and what came before: under the summary, or the rows when open.
-            RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID)
+            // (Not on a topic's or person's page, which lists its notes itself.)
+            if model.store.subject(of: session.note) == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID) }
             // Drawn like a horizontal rule in the note: one point, the separator colour.
             if isExpanded {
                 Rectangle()

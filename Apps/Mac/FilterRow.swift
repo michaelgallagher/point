@@ -511,7 +511,7 @@ private struct PropertyValuesList: View {
         let unplaced = choices.values.map(\.value).filter { !tree.contains($0) }
         guard words.isEmpty else {
             return sorted(tree.names + unplaced).filter { name in words.allSatisfy { name.lowercased().contains($0) } }.map {
-                Row(value: $0, label: $0, count: counts[$0.lowercased()] ?? 0, place: tree.parents(of: $0).first)
+                Row(value: $0, label: $0, count: counts[$0.lowercased()] ?? 0, place: tree.parent(of: $0))
             }
         }
         var rows: [Row] = []
