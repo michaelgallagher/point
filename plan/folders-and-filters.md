@@ -61,7 +61,7 @@ From the recording of Rex: a compact panel under its button in the top bar; one 
 5. Properties as chips, and `updated` kept by Point. *Built 22 December. The type's template sets the order, and at most three missing ones are asked for: the date, lists, people and choices. `created`, `updated`, a repeated title and empty properties stay in the table (⌥⌘P).*
 6. The palette. *Built 22 December: a compact panel under the note's bar, in its middle (no button: ⌘E), with a footer of keys and Change Keybinding (⌘↩). ⌘1 to ⌘4 still narrow it, and a menu in the field shows them. A start page keeps the roomier version. Not done: submenus beside the palette; a further step still replaces the list.*
 
-Later: the iPhone; the look. The topic page isn't settled: another round on its header, its nested topics, the "…" menu, and the list of notes at the bottom.
+Later: the iPhone; the look. The topic page isn't settled: another round on its header, its nested topics, the "…" menu, and the list of notes at the bottom. The topics list needs one too: with this much nesting, its levels need clearer typography and a better design.
 
 ## After the plan
 
