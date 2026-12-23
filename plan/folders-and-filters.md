@@ -95,5 +95,6 @@ Later: the iPhone; the look.
 - **Looks in titles, text and properties,** in the place shown, together with the filters: Meeting and "service design" finds meetings with both words. It had only looked in titles. Words can come in any order, each the start of a word; words in quotes are found together, in order (`FilterText.text`, `SearchIndex.match(for:)`).
 - **Titles first:** notes with the words in their titles are under "In titles", the rest under "In text", each showing the words where they were found (`SearchIndex.snippet`). With only one sort, the list is headed by date as usual.
 - **Suggestions go by the last few words together,** not only the last one, so "service design" and "line " (with a space) offer the topics they start. An exact name comes first.
+- **Return keeps the words typed as a chip,** and empties the field for more: every chip must be in the note, and a chip of several words is any order unless quoted. Clicking it offers Leave Out (`-word`, which can be typed too). With nothing typed, Return opens the first note, as it did.
 - **Not yet:** misspelt words, which the palette forgives. Each letter typed holds the app for about 35 to 100 ms on a vault of 3,600 notes, about as before: most of it is making the visible rows again.
 - Inbox's count under its title was the whole vault's.

@@ -202,7 +202,9 @@ extension VaultModel {
 
     /// Everything filtering the list, as terms to keep.
     var termsToSave: [String] {
-        FilterText.withoutIdleMatchingAll(filterTokens + (showsOnlyUnread ? ["is:unread"] : []) + FilterText.tokens(noteFilter))
+        let typed = FilterText.splitting(noteFilter, finished: true) { self.isProperty($0) }
+        return FilterText.withoutIdleMatchingAll(filterTokens + (showsOnlyUnread ? ["is:unread"] : []) + typed.terms
+            + [FilterText.term(words: typed.rest)].compactMap { $0 })
     }
 
     /// Where a filter saved here would look, and what else makes it this place's (a tag, a

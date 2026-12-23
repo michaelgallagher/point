@@ -391,6 +391,8 @@ enum DebugSnapshots {
                         Trace.mark("filters: typing \(model.window?.firstResponder is NSText), can clear \(model.canClearFilters), save \(model.canSaveFilter), suggests \(model.filterSuggestions().map(\.label))")
                     case "unread": model.toggleOnlyUnread()
                     case "type": model.noteFilter = rest
+                    case "return": model.takeTypedTerms(finished: true); _ = model.takeTypedWords() // As Return in the search field.
+                    case "turn": if let term = model.filterTokens.last { model.filterTokens[model.filterTokens.count - 1] = FilterText.toggled(term) }
                     case "choices":
                         Task {
                             let asked = Date()

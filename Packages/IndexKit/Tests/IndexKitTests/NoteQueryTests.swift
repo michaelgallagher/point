@@ -224,6 +224,25 @@ struct FilterTextTests {
         #expect(!read("service design").isInTitle("Design of things"))
     }
 
+    @Test func wordsStackAsTerms() {
+        #expect(FilterText.term(words: "  TPP ") == "TPP")
+        #expect(FilterText.term(words: "service  design") == "service design")
+        #expect(FilterText.term(words: "10:30 standup") == "\"10:30 standup\"")
+        #expect(FilterText.term(words: "\"org des") == "\"org des\"")
+        #expect(FilterText.term(words: " - ") == nil)
+        // Kept with what's typed next, every word is wanted.
+        #expect(read("TPP service design").text == .text("TPP service design"))
+        #expect(FilterText.label(of: "service design") == "service design")
+        #expect(FilterText.label(of: "\"10:30 standup\"") == "\"10:30 standup\"")
+        // Left out: several words, together.
+        #expect(FilterText.toggled("TPP") == "-TPP")
+        #expect(FilterText.toggled("service design") == "-\"service design\"")
+        #expect(FilterText.label(of: "-\"service design\"") == "Not service design")
+        #expect(read("-TPP care").filters == [.not(.text("TPP"))])
+        #expect(read("-TPP care").words == "care")
+        #expect(read("Plans - draft").words == "Plans - draft")
+    }
+
     @Test func suggestsForTheLastWordsTogether() {
         func phrases(_ text: String) -> [String] { FilterText.phrases(endingIn: text).map(\.phrase) }
         #expect(phrases("service design") == ["service design", "design"])

@@ -14,7 +14,8 @@ import VaultKit
 /// - `has:property`, given a value; `in:folder`; `title:`, `folder:` and `tag:` as facts;
 /// - `is:unread` and `is:read`, by each kind's `read` property (worked out by the app);
 /// - `@today`, `@yesterday`, `@thisweek`, `@thismonth`, `@thisyear`, `@7d`: edited then;
-/// - `-` before any of these turns it round (`-#draft`, `-has:read`).
+/// - `-` before any of these turns it round (`-#draft`, `-has:read`, `-invoice`: without that
+///   word anywhere).
 /// Terms for different things all apply; two or more for the same property (`status:draft
 /// status:idea`), or two or more tags, are either one, unless `all:status` (or `all:tags`)
 /// says a note must have every one.
@@ -49,6 +50,8 @@ public struct FilterText: Equatable, Sendable {
             let negated = body.hasPrefix("-") && body.count > 1
             if negated { body.removeFirst() }
             switch Self.term(body, now: now, calendar: calendar, isProperty: isProperty) {
+            case .word where negated && !Fuzzy.words(body).isEmpty:
+                filters.append(.not(.text(body)))
             case .word:
                 words.append(Self.unquoted(token))
                 written.append(token)
@@ -344,9 +347,29 @@ extension FilterText {
         !name.isEmpty && !name.contains(where: { $0.isWhitespace || ":=<>\"#@-".contains($0) })
     }
 
-    /// The term turned round: `#draft` and `-#draft`.
+    /// Words kept as a term of their own (`TPP`, `service design`), to look for with whatever's
+    /// typed next: all of them, in any order. In quotes if they'd read as something else
+    /// (`10:30`). Nil without any.
+    public static func term(words text: String) -> String? {
+        let words = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !Fuzzy.words(words).isEmpty else { return nil }
+        // Quotes left open are closed, or they'd take in the next term.
+        if words.contains("\"") { return words.count { $0 == "\"" } % 2 == 0 ? words : words + "\"" }
+        return words.contains { marks.contains($0) } || "#@-".contains(words.first!) ? "\"\(words)\"" : words
+    }
+
+    /// Whether a term is only words, not about a tag, a property or a time.
+    private static func isWords(_ term: String) -> Bool {
+        let body = term.hasPrefix("-") ? term.dropFirst() : term[...]
+        guard let first = body.first else { return false }
+        return first == "\"" || (!"#@".contains(first) && !body.contains { marks.contains($0) })
+    }
+
+    /// The term turned round: `#draft` and `-#draft`. (Several words are left out together:
+    /// `-"service design"`.)
     public static func toggled(_ term: String) -> String {
-        term.hasPrefix("-") ? String(term.dropFirst()) : "-" + term
+        if term.hasPrefix("-") { return String(term.dropFirst()) }
+        return "-" + (isWords(term) && term.contains(" ") ? "\"\(unquoted(term))\"" : term)
     }
 
     /// The edited-when terms, in order, with what they say.
@@ -361,6 +384,7 @@ extension FilterText {
         let negated = term.hasPrefix("-") && term.count > 1
         let body = negated ? String(term.dropFirst()) : term
         func capitalised(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+        if isWords(term) { return negated ? "Not " + unquoted(body) : body }
         if body.hasPrefix("#") { return negated ? "Not " + body : body }
         if body.hasPrefix("@") {
             let word = String(body.dropFirst()).lowercased()

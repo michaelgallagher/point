@@ -618,7 +618,7 @@ private struct FilterField: View {
             }
             field
         }
-        .help("Search titles and text, or pick a tag, a property's value or a time as you type")
+        .help(atTop ? "Search titles and text. Return keeps the words as a filter, to add more." : "Search titles and text, or pick a tag, a property's value or a time as you type")
         // Backspace in an empty field takes the last token away. (The text field takes the
         // key before `onKeyPress` would see it.)
         .onAppear {
@@ -652,8 +652,16 @@ private struct FilterField: View {
                     .focused(isFocused)
                     .frame(minWidth: 40)
                     .onSubmit {
+                        let typed = model.noteFilter.contains { !$0.isWhitespace }
                         model.takeTypedTerms(finished: true)
-                        onSubmit()
+                        // At the top, what's typed becomes a chip, and the field is ready for
+                        // more; with nothing typed, Return opens the first note.
+                        if atTop, typed {
+                            _ = model.takeTypedWords()
+                            DispatchQueue.main.async { isFocused.wrappedValue = true }
+                        } else {
+                            onSubmit()
+                        }
                     }
                     .onKeyPress(.downArrow) {
                         if dismissed { dismissed = false; return .handled }

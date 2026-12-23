@@ -1800,6 +1800,15 @@ final class VaultModel: ObservableObject {
         noteFilter = split.rest
     }
 
+    /// Makes a token of the words typed (Return), to type more to look for with them. False if
+    /// there are none.
+    func takeTypedWords() -> Bool {
+        guard let term = FilterText.term(words: noteFilter) else { return false }
+        addFilterToken(term)
+        noteFilter = ""
+        return true
+    }
+
     /// Clears the field: tokens and text.
     func clearFilter() {
         filterTokens = []
