@@ -1157,7 +1157,7 @@ final class VaultModel: ObservableObject {
         guard panes.indices.contains(pane) else { return false }
         let tab = panes[pane].tab
         let stack = back ? tab.backStack : tab.forwardStack
-        return stack.contains { id in id != tab.noteID && notes.contains { $0.id == id } }
+        return stack.contains { id in id != tab.noteID && canShow(id) }
     }
 
     /// A note moved or was renamed (perhaps from another window): keep showing it.
@@ -1211,7 +1211,7 @@ final class VaultModel: ObservableObject {
         var tab = panes[activePane].tab
         while let id = back ? tab.backStack.popLast() : tab.forwardStack.popLast() {
             // Skip notes deleted since, and the one already showing.
-            guard id != tab.noteID, notes.contains(where: { $0.id == id }) else { continue }
+            guard id != tab.noteID, canShow(id) else { continue }
             if let current = tab.noteID {
                 if back { tab.forwardStack.append(current) } else { tab.backStack.append(current) }
             }
@@ -1219,7 +1219,7 @@ final class VaultModel: ObservableObject {
                 var other = panes[p].tabs[t]
                 other.noteID = nil
                 while let previous = other.backStack.popLast() {
-                    if previous != id, notes.contains(where: { $0.id == previous }), location(of: previous) == nil, previous != tab.noteID {
+                    if previous != id, canShow(previous), location(of: previous) == nil, previous != tab.noteID {
                         other.noteID = previous
                         break
                     }
@@ -1356,6 +1356,9 @@ final class VaultModel: ObservableObject {
         case .note(let target):
             if let note = resolver.resolve(wikiTarget: target, from: sourceID) {
                 show(note.id)
+            } else if store.isTopic(TopicTree.name(in: "[[\(target)]]")) {
+                // A topic with no note of its own has its page: no empty note is made.
+                show(TopicPageID.id(of: store.topicSpelling(TopicTree.name(in: "[[\(target)]]"))))
             } else if let id = store.createLinkedNote(named: target) {
                 show(id)
             } else {
@@ -1380,6 +1383,8 @@ final class VaultModel: ObservableObject {
     @Published var renaming: Note?
     /// A property, value or tag being renamed across the vault, while that sheet is showing.
     @Published var renamingAcrossVault: VaultStore.VaultRename?
+    /// A change to the topic tree asked for from a menu, to choose a topic for.
+    @Published var editingTopics: TopicEdit?
     /// Whether the sheet listing the images no note shows is up.
     @Published var isShowingUnusedImages = false
     /// Where a new folder is being made, while the New Folder sheet is showing.

@@ -106,4 +106,7 @@ A note on Service maps has only that topic. That it's also on Design comes from 
 - Filtering by a topic finds everything nested in it, in the filter row, saved filters and typed terms (`topics=Design`). Part of a name (`topics:design`) is still only that.
 - The file is flat, a topic to an entry with what it's `partOf`, so two devices' changes to different topics are both kept. A topic can be part of two, never of itself.
 - Renaming a topic, in Point or elsewhere, renames it in the tree.
-- To come: the tree in the sidebar, under Topics; a page for each topic, with a note or without; choosing what a new topic is part of; the iPhone.
+- **In the sidebar:** the Topics folder's list is the tree, unfolding, then the topics that aren't in it (folded), then the folder's other notes. Topics are dragged onto the one they're part of, or moved from their menu. In a sidebar too narrow for a name and its count, the count goes.
+- **A topic's page** opens in a tab, whether or not the topic has a note: where it is, what it's about in a line, its nested topics, and its notes under the nested topic each is on. A link to a topic with no note opens its page, rather than making an empty note.
+- **A new topic**, in a note's Topics chip, is a step of its own that asks what it's part of. (In the full list of properties one can still be typed; it's then not in the tree until it's placed.)
+- To come: the iPhone; a vault with no Topics folder, which has nowhere to show the tree; topics' pages as results in the palette.

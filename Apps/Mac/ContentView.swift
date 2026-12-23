@@ -169,6 +169,9 @@ struct ContentView: View {
         .sheet(item: $model.renamingAcrossVault) { rename in
             RenameAcrossVaultSheet(rename: rename, store: model.store, model: model)
         }
+        .sheet(item: $model.editingTopics) { edit in
+            TopicChooser(edit: edit, isPopover: false)
+        }
         .sheet(isPresented: $model.isShowingUnusedImages) {
             UnusedImagesSheet()
         }

@@ -200,6 +200,7 @@ private struct NoteHeader: View {
                 BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
                 RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true)
             }
+            TopicReadout(model: model, note: session.note, paneID: paneID)
             if offersTemplates, session.isEmpty {
                 TemplateChoices(session: session)
             }

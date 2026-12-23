@@ -1024,6 +1024,7 @@ struct PaletteCommand {
             PaletteCommand(name: "Enclosing Folder", shortcut: ShortcutStore.shared.label(for: .enclosingFolder)) { model.goUp() },
             PaletteCommand(name: "Find Unused Images…", shortcut: nil) { model.isShowingUnusedImages = true },
         ]
+        if model.store.topicsPlace != nil { commands.append(PaletteCommand(name: "Topic Tree", shortcut: nil) { model.showTopicTree() }) }
         // A new note of each kind ("New Meeting"), and of each of its templates after the
         // first ("New Meeting: 1-1").
         for kind in model.store.kinds.offered {

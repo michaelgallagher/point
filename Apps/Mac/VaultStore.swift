@@ -964,8 +964,9 @@ final class VaultStore: ObservableObject {
             topicsBeforeRename = nil
             if case .value(let name, let value) = rename, name.lowercased() == TopicTree.property {
                 let before = topicTree
-                topicRenamed(TopicTree.name(in: value), to: TopicTree.name(in: new))
-                if topicTree != before { topicsBeforeRename = (before, topicTree) }
+                let names = (old: TopicTree.name(in: value), new: TopicTree.name(in: new))
+                topicRenamed(names.old, to: names.new)
+                topicsBeforeRename = (names.old, names.new, before, topicTree)
             }
             lastVaultChange = change.edits.isEmpty ? nil : change
             let count = change.edits.count
@@ -983,8 +984,9 @@ final class VaultStore: ObservableObject {
         NotificationCenter.default.post(name: .pointSaveNow, object: self)
         Task {
             let missed = await Task.detached(priority: .userInitiated) { VaultChanges.undo(change) }.value
-            if let trees = topicsBeforeRename, topicTree == trees.after {
-                changeTopics("Couldn’t put the topic back in the topic tree") { $0 = trees.before }
+            if let renamed = topicsBeforeRename {
+                if topicTree == renamed.after { changeTopics("Couldn’t put the topic back in the topic tree") { $0 = renamed.before } }
+                NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": TopicPageID.id(of: renamed.new), "new": TopicPageID.id(of: renamed.old)])
             }
             topicsBeforeRename = nil
             vaultChangeNotice = VaultChangeNotice(text: missed.isEmpty ? "Undone" : "Undone, except in \(missed.count == 1 ? "1 note" : "\(missed.count) notes") changed since",
@@ -1732,6 +1734,7 @@ final class VaultStore: ObservableObject {
     /// A note opened on purpose (not restored at launch, nor gone back or forward to), and
     /// what had been typed to find it, if it was a search result.
     func noteOpened(_ id: Note.ID, searchedFor query: String? = nil) {
+        guard TopicPageID.topic(of: id) == nil else { return } // Not a note.
         pendingOpenTask?.cancel()
         pendingOpen = (id, Date(), query.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 })
         pendingOpenTask = Task { [weak self] in
@@ -2570,7 +2573,16 @@ final class VaultStore: ObservableObject {
     /// Which topics are part of which (`.point/topics.json`).
     @Published private(set) var topicTree = TopicTree() { didSet { listVersion += 1; topicCountsCache = nil } }
     /// Each note's topics, by name, as its links show them: from the index, after each change to it.
-    @Published private(set) var topicsByNote: [Note.ID: [String]] = [:] { didSet { topicCountsCache = nil } }
+    @Published private(set) var topicsByNote: [Note.ID: [String]] = [:] {
+        didSet {
+            listVersion += 1
+            topicCountsCache = nil
+            topicNames = [:]
+            for topic in topicsByNote.values.joined() where topicNames[topic.lowercased()] == nil { topicNames[topic.lowercased()] = topic }
+        }
+    }
+    /// The topics notes are on, by their names in lower case, as one of the notes spells each.
+    private(set) var topicNames: [String: String] = [:]
     private var topicCountsCache: [String: Int]?
 
     /// How many notes are on each topic (in lower case), or on anything nested in it.
@@ -2579,6 +2591,52 @@ final class VaultStore: ObservableObject {
         let counts = topicTree.counts(ofNotes: topicsByNote.values)
         topicCountsCache = counts
         return counts
+    }
+
+    /// What a topic's page lists.
+    struct TopicContent {
+        struct Group: Identifiable {
+            /// The topic itself, or one directly nested in it.
+            let topic: String
+            var notes: [Note]
+            var id: String { topic.lowercased() }
+        }
+        /// Its own note.
+        var note: Note?
+        /// The notes on it, then on each topic nested in it (or anything nested in that): each
+        /// note once.
+        var groups: [Group]
+        var count: Int { groups.reduce(0) { $0 + $1.notes.count } }
+    }
+
+    /// A topic's notes, newest first, as last worked out while nothing's changed.
+    func topicContent(_ topic: String) -> TopicContent {
+        if topicContents.version != listVersion { topicContents = (listVersion, [:]) }
+        if let known = topicContents.of[topic] { return known }
+        let started = Date()
+        defer { Trace.mark("topic page of \(topic) in \(String(format: "%.1f", Date().timeIntervalSince(started) * 1000)) ms") }
+        var groups = [TopicContent.Group(topic: topic, notes: [])], groupOf: [String: Int] = [:]
+        for child in topicTree.children(of: topic) {
+            for name in [child] + topicTree.nested(in: child) where groupOf[name.lowercased()] == nil { groupOf[name.lowercased()] = groups.count }
+            groups.append(.init(topic: child, notes: []))
+        }
+        groupOf[topic.lowercased()] = 0
+        for (id, topics) in topicsByNote {
+            guard let group = topics.compactMap({ groupOf[$0.lowercased()] }).min(), let note = notesByID[id] else { continue }
+            groups[group].notes.append(note)
+        }
+        for at in groups.indices { groups[at].notes.sort { sort == .created ? $0.created > $1.created : $0.modified > $1.modified } }
+        let content = TopicContent(note: topicNote(topic), groups: groups.filter { !$0.notes.isEmpty })
+        topicContents.of[topic] = content
+        return content
+    }
+
+    private var topicContents: (version: Int, of: [String: TopicContent]) = (-1, [:])
+
+    /// A topic as notes write it: `[[Housing]]`, where most link it.
+    func writtenTopic(_ name: String) -> String {
+        (propertyValues[TopicTree.property] ?? []).filter { TopicTree.name(in: $0.value).caseInsensitiveCompare(name) == .orderedSame }
+            .max { $0.count < $1.count }?.value ?? "[[\(name)]]"
     }
 
     private func refreshTopics() async {
@@ -2662,13 +2720,15 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    /// The tree before a topic was renamed across the vault, and after, for its Undo.
-    private var topicsBeforeRename: (before: TopicTree, after: TopicTree)?
+    /// A topic renamed across the vault, with the tree before and after, for its Undo.
+    private var topicsBeforeRename: (old: String, new: String, before: TopicTree, after: TopicTree)?
 
     /// A topic's place in the tree follows its new name.
     private func topicRenamed(_ old: String, to new: String) {
-        guard topicTree.contains(old), old != new else { return }
-        changeTopics("Couldn’t rename the topic in the topic tree") { $0.rename(old, to: new) }
+        guard old != new, isTopic(old) else { return }
+        if topicTree.contains(old) { changeTopics("Couldn’t rename the topic in the topic tree") { $0.rename(old, to: new) } }
+        // Its page, if it's open, too.
+        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": TopicPageID.id(of: old), "new": TopicPageID.id(of: new)])
     }
 
     /// The values a property's value takes in, as well as itself: the topics nested in one.

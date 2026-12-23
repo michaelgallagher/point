@@ -2096,6 +2096,22 @@ final class FrameLog: NSObject {
     // the keyboard, text typed at the note's end or over a phrase, and the
     // start of the note as it is.
     case "open": model.selection = rest
+    case "topic": model.openTopic(rest)
+    case "renametopic": // "Forms>Form design", in every note that has it; "undotopic" undoes it.
+        let parts = rest.split(separator: ">").map(String.init)
+        model.store.rename(.value(property: "topics", value: model.store.writtenTopic(parts[0])), to: "[[\(parts[1])]]")
+    case "undotopic": model.store.undoLastVaultChange()
+    case "topiccount": Trace.mark("topic \(rest): \(model.store.topicCounts[rest.lowercased()] ?? 0) notes, in \(model.store.topicTree.path(to: rest)), in tree \(model.store.topicTree.contains(rest)), open \(model.selection ?? "-")")
+    case "picker": NotificationCenter.default.post(name: .init("PointDebugPicker"), object: rest)
+    case "unfold": // "Design" or "Design>Service design", in the topic tree.
+        let path = rest.split(separator: ">").map(String.init), key = "expandedSidebarFolders"
+        let open = Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init)).union([VaultModel.expansionKey(topic: path.last!, above: path.dropLast())])
+        UserDefaults.standard.set(open.sorted().joined(separator: "\n"), forKey: key)
+    case "moving": model.editingTopics = .move(rest, from: nil)
+    case "perform": // "Forms>Design": Forms made part of Design.
+        let parts = rest.split(separator: ">").map(String.init)
+        model.perform(.move(parts[0], from: nil), with: parts.count > 1 ? parts[1] : nil)
+        Trace.mark("now \(model.store.topicTree.path(to: parts[0]) + [parts[0]])")
     case "popover": // A picture of the popover open now, to the file named.
         DebugSnapshots.save(model.window?.childWindows?.first, to: URL(fileURLWithPath: rest))
     case "topics": // What the note being worked on has for topics, in its text.

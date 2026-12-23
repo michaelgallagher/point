@@ -166,6 +166,10 @@ extension VaultModel {
         // A saved filter as saved: just what it finds.
         let isAsSaved = place.isSaved && !savedFilterChanged
         let count = isAsSaved ? shown ?? noteCount(of: place) : place.isSaved || place == .allNotes ? filterScope.count : noteCount(of: place)
+        if place == store.topicsPlace, !isFiltering, !showsOnlyUnread {
+            let topics = store.topicTree.names.count
+            return topics == 1 ? "1 topic" : "\(topics.formatted()) topics"
+        }
         let noun = switch place {
         case .trash: count == 1 ? "item" : "items"
         case .types: count == 1 ? "type" : "types"
@@ -482,6 +486,7 @@ struct PaneTabs: View {
     /// note is in. None for a blank tab.
     static func tooltip(title: String, noteID: Note.ID?) -> String {
         guard let noteID else { return "" }
+        if TopicPageID.topic(of: noteID) != nil { return title + "\nTopic" }
         let folder = (noteID as NSString).deletingLastPathComponent
         return folder.isEmpty ? title : "\(title)\n\(folder)"
     }
@@ -505,7 +510,7 @@ struct PaneTabs: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? "New tab" }
+            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? TopicPageID.topic(of: $0.noteID) ?? "New tab" }
             let layout = TabLayout(titles: titles)
             let shown = min(layout.rowWidth, geometry.size.width)
             let _ = scroll.measure(shown: shown, rowWidth: layout.rowWidth)
