@@ -311,7 +311,9 @@ struct SubjectNotesList: View {
     /// The groups whose notes all show, not only the latest.
     @State private var whole: Set<String> = []
 
-    private static let latest = 8
+    /// How many of each group's notes show at first: fewer under each nested topic, as there
+    /// can be twenty of those, and every row is drawn as the note opens.
+    private static func latest(of group: VaultStore.SubjectNotes.Group) -> Int { group.topic == nil ? 8 : 3 }
 
     var body: some View {
         if let subject = store.subject(of: note) {
@@ -341,7 +343,7 @@ struct SubjectNotesList: View {
     }
 
     @ViewBuilder private func notes(of group: VaultStore.SubjectNotes.Group) -> some View {
-        let shown = whole.contains(group.id) ? group.notes : Array(group.notes.prefix(Self.latest))
+        let shown = whole.contains(group.id) ? group.notes : Array(group.notes.prefix(Self.latest(of: group)))
         HStack(spacing: 0) {
             if let topic = group.topic {
                 TextButton(text: topic, help: "Open “\(topic)”") { model.openFromPage(model.pageID(ofTopic: topic), inPane: paneID) }
@@ -359,7 +361,7 @@ struct SubjectNotesList: View {
         ForEach(shown) { note in
             TopicNoteRow(note: note, topics: store.topicsByNote[note.id] ?? [], sort: model.sort) { model.openFromPage(note.id, inPane: paneID) }
         }
-        if group.notes.count > Self.latest {
+        if group.notes.count > Self.latest(of: group) {
             Button(shown.count < group.notes.count ? "Show all \(group.notes.count.formatted())" : "Show fewer") {
                 if whole.remove(group.id) == nil { whole.insert(group.id) }
             }

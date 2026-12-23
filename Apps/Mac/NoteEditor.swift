@@ -790,6 +790,13 @@ private struct EditorView: NSViewRepresentable {
         }
         textView.placeholder = "Write about \(subject.name)…"
         guard textView.footerView == nil else { return }
+        // Once the note itself is showing, so a long list doesn't hold it up.
+        guard textView.headerHeight > 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak textView] in
+                if let textView, textView.window != nil { updateSubject(of: textView) }
+            }
+            return
+        }
         let list = InNoteHostingView(rootView: SubjectNotesHost(model: model, note: session.note, paneID: paneID) { [weak textView] height in
             textView?.footerHeight = height
         })
