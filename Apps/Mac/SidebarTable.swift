@@ -652,14 +652,14 @@ struct SidebarTable: NSViewRepresentable {
                 rows = newRows
                 let context = heightContext(for: table), lines = secondLines()
                 NSAnimationContext.runAnimationGroup { animation in
-                    animation.duration = animated ? 0.2 : 0
+                    animation.duration = animated && !Motion.isReduced ? 0.2 : 0
                     switch folding {
                     case .inserted(let range):
                         shownHeights.insert(contentsOf: range.map { measuredHeight(ofRow: $0, in: table, context, secondLines: lines) }, at: range.lowerBound)
-                        table.insertRows(at: IndexSet(integersIn: range), withAnimation: animated ? [.slideDown, .effectFade] : [])
+                        table.insertRows(at: IndexSet(integersIn: range), withAnimation: animated && !Motion.isReduced ? [.slideDown, .effectFade] : [])
                     case .removed(let range):
                         shownHeights.removeSubrange(range)
-                        table.removeRows(at: IndexSet(integersIn: range), withAnimation: animated ? [.slideUp, .effectFade] : [])
+                        table.removeRows(at: IndexSet(integersIn: range), withAnimation: animated && !Motion.isReduced ? [.slideUp, .effectFade] : [])
                     }
                 }
                 // The row folded or unfolded, for its arrow.
@@ -678,7 +678,7 @@ struct SidebarTable: NSViewRepresentable {
                 table.reloadData(forRowIndexes: IndexSet(integersIn: 0..<rows.count), columnIndexes: [0])
                 if !changed.isEmpty {
                     NSAnimationContext.runAnimationGroup { context in
-                        context.duration = animated ? 0.25 : 0
+                        context.duration = animated && !Motion.isReduced ? 0.25 : 0
                         context.allowsImplicitAnimation = true
                         table.noteHeightOfRows(withIndexesChanged: changed)
                     }
@@ -689,7 +689,7 @@ struct SidebarTable: NSViewRepresentable {
             }
             do {
                 // Slide only when moving in or out of a level, not when picking from a tree.
-                if animated, placeChanged, parent.content == .everything, let layer = table.enclosingScrollView?.layer {
+                if animated, !Motion.isReduced, placeChanged, parent.content == .everything, let layer = table.enclosingScrollView?.layer {
                     let transition = CATransition()
                     transition.type = .push
                     transition.subtype = Self.isDeeper(place, than: shownPlace!) ? .fromRight : .fromLeft
@@ -933,7 +933,7 @@ struct SidebarTable: NSViewRepresentable {
             guard !NSEdgeInsetsEqual(targetInsets ?? scrollView.contentInsets, target) else { return }
             targetInsets = target
             let current = scrollView.contentInsets
-            guard parent.content == .notes, scrollView.window != nil, current.bottom == target.bottom,
+            guard parent.content == .notes, !Motion.isReduced, scrollView.window != nil, current.bottom == target.bottom,
                   abs(current.top - target.top) > 0.5 else {
                 insetLink?.invalidate()
                 insetLink = nil
@@ -1140,6 +1140,10 @@ struct SidebarTable: NSViewRepresentable {
                 return
             }
             guard let id = rows[table.selectedRow].noteID else { return }
+            // Found by its text: opened there.
+            if case .note = rows[table.selectedRow], model.showsMentions(id), let place = SearchPlace(typed: model.filterText.words) {
+                EditorSession.reveal(.match(place), in: id)
+            }
             model.selectFromList(model.store.opened(id))
         }
 

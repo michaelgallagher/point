@@ -13,8 +13,8 @@ struct ContentView: View {
         let style = model.browsingStyle
         return SidebarSplitView(
             controller: model.sidebarSplit,
-            sidebar: AnyView(sidebar.environmentObject(model).environmentObject(store).environmentObject(model.filterTools)),
-            detail: AnyView(detail.environmentObject(model).environmentObject(store)),
+            sidebar: AnyView(sidebar.respectsReduceMotion().environmentObject(model).environmentObject(store).environmentObject(model.filterTools)),
+            detail: AnyView(detail.respectsReduceMotion().environmentObject(model).environmentObject(store)),
             widths: style.sidebarWidths,
             widthKey: style.sidebarWidthKey,
             showsSidebar: model.showsNoteList

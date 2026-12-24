@@ -566,19 +566,25 @@ final class PhoneStore: ObservableObject {
 
     /// Where to take a note to as it opens (from its backlink, the link to the note it came
     /// from), until it's taken.
-    private var revealing: (id: Note.ID, range: NSRange)?
+    private var revealing: (id: Note.ID, range: NSRange?, match: SearchPlace?)?
 
     /// Opens a note linking to another, at the link.
     func open(_ backlink: Backlink) {
-        if backlink.range.location != NSNotFound { revealing = (backlink.noteID, backlink.range) }
+        if backlink.range.location != NSNotFound { revealing = (backlink.noteID, backlink.range, nil) }
         linkedRoute = .note(backlink.noteID)
     }
 
-    /// Where to show in a note being opened, if it was opened at a link.
-    func revealRange(for id: Note.ID) -> NSRange? {
+    /// Opens a note a search found by its text, at what it found.
+    func open(_ id: Note.ID, at place: SearchPlace) {
+        revealing = (id, nil, place)
+        linkedRoute = .note(id)
+    }
+
+    /// Where to show in a note being opened, if it was opened at a link or a search's match.
+    func revealRange(for id: Note.ID, in text: String) -> NSRange? {
         guard let revealing, revealing.id == id else { return nil }
         self.revealing = nil
-        return revealing.range
+        return revealing.range ?? revealing.match?.range(in: text, from: Frontmatter.parse(text).map { NSMaxRange($0.range) } ?? 0)
     }
 
     private func createLinkedNote(named target: String) -> Note.ID? {

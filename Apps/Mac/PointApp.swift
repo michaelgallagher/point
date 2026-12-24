@@ -67,6 +67,7 @@ struct WindowRoot: View {
 
     var body: some View {
         ContentView()
+            .respectsReduceMotion()
             .environmentObject(model)
             .environmentObject(store)
             .focusedSceneObject(model)

@@ -304,6 +304,32 @@ public final class PhoneTextView: UITextView {
         setContentOffset(CGPoint(x: contentOffset.x, y: min(max(top, -adjustedContentInset.top), bottom)), animated: false)
     }
 
+    /// Scrolls to a place found in the note, a third of the way down, and marks it for a moment.
+    public func reveal(_ range: NSRange) {
+        guard range.length > 0, NSMaxRange(range) <= textStorage.length else { return }
+        layOut(through: NSMaxRange(range))
+        let glyphs = pointLayoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let place = pointLayoutManager.boundingRect(forGlyphRange: glyphs, in: textContainer)
+        let y = place.minY + textContainerInset.top, visible = bounds.height - adjustedContentInset.top - adjustedContentInset.bottom
+        let bottom = max(contentSize.height - bounds.height + adjustedContentInset.bottom, -adjustedContentInset.top)
+        // In sight at the top already, it stays there.
+        if y > visible * 0.6 {
+            setContentOffset(CGPoint(x: contentOffset.x, y: min(max(y - adjustedContentInset.top - visible / 3, -adjustedContentInset.top), bottom)), animated: false)
+        }
+        var marks: [UIView] = []
+        pointLayoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: textContainer) { [textContainerInset] rect, _ in
+            let mark = UIView(frame: rect.offsetBy(dx: textContainerInset.left, dy: textContainerInset.top).insetBy(dx: -3, dy: -1))
+            mark.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.4)
+            mark.layer.cornerRadius = 5
+            mark.isUserInteractionEnabled = false
+            marks.append(mark)
+        }
+        for mark in marks {
+            addSubview(mark)
+            UIView.animate(withDuration: 0.5, delay: 1.2, options: [.allowUserInteraction]) { mark.alpha = 0 } completion: { _ in mark.removeFromSuperview() }
+        }
+    }
+
     public var showsMarkdown: Bool {
         get { styler.showsMarkdown }
         set {

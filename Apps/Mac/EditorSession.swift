@@ -13,7 +13,7 @@ extension Notification.Name {
     /// Asks note `userInfo["noteID"]` to apply the filled-in template `userInfo["text"]`
     /// (see `Templates.merge`).
     static let pointApplyTemplate = Notification.Name("PointApplyTemplate")
-    /// Asks note `userInfo["note"]` to select and show `userInfo["range"]` (see `EditorSession.reveal`).
+    /// Asks note `userInfo["note"]` to show the place waiting for it (see `EditorSession.reveal`).
     static let pointRevealRange = Notification.Name("PointRevealRange")
 }
 
@@ -256,16 +256,24 @@ final class EditorSession: NSObject, ObservableObject {
 
     // MARK: Showing a place in the note
 
+    /// A place to show: known, or found in the note's text once it's there (a search's match).
+    enum Place {
+        case range(NSRange)
+        case match(SearchPlace)
+    }
+
     /// Places to show in notes about to open, by note: taken as each one's text view arrives.
-    private static var pendingReveals: [Note.ID: NSRange] = [:]
+    private static var pendingReveals: [Note.ID: Place] = [:]
 
     /// Whether a place is waiting to be shown in note `id` as it opens.
     static func hasPendingReveal(in id: Note.ID) -> Bool { pendingReveals[id] != nil }
 
     /// Opens at `range` in note `id`: at once if it's open, or as soon as it opens.
-    static func reveal(_ range: NSRange, in id: Note.ID) {
-        pendingReveals[id] = range
-        NotificationCenter.default.post(name: .pointRevealRange, object: nil, userInfo: ["note": id, "range": NSValue(range: range)])
+    static func reveal(_ range: NSRange, in id: Note.ID) { reveal(.range(range), in: id) }
+
+    static func reveal(_ place: Place, in id: Note.ID) {
+        pendingReveals[id] = place
+        NotificationCenter.default.post(name: .pointRevealRange, object: nil, userInfo: ["note": id])
     }
 
     /// The property holding a place just shown (a link in the frontmatter), highlighted for
@@ -274,24 +282,32 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// Once the note's text is in its view (loading puts the cursor back at the top).
     private func applyPendingReveal() {
-        guard textView != nil, let range = Self.pendingReveals.removeValue(forKey: note.id) else { return }
-        show(range)
+        guard textView != nil, let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
+        show(place)
     }
 
     @objc private func revealFromNotification(_ notification: Notification) {
         guard notification.userInfo?["note"] as? Note.ID == note.id, isLoaded, textView != nil,
-              let range = (notification.userInfo?["range"] as? NSValue)?.rangeValue else { return }
-        Self.pendingReveals[note.id] = nil
-        show(range)
+              let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
+        show(place)
+    }
+
+    private func show(_ place: Place) {
+        switch place {
+        case .range(let range): show(range)
+        case .match(let match):
+            guard let textView, let range = match.range(in: textView.string, from: textView.bodyStart) else { return }
+            show(range, selects: false)
+        }
     }
 
     /// Shows and highlights a place, once the note is on screen and still: it's hidden until
     /// its header has its height, which then moves the text, and a highlight on a hidden view,
     /// or one that scrolls, doesn't show. A place in hidden frontmatter highlights its property.
-    private func show(_ range: NSRange, tries: Int = 30) {
+    private func show(_ range: NSRange, selects: Bool = true, tries: Int = 30) {
         guard let textView else { return }
         guard textView.window != nil, textView.alphaValue == 1 || tries == 0 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.show(range, tries: tries - 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.show(range, selects: selects, tries: tries - 1) }
             return
         }
         if range.location < textView.bodyStart {
@@ -304,7 +320,7 @@ final class EditorSession: NSObject, ObservableObject {
             return
         }
         // After the header's own animation (the properties opening or closing).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { textView.reveal(range) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { textView.reveal(range, selects: selects) }
     }
 
     // MARK: Saving

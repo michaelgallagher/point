@@ -726,11 +726,12 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     /// Selects a range and scrolls it into the middle of the view, with the system's brief
-    /// highlight, as Find does: for opening a note at a link or mention in it.
-    public func reveal(_ range: NSRange) {
+    /// highlight, as Find does: for opening a note at a link or mention in it. Without
+    /// `selects`, the cursor goes just before it instead, so typing doesn't replace it.
+    public func reveal(_ range: NSRange, selects: Bool = true) {
         guard NSMaxRange(range) <= (string as NSString).length else { return }
         unfold(toShow: range.location)
-        setSelectedRange(range)
+        setSelectedRange(selects ? range : NSRange(location: range.location, length: 0))
         layoutManager?.ensureLayout(forCharacterRange: range)
         if let layoutManager, let textContainer {
             let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)

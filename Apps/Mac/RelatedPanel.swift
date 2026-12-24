@@ -855,7 +855,7 @@ struct MarginList: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.07)))
             }
             let all = showingAll.contains("last time")
-            ForEach(all ? found : Array(found.prefix(Self.shown)), id: \.id) { line in
+            ForEach(all ? found : Array(found.prefix(rowsShown(of: found.count, limit: Self.shown))), id: \.id) { line in
                 lineButton(line.text, context: RelatedLabels.label(line.kind)) { model.open(last.id, revealing: line.range) }
             }
             showAll("last time", count: found.count)
@@ -885,7 +885,7 @@ struct MarginList: View {
         let all = showingAll.contains(key)
         return VStack(alignment: .leading, spacing: 6) {
             heading(title, count: items.count)
-            ForEach(all ? items : Array(items.prefix(Self.shown)), id: \.id) { item in
+            ForEach(all ? items : Array(items.prefix(rowsShown(of: items.count, limit: Self.shown))), id: \.id) { item in
                 Button(action: item.open) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "circle")
@@ -918,7 +918,7 @@ struct MarginList: View {
         return VStack(alignment: .leading, spacing: 2) {
             heading(title, count: count)
                 .padding(.bottom, 2)
-            ForEach(all ? rows : Array(rows.prefix(Self.shown)), id: \.id) { row in
+            ForEach(all ? rows : Array(rows.prefix(rowsShown(of: rows.count, limit: Self.shown))), id: \.id) { row in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button(action: row.open) {
                     VStack(alignment: .leading, spacing: 1) {
@@ -992,7 +992,7 @@ struct MarginList: View {
 
     @ViewBuilder
     private func showAll(_ key: String, count: Int) -> some View {
-        if count > Self.shown {
+        if count > rowsShown(of: count, limit: Self.shown) {
             let all = showingAll.contains(key)
             Button(all ? "Show fewer" : "Show all \(count.formatted())") {
                 if all { showingAll.remove(key) } else { showingAll.insert(key) }

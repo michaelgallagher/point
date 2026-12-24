@@ -121,7 +121,8 @@ final class SidebarSplitController: NSSplitViewController {
     /// The width the sidebar will show at, whenever it changes (the window's minimum follows it).
     var sidebarWidthChanged: ((CGFloat) -> Void)?
     private var reportedWidth: CGFloat?
-    static let duration: TimeInterval = 0.25
+    /// (With Reduce Motion on, as good as at once: what waits for its end still gets it.)
+    static var duration: TimeInterval { Motion.isReduced ? 0.01 : 0.25 }
 
     /// While a resize or collapse is animating (the window's resize notifications are then
     /// this's own).
@@ -902,9 +903,12 @@ final class SidebarContainer: NSViewController {
 /// The sidebar button: a round glass button, as the system's was.
 struct SidebarButton: View {
     let action: () -> Void
+    /// Watched, to name the shortcut as it is now.
+    @ObservedObject private var shortcuts = ShortcutStore.shared
 
     var body: some View {
-        BarButton("Sidebar", systemImage: "sidebar.left", help: "Show or hide the sidebar (⌘S)", fontSize: TopBar.sidebarIconFontSize, action: action)
+        BarButton("Sidebar", systemImage: "sidebar.left",
+                  help: "Show or hide the sidebar" + (shortcuts.label(for: .toggleNoteList).map { " (\($0))" } ?? ""), fontSize: TopBar.sidebarIconFontSize, action: action)
             .ignoresSafeArea() // Placed exactly, in the title bar.
     }
 }

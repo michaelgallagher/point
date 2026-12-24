@@ -637,7 +637,7 @@ struct ListEmbed: View {
 
     /// How tall it is for a list finding `count` notes.
     static func height(count: Int, hasColumns: Bool) -> CGFloat {
-        ListResults.height(showing: min(count, rows), of: count) + 4
+        ListResults.height(showing: rowsShown(of: count, limit: rows), of: count) + 4
     }
 }
 
@@ -725,7 +725,7 @@ struct ListBlockEmbed: View {
     /// How tall it is for a list finding `count` notes, showing up to `rows` of them, under
     /// filters `filters` tall.
     static func height(count: Int, rows: Int, filters: CGFloat) -> CGFloat {
-        let shown = min(count, rows)
+        let shown = rowsShown(of: count, limit: rows)
         let buttons = count > shown || canFold(count: count, rows: rows)
         return filters + filtersGap + ListResults.countHeight + (shown > 0 ? ListResults.tableHeight(rows: shown) : 0)
             + (buttons ? ListResults.moreHeight : 0) + 4 + insetY * 2
@@ -772,6 +772,7 @@ struct ListResults: View {
     @State private var tableHeight: CGFloat = ListTable.headerHeight
 
     var body: some View {
+        let limit = rowsShown(of: ids.count, limit: limit)
         let shown = Array(ids.prefix(limit)).compactMap { store.notesByID[$0] }
         VStack(alignment: .leading, spacing: 0) {
             if showsCount { Self.countLine(ids.count) }

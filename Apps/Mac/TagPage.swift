@@ -125,7 +125,7 @@ struct TagPage: View {
                 Text(content.mentioning.isEmpty ? "No notes yet" : "No notes have this tag in their properties")
                     .font(.system(size: 13 * scale)).foregroundStyle(.secondary).padding(.top, 9)
             } else {
-                TagTable(rows: showsAllNotes ? rows : Array(rows.prefix(Self.folded)), nested: hasNested && !isNarrow ? content.nested : nil,
+                TagTable(rows: showsAllNotes ? rows : Array(rows.prefix(rowsShown(of: rows.count, limit: Self.folded))), nested: hasNested && !isNarrow ? content.nested : nil,
                          types: isNarrow ? nil : store.typesByNote, sort: $sort, scale: scale,
                          open: { model.openFromPage($0, inPane: paneID) }, menu: opening)
                 more(rows.count, folded: Self.folded, shows: $showsAllNotes)
@@ -136,7 +136,7 @@ struct TagPage: View {
     private func mentions(_ content: VaultStore.TagNotes) -> some View {
         // They're most of what there is of a tag that's mentioned more than it's used.
         let isOpen = opensMentions ?? (content.mentioning.count > content.about.count)
-        let notes = showsAllMentions ? content.mentioning : Array(content.mentioning.prefix(Self.foldedMentions))
+        let notes = showsAllMentions ? content.mentioning : Array(content.mentioning.prefix(rowsShown(of: content.mentioning.count, limit: Self.foldedMentions)))
         return VStack(alignment: .leading, spacing: 0) {
             PageHeading(title: "Mentioned in", count: content.mentioning.count, scale: scale, isOpen: isOpen) { opensMentions = !isOpen }
             if isOpen {
@@ -153,7 +153,7 @@ struct TagPage: View {
     }
 
     @ViewBuilder private func more(_ count: Int, folded: Int, shows: Binding<Bool>) -> some View {
-        if count > folded {
+        if count > rowsShown(of: count, limit: folded) {
             Button(shows.wrappedValue ? "Show fewer" : "Show all \(count.formatted())") { shows.wrappedValue.toggle() }
                 .buttonStyle(.plain)
                 .font(.system(size: 13 * scale))

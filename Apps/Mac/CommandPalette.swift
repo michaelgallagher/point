@@ -243,7 +243,7 @@ struct CommandPalette: View {
         case .command(let command):
             return [.init(name: "Change Keybinding", key: "⌘↩", isOff: command.binding == nil) { changeKeybinding() }, submit("Run")]
         case .note where isSwitchingTabs: return [.init(name: "Close Tab", key: "⌘⌫") { _ = closeHighlightedTab() }, submit("Switch")]
-        case .note(let id, _, _): return [actions, .init(name: "New Tab", key: "⌘↩") { open(id, inNewTab: true) }, submit("Open")]
+        case .note(let id, _, let found): return [actions, .init(name: "New Tab", key: "⌘↩") { open(id, inNewTab: true, found: found) }, submit("Open")]
         case .tag, .place: return [actions, submit("Open")]
         case .create: return [submit("Create")]
         case .folder: return [submit("Move")]
@@ -393,8 +393,10 @@ struct CommandPalette: View {
         if isPage, let paneID { model.activate(pane: paneID) }
     }
 
-    private func open(_ id: Note.ID, inNewTab: Bool) {
+    /// `found` is the piece of its text a search found it by: it opens there.
+    private func open(_ id: Note.ID, inNewTab: Bool, found: String?) {
         takeSide()
+        if let place = found.flatMap(SearchPlace.init(snippet:)) { EditorSession.reveal(.match(place), in: id) }
         let typed = query.trimmingCharacters(in: .whitespaces)
         if !isPage { close() }
         // A start page opens the note in its own tab, which is the active one.
@@ -482,7 +484,11 @@ struct CommandPalette: View {
                 // More than are shown, so a note picked for this before can come up from lower down.
                 let searched = (try? await model.index?.search(trimmed, limit: 30)) ?? []
                 let results = Array(model.store.searchHistory.rank(searched, for: trimmed).prefix(8))
-                let found = results.map { PaletteItem.note($0.id, $0.title, $0.snippet) }
+                let found = results.map { result in
+                    // Named with what's typed, it opens as it was left: nothing's marked in it to go to.
+                    PaletteItem.note(result.id, result.title, result.matchedTitle
+                        ? result.snippet?.filter { $0 != SearchResult.matchStart && $0 != SearchResult.matchEnd } : result.snippet)
+                }
                 @MainActor func matching(_ candidates: [Note]) -> [PaletteItem] {
                     // By title, or found in the search (with its snippet). Filtered by a tag,
                     // only what the search found, which has the tag.
@@ -701,8 +707,8 @@ struct CommandPalette: View {
         switch item {
         case .note(let id, _, _) where isSwitchingTabs:
             model.goToTab(of: id)
-        case .note(let id, _, _):
-            open(id, inNewTab: inNewTab)
+        case .note(let id, _, let found):
+            open(id, inNewTab: inNewTab, found: found)
         case .tag(let tag, _): model.search(tag: tag)
         case .create(let title): model.createNote(titled: title)
         case .command(let command):

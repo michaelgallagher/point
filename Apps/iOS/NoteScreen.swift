@@ -881,6 +881,14 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         let resumed = store.resumeCursor(for: note.id)
         if isNew {
             focusTitle()
+        } else if let place = store.revealRange(for: note.id, in: text), NSMaxRange(place) <= (text as NSString).length {
+            // Opened from one of another note's backlinks, at the link to that note, or from
+            // Search, at what it found. Once it's on screen, at its size.
+            if isReading, firstOpen { observeScrolling() }
+            DispatchQueue.main.async { [weak self] in
+                self?.textView?.reveal(place)
+                self?.updateProgress()
+            }
         } else if isReading {
             if firstOpen { observeScrolling() }
             if firstOpen, let place = store.places.place(for: note.id) {
@@ -893,9 +901,6 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         } else if let cursor = resumed {
             textView.placeCursor(at: cursor)
             textView.becomeFirstResponder()
-        } else if let link = store.revealRange(for: note.id), NSMaxRange(link) <= (text as NSString).length {
-            // Opened from one of another note's backlinks: at the link to that note.
-            textView.scrollRangeToVisible(link)
         }
         refreshRelated()
         openedTimings = "Read \(Int(read)) ms, shown \(Int(load)) ms (\(text.count / 1000)k characters)"

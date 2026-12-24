@@ -642,7 +642,8 @@ final class ListCellView: NSTableCellView {
         label.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         label.cell?.truncatesLastVisibleLine = true
         label.textColor = isTitle ? (isHovered ? .linkColor : .labelColor) : .secondaryLabelColor
-        label.toolTip = wraps ? nil : text
+        // The whole of it, over the cell, only when it's cut short.
+        label.allowsExpansionToolTips = !wraps
         self.isHovered = isHovered
     }
 
