@@ -76,8 +76,9 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 
 ## 5. Search that lands, and small fixes
 
-- [ ] A search result opens at the match. Mac and iPhone.
-- [ ] The small fixes in [Unsung fixes](unsung-fixes.md), part 5. ("Show All Properties" is gone already.)
+- [x] A search result opens at the match, marked for a moment. Mac (the palette, and "In text" in the sidebar) and iPhone. A note found by its title opens as before. The cursor goes just before the match, not selecting it, so typing can't replace it.
+- [x] The small fixes in [Unsung fixes](unsung-fixes.md), part 5: the sidebar button's tooltip follows a changed shortcut; list tables show a tooltip only when text is cut short; animations respect Reduce Motion; no "Show all" for one more; ⌘-click on a bullet is in the ⌘/ sheet.
+- [ ] Mike tries both by hand.
 - [ ] Accessibility below a note's text, which VoiceOver can't reach.
 
 ## 6. Tags on the iPhone
