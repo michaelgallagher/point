@@ -2325,7 +2325,7 @@ extension SidebarPlace {
         switch self {
         case .allNotes: "tray"
         case .folder: "folder"
-        case .tag: "number.sign.circle"
+        case .tag: "tag"
         case .everything: "tray.full"
         case .bookmarks: "bookmark"
         case .trash: "trash"
@@ -2333,7 +2333,7 @@ extension SidebarPlace {
         case .property: "text.alignleft"
         case .propertyValue: "equal"
         case .types: "square.grid.2x2"
-        case .tags: "number"
+        case .tags: "tag"
         case .kind: "doc.text"
         case .lists: "list.bullet.rectangle.portrait"
         case .recent: "clock"

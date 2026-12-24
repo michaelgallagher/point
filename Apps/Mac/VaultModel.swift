@@ -1960,7 +1960,7 @@ final class VaultModel: ObservableObject {
                 .prefix(limit).forEach { found in
                     // Listed already, as what notes are about.
                     guard !already(FilterText.term(property: TopicTree.property, is: found.1.value)) else { return }
-                    add(FilterText.term(tag: found.1.value), "number", found.1.count)
+                    add(FilterText.term(tag: found.1.value), "tag", found.1.count)
                 }
         }
         func values(of properties: [FilterFacets.Property], _ part: String, limit: Int, words: Int = 1) {

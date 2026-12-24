@@ -118,7 +118,7 @@ extension MarkdownTextView {
             popup.model.rows = popup.choices.map { EditorPopupRow(symbol: "doc.text", title: $0) }
         case .tag(let completion):
             popup.choices = completeTag?(completion.partial) ?? []
-            popup.model.rows = popup.choices.map { EditorPopupRow(symbol: "number", title: $0) }
+            popup.model.rows = popup.choices.map { EditorPopupRow(symbol: "tag", title: $0) }
         case .person(let range):
             popup.choices = completePerson?((string as NSString).substring(with: range)) ?? []
             popup.model.rows = popup.choices.map { EditorPopupRow(symbol: "person", title: $0) }

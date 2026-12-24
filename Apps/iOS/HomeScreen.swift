@@ -449,7 +449,7 @@ private struct HomePanel: View {
     private func details(_ tile: Tile) -> (String, String, Int, Route) {
         switch tile {
         case .place(.folders): ("Folders", "folder", store.subfolders(of: "").count, .folders)
-        case .place(.tags): ("Tags", symbol("number.sign.circle", or: "number.circle"), store.tags.count, .tags)
+        case .place(.tags): ("Tags", "tag", store.tags.count, .tags)
         case .place(.bookmarks): ("Bookmarks", "bookmark", store.bookmarks.count, .bookmarks)
         case .place(.types): ("Types", "square.grid.2x2", store.kinds.kinds.count, .types)
         case .place(.lists): ("Lists", "list.bullet.rectangle.portrait", store.listNoteIDs.count, .lists)
@@ -655,14 +655,14 @@ struct TagsScreen: View {
                 NavigationLink(value: Route.tag(entry.tag)) {
                     let depth = entry.tag.split(separator: "/").count - 1
                     PlaceRow(title: depth > 0 ? String(entry.tag.split(separator: "/").last ?? "") : entry.tag,
-                             symbol: symbol("number.sign.circle", or: "number.circle"), count: entry.count)
+                             symbol: "tag", count: entry.count)
                         .padding(.leading, CGFloat(depth) * 20)
                 }
                 .favouriteMenu(.tag(entry.tag))
             }
         }
         .pageTitle("Tags")
-        .overlay { if tags.isEmpty { ContentUnavailableView("No tags", systemImage: "number") } }
+        .overlay { if tags.isEmpty { ContentUnavailableView("No tags", systemImage: "tag") } }
     }
 }
 
@@ -1196,7 +1196,7 @@ private struct FavouritesSection: View {
         switch favourite {
         case .folder(let folder):
             (folder.isEmpty ? "Vault root" : (folder as NSString).lastPathComponent, folder.isEmpty ? "tray" : "folder")
-        case .tag(let tag): (tag, symbol("number.sign.circle", or: "number.circle"))
+        case .tag(let tag): (tag, "tag")
         }
     }
 

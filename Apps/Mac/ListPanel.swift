@@ -267,7 +267,7 @@ struct ListFilters: View {
             }
         }
         ForEach(Array(list.tags.enumerated()), id: \.offset) { index, tag in
-            ChipLabel(text: "Tagged #\(tag)", systemImage: "number", open: { sheet = .edit }) {
+            ChipLabel(text: "Tagged #\(tag)", systemImage: "tag", open: { sheet = .edit }) {
                 var changed = list; changed.tags.remove(at: index); write(changed)
             }
         }
@@ -295,7 +295,7 @@ struct ListFilters: View {
                     }
                 }
                 ForEach(Array(list.tags.enumerated()), id: \.offset) { index, tag in
-                    ChipLabel(text: "Tagged #\(tag)", systemImage: "number", open: { sheet = .edit }) {
+                    ChipLabel(text: "Tagged #\(tag)", systemImage: "tag", open: { sheet = .edit }) {
                         var changed = list; changed.tags.remove(at: index); write(changed)
                     }
                 }

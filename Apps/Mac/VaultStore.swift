@@ -2964,7 +2964,7 @@ final class VaultStore: ObservableObject {
             topicTree = changed
             if let done {
                 topicsBeforeChange = (before, changed)
-                vaultChangeNotice = VaultChangeNotice(text: done, canUndo: true, symbol: "number", undoesTopics: true)
+                vaultChangeNotice = VaultChangeNotice(text: done, canUndo: true, symbol: "tag", undoesTopics: true)
             }
             return true
         } catch {

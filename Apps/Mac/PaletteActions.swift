@@ -77,7 +77,7 @@ struct PaletteAction {
             actions.append(PaletteAction(name: "Apply Template…", symbol: "doc.on.doc", perform: .step(.applyTemplate(id))))
         }
         actions += [
-            PaletteAction(name: "Add Tag…", symbol: "number", perform: .run { model.tagging = note }),
+            PaletteAction(name: "Add Tag…", symbol: "tag", perform: .run { model.tagging = note }),
             PaletteAction(name: model.isBookmarked(id) ? "Remove Bookmark" : "Add Bookmark",
                           symbol: model.isBookmarked(id) ? "bookmark.slash" : "bookmark", perform: .run { model.toggleBookmark(id) }),
         ]

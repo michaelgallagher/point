@@ -915,7 +915,7 @@ struct PaletteRow: View {
     private var icon: String {
         switch item {
         case .note: isBookmarked ? "bookmark" : "doc.text"
-        case .tag: "number.sign.circle"
+        case .tag: "tag"
         case .create: "plus"
         case .command(let command): command.symbol ?? "command"
         case .folder: "folder"
