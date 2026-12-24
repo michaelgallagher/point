@@ -230,7 +230,8 @@ extension MarkdownTextView {
         let new = MarkdownTable(lines: lines, text: text).markdown(lineEnding: old.contains("\r\n") ? "\r\n" : "\n")
         guard new != old else { return }
         isRewritingTable = true
-        defer { isRewritingTable = false }
+        history.isTidying = true
+        defer { (isRewritingTable, history.isTidying) = (false, false) }
         applyEdit(replacing: token.range, with: new)
         undoManager?.setActionName(Self.tidyTableActionName)
     }
@@ -243,7 +244,7 @@ extension MarkdownTextView {
 
     /// Undo, taking back the edit before a table's tidying with it, so a step that changes
     /// nothing visible is never undone on its own.
-    @objc func undo(_ sender: Any?) {
+    @objc public func undo(_ sender: Any?) {
         guard let undoManager, undoManager.canUndo else { return NSSound.beep() }
         let tidied = undoManager.undoActionName == Self.tidyTableActionName
         undoManager.undo()
@@ -251,7 +252,7 @@ extension MarkdownTextView {
     }
 
     /// Redo, putting a table's tidying back with the edit before it.
-    @objc func redo(_ sender: Any?) {
+    @objc public func redo(_ sender: Any?) {
         guard let undoManager, undoManager.canRedo else { return NSSound.beep() }
         undoManager.redo()
         if undoManager.redoActionName == Self.tidyTableActionName { undoManager.redo() }

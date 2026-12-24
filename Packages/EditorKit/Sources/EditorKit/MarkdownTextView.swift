@@ -231,6 +231,42 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
     /// The text view doesn't own a custom text system, so it is kept alive here.
     private var ownedStorage: NSTextStorage?
+
+    /// The note's undo: its own, not the window's, and kept by the app while the note's out of
+    /// sight (`keepUndo(in:)`).
+    public private(set) var history = NoteHistory()
+    public override var undoManager: UndoManager? { history }
+
+    /// The note loaded takes up its undo from when it last showed.
+    public func keepUndo(in history: NoteHistory) {
+        self.history = history
+        history.show(in: self)
+    }
+
+    /// Shows where an undo or redo changed the text.
+    func showUndone(_ selection: NSRange) {
+        heldMarkers = nil
+        setSelectionDirectly(selection)
+        scrollRangeToVisible(selection)
+    }
+
+    public override func breakUndoCoalescing() {
+        super.breakUndoCoalescing()
+        history.breakTyping()
+    }
+
+    /// Makes a change typed by hand, which carries on the undo step before it if it follows on.
+    private func typing(_ change: () -> Void) {
+        let was = (history.isTyping, history.isComposing)
+        history.isTyping = true
+        history.isComposing = hasMarkedText()
+        change()
+        (history.isTyping, history.isComposing) = was
+    }
+
+    public override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        typing { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+    }
     private var isAdjustingSelection = false
 
     var pointLayoutManager: PointLayoutManager? { layoutManager as? PointLayoutManager }
@@ -269,7 +305,8 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     private func configure() {
         isRichText = false
         importsGraphics = false
-        allowsUndo = true
+        allowsUndo = false // Its own instead: see `history`.
+        history.show(in: self)
         // Markdown is plain text: substitutions would corrupt it (`---` must not become an em dash).
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
@@ -301,8 +338,13 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         isSettingFolds = false
         appliedFoldRanges = [:]
         editedTableStart = nil
-        storage.setAttributedString(NSAttributedString(string: markdown, attributes: styler.baseAttributes))
-        undoManager?.removeAllActions()
+        // Undo starts afresh, leaving the last note's as it was.
+        history = NoteHistory()
+        history.view = self
+        history.outside {
+            storage.setAttributedString(NSAttributedString(string: markdown, attributes: styler.baseAttributes))
+        }
+        history.start(with: markdown)
         // Start at the first visible text, never inside hidden frontmatter or markers.
         setSelectionDirectly(NSRange(location: snappedLocation(0, forward: true), length: 0))
         scrollToBeginningOfDocument(nil)
@@ -370,8 +412,8 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     /// Swaps in a newer version of the text (for example, edited in Obsidian), replacing only
-    /// what differs so the cursor and scroll position stay where they were. Clears undo,
-    /// whose positions refer to the old text.
+    /// what differs so the cursor and scroll position stay where they were. Undo carries on
+    /// around it, but for what it wrote over.
     public func reload(_ markdown: String) {
         guard let storage = textStorage, markdown != string else { return }
         let old = string as NSString, new = markdown as NSString
@@ -390,21 +432,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
             return changed.location + (replacement as NSString).length
         }
         let selection = selectedRange()
-        storage.replaceCharacters(in: changed, with: replacement)
+        history.outside { storage.replaceCharacters(in: changed, with: replacement) }
         let start = map(selection.location), end = map(NSMaxRange(selection))
         setSelectionDirectly(NSRange(location: start, length: end - start))
-        undoManager?.removeAllActions()
-    }
-
-    /// The window's undo manager outlives this view (switching notes builds a new one), so the
-    /// view's own undo steps are dropped as it leaves, or a later undo would message a view
-    /// that is gone.
-    public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            undoManager?.removeAllActions(withTarget: self)
-            if let textStorage { undoManager?.removeAllActions(withTarget: textStorage) }
-        }
-        super.viewWillMove(toWindow: newWindow)
     }
 
     public override func didChangeText() {
@@ -788,6 +818,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     ) {
         scheduleTableSync()
         guard editedMask.contains(.editedCharacters) else { return }
+        if history.view === self { history.storageChanged(textStorage.string as NSString, range: editedRange, delta: delta) }
         lastEditLocation = editedRange.location
         if let start = editedTableStart, editedRange.location < start {
             editedTableStart = start + delta
@@ -1026,7 +1057,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
 
     // MARK: Deleting around hidden markers
 
-    public override func deleteBackward(_ sender: Any?) {
+    public override func deleteBackward(_ sender: Any?) { typing { deleteBackwardAroundMarkers(sender) } }
+
+    private func deleteBackwardAroundMarkers(_ sender: Any?) {
         let selection = selectedRange()
         guard selection.length == 0 else {
             if deleteInTable(selection) { return }
@@ -1066,7 +1099,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         super.deleteBackward(sender)
     }
 
-    public override func deleteForward(_ sender: Any?) {
+    public override func deleteForward(_ sender: Any?) { typing { deleteForwardAroundMarkers(sender) } }
+
+    private func deleteForwardAroundMarkers(_ sender: Any?) {
         let selection = selectedRange()
         guard selection.length == 0 else {
             if deleteInTable(selection) { return }
@@ -1083,6 +1118,10 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     public override func insertText(_ string: Any, replacementRange: NSRange) {
+        typing { insertTyped(string, replacementRange: replacementRange) }
+    }
+
+    private func insertTyped(_ string: Any, replacementRange: NSRange) {
         // Typed with several cursors: at each of them.
         if hasMultipleCursors, !isApplyingToCursors, replacementRange.location == NSNotFound, !hasMarkedText() {
             performAtEachCursor { self.insertText(string, replacementRange: replacementRange) }
@@ -1188,7 +1227,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         guard let storage = textStorage, shouldChangeText(in: range, replacementString: replacement) else { return false }
         storage.replaceCharacters(in: range, with: replacement)
         didChangeText()
-        setSelectionDirectly(select ?? NSRange(location: range.location + (replacement as NSString).length, length: 0))
+        let selected = select ?? NSRange(location: range.location + (replacement as NSString).length, length: 0)
+        setSelectionDirectly(selected)
+        history.selected(selected)
         return true
     }
 }
