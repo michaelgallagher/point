@@ -185,7 +185,7 @@ struct SettingsView: View {
 
             // In the order they're in the sidebar, after Inbox.
             Section("Shown in the sidebar") {
-                Toggle(isOn: $store.showsAllNotesInSidebar) { Label("All notes", systemImage: SidebarPlace.everything.symbol) }
+                Toggle(isOn: $store.showsAllNotesInSidebar) { Label("All notes", systemImage: store.sidebar.icon(of: .everything) ?? SidebarPlace.everything.symbol) }
                 Toggle(isOn: $store.showsRecentInSidebar) { Label("Recent", systemImage: SidebarPlace.recent.symbol) }
                 Toggle(isOn: $store.showsBookmarksInSidebar) { Label("Bookmarks", systemImage: SidebarPlace.bookmarks.symbol) }
                 ForEach(store.kinds.kinds) { kind in

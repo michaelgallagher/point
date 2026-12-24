@@ -52,7 +52,7 @@ Built 24 December; ticked here once Mike has tried each by hand.
 - [x] Rehearse on that day's vault; Mike approves; snapshot; change; check. (One command, for Mike to run.)
 - [x] New Mac and iPhone builds the same day, as Point now reads `tags` only. (Done 24 December, and both installed.)
 - [ ] Upload the three updated Claude skills. (The clipper needs no change: it never wrote topics.)
-- [ ] After two or three days of use, merge into `main`.
+- [x] Merge into `main`. (Done 24 December, with pieces 1 to 3 and most of 5.)
 
 The exact changes and steps are kept privately, with the scripts.
 
@@ -78,7 +78,8 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 
 - [x] A search result opens at the match, marked for a moment. Mac (the palette, and "In text" in the sidebar) and iPhone. A note found by its title opens as before. The cursor goes just before the match, not selecting it, so typing can't replace it.
 - [x] The small fixes in [Unsung fixes](unsung-fixes.md), part 5: the sidebar button's tooltip follows a changed shortcut; list tables show a tooltip only when text is cut short; animations respect Reduce Motion; no "Show all" for one more; ⌘-click on a bullet is in the ⌘/ sheet.
-- [ ] Mike tries both by hand.
+- [x] Search tried by Mike, 24 December.
+- [x] Inbox and All notes can have another icon, as folders can.
 - [ ] Accessibility below a note's text, which VoiceOver can't reach.
 
 ## 6. Tags on the iPhone

@@ -1574,8 +1574,10 @@ struct SidebarTable: NSViewRepresentable {
                     entry.submenu = older
                     menu.addItem(entry)
                 }
+                if place == .inbox || place == .everything || path?.isEmpty == false {
+                    menu.addItem(item("Change Icon…") { $0.editingSidebar = .icon(place) })
+                }
                 if let path, let root = model.root {
-                    if !path.isEmpty { menu.addItem(item("Change Icon…") { $0.editingSidebar = .folderIcon(path) }) }
                     menu.addItem(item("New Folder Inside…") { $0.newFolder(in: path) })
                     menu.addItem(item("Show in Finder") { _ in
                         NSWorkspace.shared.activateFileViewerSelecting([path.isEmpty ? root : root.appendingPathComponent(path)])
@@ -2323,6 +2325,28 @@ extension VaultModel {
     }
 }
 
+extension SidebarSettings {
+    /// The icon chosen for a place, if one has been: a folder, All notes, or Inbox (which is
+    /// also the top level).
+    func icon(of place: SidebarPlace) -> String? {
+        switch place {
+        case .folder(let path): folders[path]?.icon
+        case .everything: folders[""]?.icon
+        case .inbox, .allNotes: inboxIcon
+        default: nil
+        }
+    }
+
+    mutating func setIcon(_ icon: String?, of place: SidebarPlace) {
+        switch place {
+        case .folder(let path): setLook(of: path) { $0.icon = icon }
+        case .everything: setLook(of: "") { $0.icon = icon }
+        case .inbox, .allNotes: inboxIcon = icon
+        default: break
+        }
+    }
+}
+
 extension SidebarPlace {
     /// The sidebar's symbol for a place.
     var symbol: String {
@@ -2359,7 +2383,14 @@ extension VaultModel {
     /// A place's symbol: a property's says its type, as in the properties strip.
     func symbol(for place: SidebarPlace) -> String {
         switch place {
-        case .folder(let path) where store.sidebar.folders[path]?.icon != nil: store.sidebar.folders[path]!.icon!
+        case .folder, .everything, .inbox, .allNotes: store.sidebar.icon(of: place) ?? usualSymbol(for: place)
+        default: usualSymbol(for: place)
+        }
+    }
+
+    /// Its symbol unless another's been chosen for it.
+    func usualSymbol(for place: SidebarPlace) -> String {
+        switch place {
         case .folder(let path) where store.specialFolder(at: path) != nil: store.specialFolder(at: path)!.symbol
         case .property(let name): store.propertyTypes.type(forKey: name)?.symbol ?? guessedSymbol(name)
         case .kind(_, let name): store.kinds.kind(named: name)?.shownSymbol ?? place.symbol

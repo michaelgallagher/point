@@ -21,6 +21,8 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
     /// The top level's places in the order they've been dragged into, by key; nil until then.
     /// One that isn't in it (a new folder) is where it would be otherwise: see `arranged`.
     public var order: [String]?
+    /// Inbox's icon, an SF Symbol's name, if it's been changed. (It's no folder, so has no look.)
+    public var inboxIcon: String?
 
     /// A filter kept: a folder's notes (those in folders inside it too), or all the vault's,
     /// that meet its terms.
@@ -64,8 +66,8 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         }
     }
 
-    public init(filters: [SavedFilter] = [], folders: [String: FolderLook] = [:], order: [String]? = nil) {
-        (self.filters, self.folders, self.order) = (filters, folders, order)
+    public init(filters: [SavedFilter] = [], folders: [String: FolderLook] = [:], order: [String]? = nil, inboxIcon: String? = nil) {
+        (self.filters, self.folders, self.order, self.inboxIcon) = (filters, folders, order, inboxIcon)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -73,6 +75,7 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         filters = try container.decodeIfPresent([SavedFilter].self, forKey: .filters) ?? []
         folders = try container.decodeIfPresent([String: FolderLook].self, forKey: .folders) ?? [:]
         order = try container.decodeIfPresent([String].self, forKey: .order)
+        inboxIcon = try container.decodeIfPresent(String.self, forKey: .inboxIcon)
     }
 
     public init(json: Data) throws { self = try JSONDecoder().decode(Self.self, from: json) }

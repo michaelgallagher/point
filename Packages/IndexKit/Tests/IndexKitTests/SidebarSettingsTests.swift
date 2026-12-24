@@ -50,6 +50,17 @@ struct SidebarSettingsTests {
         #expect(!did5)
     }
 
+    @Test func inboxAndAllNotesKeepTheirIcons() throws {
+        var changed = settings
+        changed.inboxIcon = "envelope"
+        changed.setLook(of: "") { $0.icon = "books.vertical" }
+        let read = try SidebarSettings(json: changed.json())
+        #expect(read == changed)
+        // Back to its own, nothing's left of it in the file.
+        changed.inboxIcon = nil
+        #expect(try !String(decoding: changed.json(), as: UTF8.self).contains("inboxIcon"))
+    }
+
     @Test func aFolderWithNothingSetIsForgotten() {
         var changed = settings
         changed.setLook(of: "Work") { $0 = .init() }

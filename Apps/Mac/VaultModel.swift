@@ -130,20 +130,21 @@ final class VaultModel: ObservableObject {
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
     static let folderDragPrefix = "point-folder:"
-    /// A saved filter being made or changed, or a folder being given an icon (a sheet).
+    /// A saved filter being made or changed, or a place being given an icon (a sheet).
     @Published var editingSidebar: SidebarEdit?
 
     enum SidebarEdit: Identifiable {
         /// A filter to save: where it looks ("" for every note), and its terms.
         case newFilter(folder: String, terms: [String])
         case filter(String)
-        case folderIcon(String)
+        /// A folder's, All notes' or Inbox's.
+        case icon(SidebarPlace)
 
         var id: String {
             switch self {
             case .newFilter: "new"
             case .filter(let id): "filter:" + id
-            case .folderIcon(let path): "folder:" + path
+            case .icon(let place): "icon:" + place.key
             }
         }
     }

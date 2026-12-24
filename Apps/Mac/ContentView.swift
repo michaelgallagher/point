@@ -180,7 +180,7 @@ struct ContentView: View {
             case .newFilter(let folder, let terms): SavedFilterSheet(saved: nil, folder: folder, terms: terms)
             case .filter(let id):
                 if let saved = model.store.savedFilter(id) { SavedFilterSheet(saved: saved, folder: saved.folder ?? "", terms: saved.terms) }
-            case .folderIcon(let path): FolderIconSheet(folder: path)
+            case .icon(let place): PlaceIconSheet(place: place)
             }
         }
         .sheet(item: $model.creatingFolder) { request in

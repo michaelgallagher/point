@@ -205,28 +205,29 @@ struct SavedFilterSheet: View {
     }
 }
 
-// MARK: A folder's icon
+// MARK: A place's icon
 
-struct FolderIconSheet: View {
+/// An icon for a folder, All notes or Inbox.
+struct PlaceIconSheet: View {
     @EnvironmentObject private var model: VaultModel
     @Environment(\.dismiss) private var dismiss
-    let folder: String
-    @State private var icon = SidebarPlace.folder("").symbol
+    let place: SidebarPlace
+    @State private var icon: String?
 
     var body: some View {
+        let usual = model.usualSymbol(for: place), shown = icon ?? model.symbol(for: place)
         VStack(alignment: .leading, spacing: 12) {
-            Label(FolderTree.name(of: folder), systemImage: icon)
+            Label(model.title(for: place), systemImage: shown)
                 .font(.headline)
-            SymbolPicker(symbol: $icon)
+            SymbolPicker(symbol: Binding(get: { shown }, set: { icon = $0 }))
             HStack {
-                Button("Use folder icon") { icon = SidebarPlace.folder("").symbol }
-                    .disabled(icon == SidebarPlace.folder("").symbol)
+                Button("Use usual icon") { icon = usual }
+                    .disabled(shown == usual)
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("OK") {
-                    let chosen = icon == SidebarPlace.folder("").symbol ? nil : icon
-                    model.store.changeSidebar("Couldn’t change the folder’s icon") { $0.setLook(of: folder) { $0.icon = chosen } }
+                    model.store.changeSidebar("Couldn’t change the icon") { $0.setIcon(shown == usual ? nil : shown, of: place) }
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -234,6 +235,5 @@ struct FolderIconSheet: View {
         }
         .padding(20)
         .frame(width: 400)
-        .onAppear { icon = model.store.sidebar.folders[folder]?.icon ?? icon }
     }
 }
