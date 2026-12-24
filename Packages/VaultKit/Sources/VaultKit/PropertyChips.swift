@@ -1,9 +1,9 @@
 import Foundation
 
 /// A note's properties as its header has them: a line of facts under the title (who, when,
-/// where it's from), and its tags as chips. Both follow the note's own order, which is the full
-/// list's too, so moving one there moves it here. What's kept for the record (`created`), the
-/// type, what repeats the title and what's empty are only in the full list (`rest`).
+/// where it's from), and its tags as chips. Both follow the note's own order. What's kept for the
+/// record (`created`), the type, what repeats the title and what's empty are left out (`rest`),
+/// to show when they're asked for.
 public struct PropertyChips: Equatable, Sendable {
     public struct Chip: Equatable, Sendable, Identifiable {
         /// The note's own spelling, or the template's for one it lacks.
@@ -71,7 +71,7 @@ public struct PropertyChips: Equatable, Sendable {
         missing = order.filter { wanted.contains($0.lowercased()) && !present.contains($0.lowercased()) }
     }
 
-    static func isEmpty(_ property: Frontmatter.Property) -> Bool {
+    public static func isEmpty(_ property: Frontmatter.Property) -> Bool {
         property.values.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } && !isNested(property)
     }
 

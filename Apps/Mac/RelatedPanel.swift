@@ -475,7 +475,8 @@ struct RelatedReadout: View {
         func body(content: Content) -> some View {
             if isOn {
                 content
-                    .padding(.bottom, 12)
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
                     .padding(.leading, 5)
                     .frame(maxWidth: columnWidth, alignment: .leading)
                     .padding(.horizontal, 28)

@@ -73,7 +73,7 @@ final class VaultModel: ObservableObject {
     }
     /// Markdown mode for a given side, for its editors and its own menu.
     func showsMarkdown(inPane id: NotePane.ID) -> Bool { paneIndex(id).map { panes[$0].showsMarkdown } ?? false }
-    /// All of the active note's properties, or its chips again.
+    /// Opens what the active note's line of properties leaves out, or closes it.
     func toggleProperties() {
         guard panes.indices.contains(activePane) else { return }
         NotificationCenter.default.post(name: .pointToggleProperties, object: nil, userInfo: ["pane": panes[activePane].id])

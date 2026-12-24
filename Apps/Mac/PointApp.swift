@@ -374,8 +374,8 @@ struct AppCommands: Commands {
                 }
             }
             Divider()
-            // The note's whole table of properties, or its chips again.
-            Button("Show All Properties") { model?.toggleProperties() }
+            // What the line under its title leaves out.
+            Button("Show Other Properties") { model?.toggleProperties() }
                 .shortcut(.showProperties, in: shortcuts)
                 .disabled(model?.selectedNote == nil)
             // For the side being worked on: the other side of a split keeps its own.

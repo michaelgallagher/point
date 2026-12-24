@@ -117,7 +117,7 @@ private struct NoteHeader: View {
     /// Counts up as Tab leaves the title, for the chips to take the keyboard.
     @State private var chipEntries = 0
     private var showsChips: Bool {
-        isBare || shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID) && model.store.propertiesOpen[session.note.id] != true
+        isBare || shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID)
     }
 
     /// Has no properties to show, so it's offered some. (Not an empty note, which is offered
@@ -179,18 +179,18 @@ private struct NoteHeader: View {
                 }
             }
             .padding(.top, showsPath ? 10 : 16)
-            .padding(.bottom, !isBare && shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
+            // (In Markdown mode the text is next, with its own room above it.)
+            .padding(.bottom, model.showsMarkdown(inPane: paneID) ? 0 : !isBare && shownFrontmatter == nil ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity)
             // In Markdown mode the properties are in the text, as written, so not shown twice.
             if let frontmatter = shownFrontmatter, !model.showsMarkdown(inPane: paneID) {
-                PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID,
-                                isExpanded: model.store.propertiesOpen[session.note.id] ?? false, entries: chipEntries)
+                PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID, entries: chipEntries)
             }
             if isBare {
-                PropertyChipsRow(frontmatter: session.frontmatter ?? .none, session: session, entries: chipEntries, isBare: true, showAll: {})
+                PropertyChipsRow(frontmatter: session.frontmatter ?? .none, session: session, entries: chipEntries, isBare: true)
                     .font(.body)
                     .padding(.top, 6)
                     .padding(.bottom, 8)

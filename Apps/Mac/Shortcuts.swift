@@ -138,7 +138,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .switchToTab: "Switch to Tab…"
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8: "Tab \(tabNumber ?? 0)"
         case .lastTab: "Last Tab"
-        case .showProperties: "Show All Properties"
+        case .showProperties: "Show Other Properties"
         case .showMarkdown: "Show Markdown"
         case .showInvisibles: "Show Invisibles"
         case .readerMode: "Reader Mode"

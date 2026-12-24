@@ -3,7 +3,7 @@ import SwiftUI
 import VaultKit
 
 /// A note's properties under its title: a line of facts (who, when, where it's from), then its
-/// tags, as they look in the text. Both are in the full list's order, which ⋯ opens. Point at a
+/// tags, as they look in the text. ⋯ opens what they leave out (`OtherProperties`). Point at a
 /// fact and it lights up; click it to edit it in a popover. A tag opens its page. What a
 /// template left empty is asked for faintly ("+ people"); anything else is under +, which shows
 /// with ⋯ while the header's pointed at. Tab from the title comes here: Tab and the arrows move
@@ -15,15 +15,18 @@ struct PropertyChipsRow: View {
     let frontmatter: Frontmatter
     @ObservedObject var session: EditorSession
     let entries: Int
-    /// A note with nothing to show: it's asked for its type, and there's no list to open.
+    /// A note with nothing to show: it's asked for its type, and there's nothing left out.
     var isBare = false
-    let showAll: () -> Void
+    /// Whether the pop-out of what's left out is open.
+    var showsRest: Binding<Bool> = .constant(false)
 
     /// What's being edited, by its ID.
     @State private var editing: String?
     /// What the keyboard is on.
     @State private var focused: String?
     @State private var isPointedAt = false
+    /// The choice property whose choices are being edited, while that sheet shows.
+    @State private var editingChoices: String?
     @StateObject private var topics = TopicSuggester()
 
     private static let addID = "+"
@@ -40,6 +43,8 @@ struct PropertyChipsRow: View {
         let tags = shown.tags.flatMap(\.property).map { PropertyValue.items(of: $0, as: .tags) } ?? []
         let offered = topics.offered(having: TopicSuggester.topics(in: frontmatter))
         let showsTags = shown.tags != nil || !offered.isEmpty || editing == PropertyChips.tagsKey
+        // (The description is under the title already.)
+        let description = PropertyChips.description(in: frontmatter)?.id, rest = shown.rest.filter { $0.id != description }
         let ids = shown.facts.map(\.id) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
         VStack(alignment: .leading, spacing: 7) {
             if !shown.facts.isEmpty || !showsTags {
@@ -51,7 +56,7 @@ struct PropertyChipsRow: View {
                             if index + 1 < shown.facts.count { Text("·").foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityHidden(true) }
                         }
                     }
-                    if !showsTags { tools(shown, order: expected.order) }
+                    if !showsTags { tools(shown, rest: rest, order: expected.order) }
                 }
             }
             if showsTags {
@@ -61,7 +66,7 @@ struct PropertyChipsRow: View {
                         FactView(look: .init(text: "tags", help: "Add tags", isPrompt: true), isFocused: focused == PropertyChips.tagsKey, isOpen: editing == PropertyChips.tagsKey) { editing = PropertyChips.tagsKey }
                     }
                     ForEach(offered) { suggestion($0, order: expected.order) }
-                    tools(shown, order: expected.order)
+                    tools(shown, rest: rest, order: expected.order)
                 }
                 .popover(isPresented: isEditing(PropertyChips.tagsKey), attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 120, height: TagChip.height))), arrowEdge: .bottom) {
                     editor(of: shown.tags ?? .init(key: PropertyChips.tagsKey, property: nil, isPrompt: true), order: expected.order)
@@ -91,6 +96,13 @@ struct PropertyChipsRow: View {
             await topics.work(out: session, store: model.store)
         }
         .onChange(of: entries) { _, _ in focused = ids.first }
+        // A link in a property, just followed here from another note: one that's left out is shown.
+        .onChange(of: session.revealedProperty) { _, key in
+            if let key, rest.contains(where: { $0.key == key }) { showsRest.wrappedValue = true }
+        }
+        .sheet(isPresented: Binding(get: { editingChoices != nil }, set: { if !$0 { editingChoices = nil } })) {
+            if let key = editingChoices { ChoicesSheet(key: key) }
+        }
     }
 
     private func isEditing(_ id: String) -> Binding<Bool> {
@@ -102,7 +114,8 @@ struct PropertyChipsRow: View {
     }
 
     private func fact(_ chip: PropertyChips.Chip, order: [String]) -> some View {
-        FactView(look: look(of: chip), isFocused: focused == chip.id, isOpen: editing == chip.id) { editing = chip.id }
+        FactView(look: look(of: chip), isFocused: focused == chip.id, isOpen: editing == chip.id,
+                 isRevealed: chip.property != nil && session.revealedProperty == chip.key) { editing = chip.id }
             .popover(isPresented: isEditing(chip.id), arrowEdge: .bottom) { editor(of: chip, order: order) }
             .contextMenu { menu(for: chip) }
     }
@@ -141,11 +154,11 @@ struct PropertyChipsRow: View {
         }
     }
 
-    // MARK: Adding, and showing all
+    // MARK: Adding, and what's left out
 
     /// + and ⋯, last, while the header's pointed at. (Their room is always kept.)
-    private func tools(_ shown: PropertyChips, order: [String]) -> some View {
-        let isShown = isPointedAt || editing != nil || focused == Self.addID
+    private func tools(_ shown: PropertyChips, rest: [Frontmatter.Property], order: [String]) -> some View {
+        let isShown = isPointedAt || editing != nil || showsRest.wrappedValue || focused == Self.addID
         let adding = shown.missing.filter { $0.lowercased() != PropertyChips.tagsKey }
         // One the note lacks, being given a value.
         let new = editing.flatMap { id in adding.first { $0.lowercased() == id } }
@@ -166,12 +179,18 @@ struct PropertyChipsRow: View {
                 .popover(isPresented: Binding(get: { new != nil }, set: { if !$0 { editing = nil } }), arrowEdge: .bottom) {
                     if let new { editor(of: .init(key: new, property: nil, isPrompt: true), order: order) }
                 }
-            if !isBare {
-                Button(action: showAll) { Self.symbol("ellipsis") }
+            if !rest.isEmpty, !isBare {
+                Button { showsRest.wrappedValue.toggle() } label: { Self.symbol("ellipsis") }
                     .buttonStyle(.plain)
-                    .help("Show all \(frontmatter.properties.count) properties")
-                    .accessibilityLabel("Show all properties")
+                    .help("Show other properties")
+                    .accessibilityLabel("Show other properties")
             }
+        }
+        .popover(isPresented: showsRest, arrowEdge: .bottom) {
+            OtherProperties(properties: rest, session: session, order: order, topics: topics,
+                            look: { look(of: .init(key: $0.key, property: $0, isPrompt: PropertyChips.isEmpty($0))) },
+                            menu: { AnyView(menu(for: .init(key: $0.key, property: $0, isPrompt: false), isLeftOut: true)) })
+                .environmentObject(model)
         }
         .opacity(isShown ? 1 : 0)
         .padding(.leading, 4)
@@ -212,18 +231,23 @@ struct PropertyChipsRow: View {
 
     private func add() { NotificationCenter.default.post(name: .pointAddProperty, object: model) }
 
-    @ViewBuilder private func menu(for chip: PropertyChips.Chip) -> some View {
+    @ViewBuilder private func menu(for chip: PropertyChips.Chip, isLeftOut: Bool = false) -> some View {
         if let property = chip.property, !chip.isPrompt {
             ForEach(links(of: property), id: \.target) { link in
                 Button(link.url == nil ? "Open “\(link.label)”" : "Open Link") { link.open(link.target) }
             }
-            Button("Edit") { editing = chip.id }
+            if !isLeftOut { Button("Edit") { editing = chip.id } }
+            Menu("Change Type") { PropertyTypePicker(property: property, session: session, model: model) }
+            if model.store.pointTypes.definition(forKey: property.key)?.type == .choice {
+                Button("Edit Choices…") {
+                    showsRest.wrappedValue = false
+                    editingChoices = property.key
+                }
+            }
             Divider()
             Button("Clear") { session.setProperty(property.key, to: [], isList: property.isList) }
             Button("Delete Property", role: .destructive) { session.removeProperty(property.key) }
-            Divider()
         }
-        if !isBare { Button("Show All Properties", action: showAll) }
     }
 
     private func links(of property: Frontmatter.Property) -> [PropertyLink] {
@@ -295,7 +319,7 @@ struct PropertyChipsRow: View {
 }
 
 /// One of a note's facts, in grey, lit while it's pointed at; or a prompt for one.
-private struct FactView: View {
+struct FactView: View {
     struct Look: Equatable {
         /// Before the value, where the value alone wouldn't say what it is ("Read 10 December").
         var name: String?
@@ -312,6 +336,8 @@ private struct FactView: View {
     let look: Look
     let isFocused: Bool
     let isOpen: Bool
+    /// Highlighted, as a place in the text is, when a link in it was just followed here.
+    var isRevealed = false
     let action: () -> Void
     @State private var isHovering = false
 
@@ -333,6 +359,8 @@ private struct FactView: View {
             .background {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .fill(Color.primary.opacity(isHovering || isOpen ? 0.07 : 0))
+                    .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(nsColor: .findHighlightColor).opacity(isRevealed ? 0.8 : 0)) }
+                    .animation(.easeOut(duration: isRevealed ? 0.1 : 0.6), value: isRevealed)
                     .overlay { if isFocused { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
                     .padding(.horizontal, -4)
                     .padding(.vertical, -1)
@@ -395,6 +423,74 @@ struct TagChip: View {
     }
 }
 
+/// What the line under the title leaves out (when it was made, its type, its other names), from
+/// its ⋯: a name and value each. Click one to edit it here.
+private struct OtherProperties: View {
+    let properties: [Frontmatter.Property]
+    @ObservedObject var session: EditorSession
+    let order: [String]
+    let topics: TopicSuggester
+    let look: (Frontmatter.Property) -> FactView.Look
+    let menu: (Frontmatter.Property) -> AnyView
+    @State private var editing: Frontmatter.Property.ID?
+
+    var body: some View {
+        // (From the note, not those left out: given its first value, it can move up to the line.)
+        if let editing, let property = session.frontmatter?.properties.first(where: { $0.id == editing }) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button { self.editing = nil } label: {
+                    Label("Other properties", systemImage: "chevron.left").font(.callout).foregroundStyle(.secondary).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding([.top, .horizontal], 12)
+                ChipEditor(chip: .init(key: property.key, property: property, isPrompt: false), session: session, order: order, topics: topics)
+            }
+        } else if properties.isEmpty {
+            Text("No other properties").foregroundStyle(.secondary).padding(14)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(properties) { property in
+                    Row(name: PropertyChipsRow.said(property.key), look: look(property), isRevealed: session.revealedProperty == property.key) { editing = property.id }
+                        .contextMenu { menu(property) }
+                }
+            }
+            .padding(6)
+            .frame(width: 280)
+        }
+    }
+
+    private struct Row: View {
+        let name: String
+        let look: FactView.Look
+        let isRevealed: Bool
+        let action: () -> Void
+        @State private var isHovering = false
+
+        var body: some View {
+            Button(action: action) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(name).foregroundStyle(.secondary).lineLimit(1).frame(width: 92, alignment: .leading)
+                    Text(look.isPrompt ? "Empty" : look.text)
+                        .foregroundStyle(look.isPrompt ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                        .lineLimit(4)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(isRevealed ? Color(nsColor: .findHighlightColor).opacity(0.8) : Color.primary.opacity(isHovering ? 0.07 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovering = $0 }
+            .help(look.isPrompt ? "Edit \(name.lowercased())" : look.help)
+        }
+    }
+}
+
 /// A chip's popover: what it is, and its value to edit, to suit its type.
 private struct ChipEditor: View {
     @EnvironmentObject private var model: VaultModel
@@ -433,7 +529,6 @@ private struct ChipEditor: View {
                 TopicPicker(values: PropertyValue.items(of: property, as: .list).filter { !$0.isEmpty }, isPlacing: $isPlacingTopic) { set($0) }
             } else {
                 PropertyValue(property: property, type: type, kind: kind, session: session, order: order)
-                    .environment(\.editsInPopover, true)
                     .frame(maxWidth: .infinity, minHeight: type == .checkbox || kind?.type == .rating ? 22 : 84, alignment: .topLeading)
             }
             if isTopics, !isPlacingTopic { suggested }
@@ -581,7 +676,7 @@ private struct ChipChoiceRow: View {
 }
 
 /// Takes the keyboard while it's on a chip. Everything stops here: the chips are inside the
-/// note's text view, so a key passed on would be typed into the note (see `PropertyKeys`).
+/// note's text view, so a key passed on would be typed into the note.
 private struct ChipKeys: NSViewRepresentable {
     enum Key { case next, left, right, open, text }
     let press: (Key) -> Void
