@@ -331,7 +331,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// The list whose filters are open: one written in the note, or the note's own.
     @Published var editingList: ListEditing?
     /// What's related to this note, as on the Mac (links and recall made one): the notes
-    /// sharing its topics or people, most shared first, then those linking here, by relation.
+    /// sharing its tags or people, most shared first, then those linking here, by relation.
     /// Narrowed to `relatedType` when one's chosen.
     @Published private(set) var related = RelatedNotes.empty
     @Published var relatedType: String? { didSet { if relatedType != oldValue { rebuildRelated() } } }
@@ -1458,7 +1458,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         textView?.setNeedsLayout()
     }
 
-    /// Asks the index what's related to the note: what links here, and what shares its topics
+    /// Asks the index what's related to the note: what links here, and what shares its tags
     /// or people (see `Recall`), then ranks and groups them (`RelatedNotes`), as the Mac does.
     func refreshRelated(after delay: Double = 0) {
         relatedTask?.cancel()

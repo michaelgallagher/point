@@ -3,7 +3,7 @@ import SwiftUI
 import VaultKit
 
 /// A note's related notes, as the Mac's panel lists them (links and recall made one): first the
-/// notes sharing its topics or people, all of them first, then fewer, newest first in each; then
+/// notes sharing its tags or people, all of them first, then fewer, newest first in each; then
 /// the notes linking to it, grouped by what they are to it (articles by this person, meetings
 /// with them…). Type chips at the top narrow both. Each group folds. It opens half way, with the
 /// note above still scrolling, and goes up to the whole screen.
@@ -50,7 +50,7 @@ struct RelatedSheet: View {
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     }
 
-    /// The notes sharing as many of this note's topics or people.
+    /// The notes sharing as many of this note's tags or people.
     private func tierSection(_ tier: RelatedNotes.Tier, related: RelatedNotes) -> some View {
         let key = "shared \(tier.sharedCount)"
         // Which of them, unless it's all or there's only one.

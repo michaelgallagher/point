@@ -691,7 +691,7 @@ final class PhoneStore: ObservableObject {
     @Published private(set) var pointTypes = PointTypes()
 
     /// What came before a note (its earlier meetings with the same people, or the notes on a
-    /// post's topics), as on the Mac: people are in the properties of Point's person kind, else
+    /// post's tags), as on the Mac: people are in the properties of Point's person kind, else
     /// in `people`.
     func recall(of frontmatter: Frontmatter?, name: String) -> Recall? {
         let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map(\.key)
