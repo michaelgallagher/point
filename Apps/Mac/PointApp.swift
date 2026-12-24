@@ -35,6 +35,7 @@ struct PointApp: App {
             CommandMenu("Debug") {
                 Button("Tune Bar Blur…") { BarBlurTuner.show() }
                 Button("Widths…") { WidthsTuner.show() }
+                Button("One Column…") { ColumnLookTuner.show() }
             }
             #endif
         }

@@ -94,7 +94,9 @@ struct SidebarTopBar: View {
             .frame(maxWidth: .infinity)
             .background(WindowDragArea())
             .overlay(alignment: .trailing) {
-                if model.browsingStyle == .singleColumn {
+                if model.usesColumnLook {
+                    ColumnBarButtons(filterTools: model.filterTools)
+                } else if model.browsingStyle == .singleColumn {
                     BarButton("Home", systemImage: "house", help: "All notes") { model.browse(.allNotes) }
                         .disabled(model.place == .allNotes)
                         // Just left of the sidebar button (see `TopBar.sidebarButtonInset`).

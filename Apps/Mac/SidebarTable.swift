@@ -118,7 +118,7 @@ extension VaultModel {
         // Only the unread, if asked here or typed (`is:unread`), and the note open from the
         // list while it's open: marking it read doesn't whisk it away. (The button is two
         // columns only: one has nowhere to turn it off.)
-        let unread: Bool? = filterText.unread ?? (content == .notes && showsOnlyUnread ? true : nil)
+        let unread: Bool? = filterText.unread ?? ((content == .notes || content == .everything && usesColumnLook) && showsOnlyUnread ? true : nil)
         // Read once, not for each note: each is a published property, slow to read thousands
         // of times.
         let selected = selection, looks = store.listLooks
@@ -138,6 +138,9 @@ extension VaultModel {
         if content != .places, place == store.peoplePlace {
             return personRows(notes: listedNotes.filter { shows($0) }, named: shows, collapsed: collapsed) + images.map { .image($0.path) }
         }
+        // The new one-column look has no labels over its folders and notes: a folder opens onto
+        // what's in it, rather than unfolding, and months head the notes.
+        let bare = content == .everything && usesColumnLook
         guard content != .notes || place.isProperty || place == .types else { return placeNoteRows(listedNotes.filter { shows($0) }) + images.map { .image($0.path) } }
         // Filtering, folded sections open, so what matches in them shows.
         let collapsed = filtering ? [] : collapsed
@@ -145,7 +148,8 @@ extension VaultModel {
         var flat = false
         func section(_ name: SidebarSection, _ rows: [SidebarRow]) -> [SidebarRow] {
             // A section with nothing left that matches goes, label and all.
-            if filtering, rows.isEmpty { return [] }
+            if filtering || bare, rows.isEmpty { return [] }
+            if bare, name != .linkedNote, name != .images { return rows }
             return [.header(name)] + (collapsed.contains(name) ? [] : rows)
         }
         func places(_ rows: [SidebarRow]) -> [SidebarRow] {
@@ -157,7 +161,7 @@ extension VaultModel {
         // Folders, each followed by its subfolders if it's unfolded.
         func folderRows(_ places: [SidebarPlace], depth: Int) -> [SidebarRow] {
             places.flatMap { place -> [SidebarRow] in
-                guard case .folder = place, expanded.contains(Self.expansionKey(place)) else { return [.place(place, depth: depth, inTree: true)] }
+                guard case .folder = place, !bare, expanded.contains(Self.expansionKey(place)) else { return [.place(place, depth: depth, inTree: true)] }
                 return [.place(place, depth: depth, inTree: true)] + folderRows(self.subplaces(of: place), depth: depth + 1)
             }
         }
@@ -187,7 +191,7 @@ extension VaultModel {
             var rows = places(top.map { .place($0, depth: 0) })
             if showsTags {
                 // (Arranged, they're listed beside it, as notes are.)
-                let isOpen = !store.arrangesTags && expanded.contains(Self.expansionKey(.tags))
+                let isOpen = !store.arrangesTags && !bare && expanded.contains(Self.expansionKey(.tags))
                 rows += places([.place(.tags, depth: 0, inTree: !store.arrangesTags)] + (isOpen ? tagRows(depth: 1) : []))
             }
             // The folders themselves, without the vault's own row: Inbox is what's in none.
@@ -225,6 +229,16 @@ extension VaultModel {
         }
         // Thin dividers between sections (but for the one list at the top).
         if flat, !filtering { return sections.flatMap { $0 } }
+        if bare {
+            // Only where no heading parts them already.
+            return sections.filter { !$0.isEmpty }.reduce(into: []) { result, rows in
+                switch rows[0] {
+                case .header, .dateGroup: break
+                default: if !result.isEmpty { result.append(.divider) }
+                }
+                result += rows
+            }
+        }
         return sections.filter { !$0.isEmpty }.enumerated().flatMap { index, rows in index == 0 ? rows : [.divider] + rows }
     }
 
@@ -276,6 +290,16 @@ extension VaultModel {
     /// People, in the sidebar: everyone the notes name, by name; then what else is in the folder.
     private func personRows(notes: [Note], named: (String) -> Bool, collapsed: Set<SidebarSection>) -> [SidebarRow] {
         let isNarrowed = isFiltering || showsOnlyUnread
+        if usesColumnLook {
+            // Everyone, by name; then the names that are no one's (organisations, websites).
+            let hides = isNarrowed && (filterText.words.isEmpty || filterText.hasTerms)
+            func found(_ names: [String]) -> [SidebarRow] { hides ? [] : (isNarrowed ? names.filter(named) : names).map { .person($0) } }
+            let others = found(store.peopleIndex.others), known = found(store.peopleIndex.people)
+            let own = Set((store.peopleIndex.people + store.peopleIndex.others).compactMap { store.pageNote(of: .person($0))?.id })
+            let notes = notes.filter { !own.contains($0.id) }
+            return known + (others.isEmpty ? [] : [.dateGroup("Organisations and others", first: "")] + others)
+                + (notes.isEmpty ? [] : [.dateGroup("Notes", first: notes[0].id)] + notes.map { .note($0.id) })
+        }
         let people = isNarrowed && (filterText.words.isEmpty || filterText.hasTerms) ? []
             : store.personNames.values.filter { !isNarrowed || named($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let own = Set(people.compactMap { store.pageNote(of: .person($0))?.id })
@@ -489,7 +513,10 @@ struct SidebarTable: NSViewRepresentable {
         let table = SidebarTableView()
         table.emphasizesOnlyWithKeyboard = content == .places
         table.headerView = nil
-        table.style = .sourceList
+        // The new look draws its own rows, edge to edge, and its own selection.
+        let inColumn = usesColumnLook
+        table.inColumn = inColumn
+        table.style = inColumn ? .plain : .sourceList
         table.backgroundColor = .clear
         table.intercellSpacing = NSSize(width: 0, height: 0)
         table.usesAutomaticRowHeights = false
@@ -531,6 +558,9 @@ struct SidebarTable: NSViewRepresentable {
             guard let coordinator, let table else { return [] }
             return coordinator.noteIDs(atRows: table.selectedRowIndexes)
         }
+        if inColumn {
+            ColumnLook.shared.jump = { [weak coordinator = context.coordinator] in coordinator?.scroll(toLetter: $0) }
+        }
         context.coordinator.update(animated: false)
         return scrollView
     }
@@ -541,6 +571,9 @@ struct SidebarTable: NSViewRepresentable {
         context.coordinator.update(animated: true)
     }
 
+    /// Drawn in the new one-column look.
+    var usesColumnLook: Bool { content == .everything && model.usesColumnLook }
+
     private var insets: NSEdgeInsets {
         NSEdgeInsets(top: (content == .everything ? 0 : model.topBarHeight) + topInset, left: 0, bottom: bottomInset, right: 0)
     }
@@ -549,7 +582,69 @@ struct SidebarTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSMenuDelegate {
         var parent: SidebarTable
         weak var table: NSTableView?
-        private var rows: [SidebarRow] = []
+        private var rows: [SidebarRow] = [] {
+            didSet {
+                guard inColumn else { return }
+                firstHeading = rows.firstIndex { if case .dateGroup = $0 { true } else { false } } ?? rows.count
+            }
+        }
+        /// In the new one-column look.
+        private var inColumn: Bool { parent.usesColumnLook }
+        /// Where the first heading is: the people before it are under their letters.
+        private var firstHeading = 0
+
+        /// The letter beside someone who's the first under it.
+        private func letter(ofRow row: Int) -> String? {
+            guard inColumn, row < firstHeading, case .person(let name) = rows[row], !model.isFiltering else { return nil }
+            let letter = PeopleIndex.letter(of: name)
+            if row > 0, case .person(let before) = rows[row - 1], PeopleIndex.letter(of: before) == letter { return nil }
+            return letter
+        }
+
+        /// Inbox stands apart from what's after it, and the trash from what's before.
+        private func hasGap(above row: Int) -> Bool {
+            guard row > 0, case .place(let place, _, _) = rows[row], case .place(let before, _, _) = rows[row - 1] else { return false }
+            return (before == .inbox || place == .trash) && isAtTop
+        }
+
+        /// Puts the first person under a letter (or the next with someone under it) at the top.
+        func scroll(toLetter letter: String) {
+            guard let table, let clip = table.enclosingScrollView?.contentView, let letter = model.store.peopleIndex.nearest(to: letter),
+                  let row = rows.indices.first(where: { self.letter(ofRow: $0) == letter }) else { return }
+            let last = max(table.frame.height - clip.bounds.height + clip.contentInsets.bottom, -clip.contentInsets.top)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(table.rect(ofRow: row).minY - clip.contentInsets.top, last)))
+            table.enclosingScrollView?.reflectScrolledClipView(clip)
+        }
+
+        /// How many lines a note's title takes, in the new look: two at most.
+        private func columnTitleLines(_ note: Note, width: CGFloat) -> Int {
+            let measure = TitleMeasure(title: note.title, width: ColumnRow.titleWidth(of: note, isList: model.store.listNoteIDs.contains(note.id), rowWidth: width))
+            if let lines = titleExtras[measure] { return Int(lines) }
+            let one = ceil((note.title as NSString).size(withAttributes: [.font: ColumnMetrics.titleFont]).width)
+            let lines = one <= measure.width ? 1 : 2
+            titleExtras[measure] = CGFloat(lines)
+            return lines
+        }
+
+        private func columnHeight(ofRow row: Int, _ context: HeightContext, secondLines hasSecondLine: (Note.ID) -> Bool) -> CGFloat {
+            typealias M = ColumnMetrics
+            switch rows[row] {
+            case .place: return M.placeHeight + (hasGap(above: row) ? M.gap : 0)
+            case .header(.unplacedTopics), .older: return M.placeHeight + M.gap
+            case .header, .dateGroup, .count: return M.headingHeight
+            case .divider: return 17
+            case .topic(_, let above): return M.tagHeight(depth: above.count)
+            case .foundTopic(let name, _): return model.store.topicTree.parent(of: name) == nil ? M.placeHeight : 46
+            case .person: return M.personHeight + (row > 0 && letter(ofRow: row) != nil ? M.letterGap : 0)
+            case .image: return M.placeHeight
+            case .trashed: return M.noteHeight(lines: 1, hasSecondLine: true, compact: context.density == .compact)
+            case .note(let id):
+                guard let note = model.note(id) else { return M.placeHeight }
+                measuredWidth = context.width
+                return M.noteHeight(lines: columnTitleLines(note, width: context.width), hasSecondLine: context.dateStyle != .off || hasSecondLine(id),
+                                    compact: context.density == .compact)
+            }
+        }
         private var shownPlace: SidebarPlace?
         private var isSyncingSelection = false
         /// The rows' heights, measured all at once whenever the rows or what their heights come
@@ -566,7 +661,7 @@ struct SidebarTable: NSViewRepresentable {
 
         /// In the sidebar's list of notes (one column or two), comfortable, a note's whole
         /// title shows, on as many lines as it takes, its row growing to fit.
-        private var wrapsTitles: Bool { parent.content != .places && model.sidebarDensity == .comfortable }
+        private var wrapsTitles: Bool { parent.content != .places && (model.sidebarDensity == .comfortable || inColumn) }
 
         /// The table's width when its rows' heights were last worked out.
         private var measuredWidth: CGFloat = 0
@@ -620,6 +715,8 @@ struct SidebarTable: NSViewRepresentable {
                 let report = parent.onHasItems
                 DispatchQueue.main.async { report?(hasItems) }
             }
+            // The letters down the side of People are in the scroll bar's place.
+            if inColumn { table.enclosingScrollView?.hasVerticalScroller = model.place != model.store.peoplePlace }
             // The tree doesn't move with the place it shows.
             let place = parent.content == .places ? SidebarPlace.allNotes : model.place
             let placeChanged = shownPlace != nil && shownPlace != place
@@ -888,6 +985,7 @@ struct SidebarTable: NSViewRepresentable {
         private func measuredHeight(ofRow row: Int, in tableView: NSTableView, _ context: HeightContext,
                                     secondLines hasSecondLine: (Note.ID) -> Bool) -> CGFloat {
             let density = context.density
+            if inColumn { return columnHeight(ofRow: row, context, secondLines: hasSecondLine) }
             switch rows[row] {
             case .dateGroup: return density.headerHeight + (dividesAbove(row) ? Self.groupLineRoom : 0)
             case .header(.unplacedTopics): return density.rowHeight + 14
@@ -1106,8 +1204,9 @@ struct SidebarTable: NSViewRepresentable {
             cell.identifier = identifier
             let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
             cell.show(SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded,
-                                     wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
-                                     dividesAbove: dividesAbove(row)))
+                                     wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - (inColumn ? 0 : SidebarTableView.rowInset * 2),
+                                     dividesAbove: dividesAbove(row),
+                                     column: inColumn ? ColumnRowContext(letter: letter(ofRow: row)) : nil))
             return cell
         }
 
@@ -1277,6 +1376,7 @@ struct SidebarTable: NSViewRepresentable {
             guard let location = location ?? (table as? SidebarTableView)?.pressLocation ?? NSApp.currentEvent?.locationInWindow,
                   let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
             let x = cell.convert(location, from: nil).x
+            if inColumn { return x >= ColumnMetrics.tagArrow(depth: depth) - 8 && x < ColumnMetrics.tagName(depth: depth) }
             return x >= SidebarRowView.topicArrowStart(depth: depth) - 6 && x < SidebarRowView.topicStart(depth: depth)
         }
 
@@ -1612,6 +1712,9 @@ final class ClosureMenuItem: NSMenuItem {
 /// for itself, which stopped the table's menu appearing.)
 /// The note list's table. Return or Tab moves the keyboard into the open note.
 final class SidebarTableView: NSTableView {
+    /// In the new one-column look: its rows draw their own selection, soft, never blue.
+    var inColumn = false
+
     /// The two-column view's tree: its selection is blue only while it has the keyboard, as
     /// the last thing picked (the note list's is blue whenever the window's in front).
     var emphasizesOnlyWithKeyboard = false
@@ -1711,8 +1814,14 @@ final class SidebarTableRowView: NSTableRowView {
         if super.isEmphasized != emphasized { super.isEmphasized = emphasized }
     }
 
+    fileprivate var inColumn: Bool { (superview as? SidebarTableView)?.inColumn == true }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        if !inColumn { super.drawSelection(in: dirtyRect) }
+    }
+
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
-        isSelected && isEmphasized ? .emphasized : .normal
+        isSelected && isEmphasized && !inColumn ? .emphasized : .normal
     }
 
     override var isSelected: Bool {
@@ -1765,7 +1874,8 @@ final class HostingCell: NSTableCellView {
     /// its text still black.
     private var isEmphasized: Bool {
         guard let row = superview as? SidebarTableRowView else { return backgroundStyle == .emphasized }
-        return row.isSelected && row.isEmphasized
+        // (In the new look, selected at all.)
+        return row.isSelected && (row.isEmphasized || row.inColumn)
     }
 
     override var backgroundStyle: NSView.BackgroundStyle {
@@ -1822,6 +1932,8 @@ struct SidebarRowView: View {
     var isEmphasized = false
     /// For a date's label after another group's notes: a line above it.
     var dividesAbove = false
+    /// In the new one-column look, what its row there is told.
+    var column: ColumnRowContext?
     /// Where a tag's arrow is: each level's under the name of what it's in.
     static func topicArrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * 14 }
     /// Where a tag's name starts, after the room for its arrow, so names in one tag line up.
@@ -1843,7 +1955,7 @@ struct SidebarRowView: View {
     /// subfolders have nowhere to show). Not the vault itself, at the top of the tree: its
     /// folders are the tree.
     static func unfolds(_ place: SidebarPlace, inTree: Bool, model: VaultModel) -> Bool {
-        inTree && place.unfolds && !model.subplaces(of: place).isEmpty
+        inTree && !model.usesColumnLook && place.unfolds && !model.subplaces(of: place).isEmpty
     }
 
     static func name(of place: SidebarPlace, depth: Int) -> String { depth > 0 ? place.shortName : place.title }
@@ -1863,7 +1975,9 @@ struct SidebarRowView: View {
 
     var body: some View {
         // Dark's colours are white and light grey, as on the system's blue highlight.
-        if isEmphasized {
+        if let column {
+            ColumnRow(row: row, context: column, model: model, collapsed: collapsed, expanded: expanded, rowWidth: rowWidth ?? 0, isSelected: isEmphasized)
+        } else if isEmphasized {
             content.environment(\.colorScheme, .dark)
         } else {
             content
@@ -2078,12 +2192,15 @@ struct SidebarNoteRow: View {
     /// The line under a note's title: its kind's detail and tags; or, found by the words typed
     /// being in its text, the part of it they're in. Watches the filter itself, so only this
     /// line is drawn again as more is typed.
-    private struct SecondLine: View {
+    struct SecondLine: View {
         let id: Note.ID
         let title: String
         @ObservedObject var model: VaultModel
         @ObservedObject var filterTools: FilterToolsState
         let isEmphasized: Bool
+        /// In the new one-column look, the note's date, first in the line.
+        var date: String?
+        var inColumn = false
         @State private var found: (asked: String, snippet: String?)?
 
         var body: some View {
@@ -2094,14 +2211,14 @@ struct SidebarNoteRow: View {
                 // The last words' line stands until the new one comes.
                 if isMention, let found, found.asked.hasPrefix(id + "|"), let snippet = found.snippet {
                     Text(marked(snippet))
-                } else if let line = model.listSecondLine(for: id) {
-                    Text(line)
+                } else if case let parts = [date, model.listSecondLine(for: id)].compactMap({ $0 }), !parts.isEmpty {
+                    Text(parts.joined(separator: ", "))
                 } else if isMention {
                     Text(" ") // Its room, until it's known.
                 }
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+            .font(inColumn ? .system(size: 12.5) : .subheadline)
+            .foregroundStyle(inColumn ? AnyShapeStyle(ColumnColors.grey) : AnyShapeStyle(.secondary))
             .lineLimit(1)
             .task(id: asked) {
                 guard isMention, found?.asked != asked, let index = model.store.index, case .text(let text)? = model.filterText.text else { return }
@@ -2117,7 +2234,7 @@ struct SidebarNoteRow: View {
             func end() {
                 var part = AttributedString(run)
                 if isMatch {
-                    part.font = .subheadline.weight(.semibold)
+                    part.font = inColumn ? .system(size: 12.5, weight: .semibold) : .subheadline.weight(.semibold)
                     part.foregroundColor = isEmphasized ? .white : .primary
                 }
                 line += part

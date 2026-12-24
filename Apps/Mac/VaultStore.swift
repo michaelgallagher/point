@@ -2760,6 +2760,8 @@ final class VaultStore: ObservableObject {
     private(set) var authorsByNote: [Note.ID: [String]] = [:]
     /// Everyone named in either, or with a note of their own, by their name in lower case, as a note spells it.
     private(set) var personNames: [String: String] = [:]
+    /// The same people in order, with what's plainly not a person's name apart.
+    private(set) var peopleIndex = PeopleIndex()
     /// Each note's type, as a table shows it.
     private(set) var typesByNote: [Note.ID: String] = [:]
     /// How many notes are with or by each (in lower case).
@@ -2891,7 +2893,9 @@ final class VaultStore: ObservableObject {
                 for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
             }
             for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+            let index = PeopleIndex(names: names.values, known: Set(pages.written))
             objectWillChange.send()
+            peopleIndex = index
             (personNames, personCounts) = (names, on.mapValues(\.count))
             listVersion += 1
         }

@@ -1714,6 +1714,7 @@ final class VaultModel: ObservableObject {
     /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
     func focusSearch() {
         if browsingStyle == .twoColumns, Self.filtersAtTop { setFilterTools(shown: true) }
+        if usesColumnLook { withAnimation(.easeInOut(duration: 0.18)) { filterTools.isSearching = true } }
         let wasHidden = !showsNoteList
         searchFocusRequest += 1
         // Asked again once the sidebar has slid in: a field on its way in doesn't take the keyboard.
@@ -2251,6 +2252,8 @@ final class SidebarSlide: ObservableObject {
     }
     @Published var text = ""
     @Published var tokens: [String] = []
+    /// Whether the new one-column look's search field shows.
+    @Published var isSearching = false
 }
 
 /// ⌘⌫ typed in a note, a title or a field deletes to the start of the line, as it always has,

@@ -7,6 +7,7 @@ struct ContentView: View {
     @EnvironmentObject private var store: VaultStore
     @State private var isAddingProperty = false
     @ObservedObject private var widths = Widths.shared
+    @ObservedObject private var look = ColumnLook.shared
 
     /// The sidebar and the notes, in the window's own split view (see `SidebarSplitController`).
     private var splitView: some View {
@@ -48,7 +49,10 @@ struct ContentView: View {
                 VStack(spacing: 0) {
                     SidebarTopBar()
                     NoteList(filterTools: model.filterTools)
+                        // Made afresh for another look: its table's rows are of a different kind.
+                        .id("\(look.isOn) \(look.selectsInWhite)")
                 }
+                .background(look.isOn ? look.background : .clear)
             }
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -272,7 +276,9 @@ private struct NoteList: View {
         VStack(spacing: 0) {
             // In two columns, the name and sort are in the column's top bar (see
             // `NoteListTopBar`).
-            if includesPlaces, model.place != .allNotes {
+            if usesColumnLook {
+                columnControls
+            } else if includesPlaces, model.place != .allNotes {
                 PlaceHeader()
                 if FilterRow.isShown(for: model) {
                     FilterRow(showsOtherTerms: false, hasOptions: true)
@@ -286,7 +292,12 @@ private struct NoteList: View {
             // list scrolls on beneath, blurred (drawn by the list's scroll view).
             browser
                 .overlay(alignment: filterAtTop ? .top : .bottom) {
-                    if filterAtTop { topControls } else { filterField }
+                    if filterAtTop { topControls } else if !usesColumnLook { filterField }
+                }
+                .overlay(alignment: .trailing) {
+                    if usesColumnLook, model.place == model.store.peoplePlace, !model.isFiltering {
+                        ColumnLetters(people: model.store.peopleIndex)
+                    }
                 }
         }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
@@ -305,6 +316,32 @@ private struct NoteList: View {
                     .padding()
             }
         }
+    }
+
+    private var usesColumnLook: Bool { includesPlaces && model.usesColumnLook }
+
+    /// In the new one-column look: the place's name, then its search field and filters while
+    /// they're asked for.
+    private var columnControls: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if model.place != .allNotes { ColumnTitle(filterTools: filterTools) }
+            if filterTools.isSearching {
+                FilterField(isFocused: $searchFocused, height: 34, suggestions: [], highlighted: $highlighted, dismissed: $dismissed, atTop: false,
+                            prompt: model.listsArrangedTags ? "Find a tag" : "Search", onClose: { model.closeColumnSearch() }, pick: pick) {
+                    if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
+                }
+                .padding(.horizontal, ColumnMetrics.edge - 4)
+                .padding(.vertical, 5)
+                .transition(.opacity)
+            }
+            if model.place != .allNotes, model.place != .trash, filterTools.isShown, FilterRow.isShown(for: model) {
+                FilterRow(showsOtherTerms: false, hasOptions: true)
+                    .padding(.horizontal, ColumnMetrics.edge)
+                    .padding(.vertical, 6)
+            }
+        }
+        // Going somewhere puts the search away: what was typed goes with it (see `browse`).
+        .onChange(of: model.place) { filterTools.isSearching = false }
     }
 
     /// While the filters show, Escape clears them wherever the keyboard is: in the list, the
@@ -447,7 +484,7 @@ private struct NoteList: View {
 
     /// Pins, folders (or nested tags), tags and notes for the current place.
     private var browser: some View {
-        SidebarTable(model: model, content: content, bottomInset: filterAtTop ? 0 : Self.footHeight,
+        SidebarTable(model: model, content: content, bottomInset: filterAtTop ? 0 : usesColumnLook ? 10 : Self.footHeight,
                      topInset: filterAtTop && showsTopControls ? controlsHeight : 0,
                      onHasItems: { listHasItems = $0 }, onNoteCount: { [listCount = model.listCount] in listCount.shown = $0 },
                      filter: filterTools.tokens + [filterTools.text])
@@ -613,6 +650,9 @@ private struct FilterField: View {
     @Binding var dismissed: Bool
     /// At the top of the list: the tokens are chips below, and the list draws the suggestions.
     let atTop: Bool
+    var prompt = "Filter"
+    /// Escape with nothing left to clear, and × (in the new one-column look, where it goes away).
+    var onClose: (() -> Void)?
     let pick: (VaultModel.FilterSuggestion) -> Void
     let onSubmit: () -> Void
 
@@ -654,7 +694,7 @@ private struct FilterField: View {
                 ForEach(tokens, id: \.self) { term in
                     FilterTokenView(term: term)
                 }
-                TextField(model.listsArrangedTags ? "Find a tag" : atTop ? "Search" : tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
+                TextField(model.listsArrangedTags ? "Find a tag" : atTop ? "Search" : tokens.isEmpty ? prompt : "", text: $model.noteFilter)
                     .textFieldStyle(.plain)
                     .focused(isFocused)
                     .frame(minWidth: 40)
@@ -696,6 +736,8 @@ private struct FilterField: View {
                             model.clearAllFilters()
                         } else if atTop {
                             isFocused.wrappedValue = false // Nothing left to clear.
+                        } else if !model.isFiltering, let onClose {
+                            onClose()
                         } else {
                             model.clearFilter()
                         }
