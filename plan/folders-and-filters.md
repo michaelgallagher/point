@@ -129,4 +129,6 @@ Replaces "a topic's page is its note" and the jobs given to `topics` and tags ab
 - **People and projects stay notes.** A project can have a tag too, and its page shows the project's note first.
 - **The header:** tags are chips; every other property is in a line of text, in the same order as the editing list. (Sketches of 24 December. The first version divided "facts" from "choices", which nobody else could have worked out.)
 - **Order:** sketch the tag page and header; have Point read both `topics` and `tags`; change a test copy and check it; use it for some days; then the live vault, the Mac and the iPhone on one day.
-- Open: how a link that opens a tag looks.
+- **A link that opens a tag looks like a tag** (decided 24 December), as tags do everywhere. It doesn't tag the note: that note is under "Mentioned in" on the tag's page.
+- **A note can have the same name as a tag.** Links to that name open the note, and the tag's page shows it first.
+- A test copy was changed on 24 December and checked; Point can't read its tree (`.point/tags.json`) yet.
