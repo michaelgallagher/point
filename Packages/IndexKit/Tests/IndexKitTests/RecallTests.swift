@@ -69,14 +69,14 @@ struct RecallTests {
     }
 
     @Test func byTopicsWithoutPeople() throws {
-        let text = "---\ntype: Blog post\ntopics:\n  - \"[[Org design]]\"\n  - \"[[Service design]]\"\n---\n"
+        let text = "---\ntype: Blog post\ntags:\n  - \"[[Org design]]\"\n  - \"[[Service design]]\"\n---\n"
         let recall = try #require(Recall(frontmatter: Frontmatter.parse(text), name: "Draft"))
         #expect(recall.basis == .topics)
         #expect(recall.names == ["Org design", "Service design"])
         #expect(recall.summary(count: 23, lastDay: nil) == "23 notes on Org design and Service design")
         #expect(recall.heading == "On Org design and Service design")
         // With people too, it's by people: a meeting's topics don't change what it recalls.
-        let meeting = "---\ntype: Meeting\ndate: 2026-11-07\npeople: [\"[[Sam]]\"]\ntopics: [\"[[Org design]]\"]\n---\n"
+        let meeting = "---\ntype: Meeting\ndate: 2026-11-07\npeople: [\"[[Sam]]\"]\ntags: [\"[[Org design]]\"]\n---\n"
         #expect(Recall(frontmatter: Frontmatter.parse(meeting), name: "x")?.basis == .people)
     }
 
@@ -84,11 +84,11 @@ struct RecallTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Recall-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let files = [
-            "Draft.md": "---\ntype: Blog post\ntopics: [\"[[Org design]]\", \"[[Service design]]\"]\n---\n",
-            "Old post.md": "---\ntype: Blog post\ndate: 2025-01-01\ntopics: [\"[[Org design]]\"]\n---\n",
-            "Book.md": "---\ntype: Media\ntopics:\n  - \"[[service design]]\"\n---\n",
-            "Sync.md": "---\ntype: Meeting\ndate: 2026-10-01\npeople: [\"[[Sam]]\"]\ntopics: [\"[[Org design]]\"]\n---\n",
-            "Other.md": "---\ntype: Blog post\ntopics: [\"[[Cooking]]\"]\n---\n",
+            "Draft.md": "---\ntype: Blog post\ntags: [\"[[Org design]]\", \"[[Service design]]\"]\n---\n",
+            "Old post.md": "---\ntype: Blog post\ndate: 2025-01-01\ntags: [\"[[Org design]]\"]\n---\n",
+            "Book.md": "---\ntype: Media\ntags:\n  - \"[[service design]]\"\n---\n",
+            "Sync.md": "---\ntype: Meeting\ndate: 2026-10-01\npeople: [\"[[Sam]]\"]\ntags: [\"[[Org design]]\"]\n---\n",
+            "Other.md": "---\ntype: Blog post\ntags: [\"[[Cooking]]\"]\n---\n",
         ]
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         for (path, text) in files { try Data(text.utf8).write(to: root.appendingPathComponent(path)) }
@@ -103,7 +103,7 @@ struct RecallTests {
     }
 
     @Test func groupsByTypeOwnFirst() throws {
-        let text = "---\ntype: Blog post\ntopics: [\"[[Org design]]\"]\n---\n"
+        let text = "---\ntype: Blog post\ntags: [\"[[Org design]]\"]\n---\n"
         let recall = try #require(Recall(frontmatter: Frontmatter.parse(text), name: "Draft"))
         var details = RecallDetails()
         details.types = ["a": "Meeting", "b": "Media", "c": "Blog post", "d": "Media", "e": ""]

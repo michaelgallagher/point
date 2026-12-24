@@ -331,7 +331,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// The list whose filters are open: one written in the note, or the note's own.
     @Published var editingList: ListEditing?
     /// What's related to this note, as on the Mac (links and recall made one): the notes
-    /// sharing its topics or people, most shared first, then those linking here, by relation.
+    /// sharing its tags or people, most shared first, then those linking here, by relation.
     /// Narrowed to `relatedType` when one's chosen.
     @Published private(set) var related = RelatedNotes.empty
     @Published var relatedType: String? { didSet { if relatedType != oldValue { rebuildRelated() } } }
@@ -881,6 +881,14 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         let resumed = store.resumeCursor(for: note.id)
         if isNew {
             focusTitle()
+        } else if let place = store.revealRange(for: note.id, in: text), NSMaxRange(place) <= (text as NSString).length {
+            // Opened from one of another note's backlinks, at the link to that note, or from
+            // Search, at what it found. Once it's on screen, at its size.
+            if isReading, firstOpen { observeScrolling() }
+            DispatchQueue.main.async { [weak self] in
+                self?.textView?.reveal(place)
+                self?.updateProgress()
+            }
         } else if isReading {
             if firstOpen { observeScrolling() }
             if firstOpen, let place = store.places.place(for: note.id) {
@@ -893,9 +901,6 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         } else if let cursor = resumed {
             textView.placeCursor(at: cursor)
             textView.becomeFirstResponder()
-        } else if let link = store.revealRange(for: note.id), NSMaxRange(link) <= (text as NSString).length {
-            // Opened from one of another note's backlinks: at the link to that note.
-            textView.scrollRangeToVisible(link)
         }
         refreshRelated()
         openedTimings = "Read \(Int(read)) ms, shown \(Int(load)) ms (\(text.count / 1000)k characters)"
@@ -1184,7 +1189,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// folder, "Mark read and move to Sources". Nil for other notes, or a clip read and filed.
     var markReadLabel: String? {
         guard canRead else { return nil }
-        let waiting = FolderTree.folder(of: note.id) == store.clippingsFolder
+        let waiting = Clipping.isWaiting(in: FolderTree.folder(of: note.id), clippings: store.clippingsFolder)
         let read = hasReadDate
         if waiting { return read ? "Move to \(Clipping.readFolder)" : "Mark read and move to \(Clipping.readFolder)" }
         return read ? nil : "Mark read"
@@ -1458,7 +1463,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         textView?.setNeedsLayout()
     }
 
-    /// Asks the index what's related to the note: what links here, and what shares its topics
+    /// Asks the index what's related to the note: what links here, and what shares its tags
     /// or people (see `Recall`), then ranks and groups them (`RelatedNotes`), as the Mac does.
     func refreshRelated(after delay: Double = 0) {
         relatedTask?.cancel()
@@ -1734,13 +1739,14 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     }
 
     /// The properties to show, as on the Mac: all but the `title:` of a note Point named (that's
-    /// its title, above them), and a list's own keys (shown as the list, under them).
+    /// its title, above them), and a list's own keys (shown as the list, under them) but its picked notes.
     var shownProperties: [Frontmatter.Property] {
         guard let frontmatter else { return [] }
-        let isDated = NoteNames.isDated(note.name)
+        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
+        let isPointNamed = title != nil && NoteNames.isPointNamed(note.name, title: title)
         let isList = ListDefinition(frontmatter: frontmatter) != nil
         return frontmatter.properties.filter { property in
-            !(isDated && property.key.lowercased() == "title") && !(isList && ListDefinition.isListKey(property.key))
+            !(isPointNamed && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
         }
     }
 
@@ -1810,7 +1816,9 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         }
         // A note Point named keeps its title as typed (it's in `title:`, not the file name).
         let raw = field.text ?? ""
-        let typed = NoteNames.isDated(note.name)
+        // Known before its new title is set, which its file's name doesn't say yet.
+        let isPointNamed = NoteNames.isPointNamed(note.name, text: textView?.text ?? "")
+        let typed = isPointNamed
             ? raw.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(raw)
         let untitled = store.isUntitled(note.id)
@@ -1822,7 +1830,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         // A note Point named: its `title:` is set in the text here first, then saved with the
         // rest. Set only on disk, the editor's next save found the file changed and put the
         // note's text in a conflict copy, apart from its title.
-        if NoteNames.isDated(note.name), let textView {
+        if isPointNamed, let textView {
             let text = textView.text ?? ""
             let (range, replacement) = NoteNames.edit(settingTitle: typed, in: text)
             if (text as NSString).substring(with: range) != replacement { textView.applyAboveBody(range, with: replacement) }
@@ -1833,7 +1841,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             return
         }
         do {
-            note = try store.rename(note.id, to: typed)
+            note = try store.rename(note.id, to: typed, isPointNamed: isPointNamed)
             field.text = note.title
         } catch NoteFiles.FileError.titleTaken(_) {
             titleProblem = "There’s already a note called “\(typed)”."

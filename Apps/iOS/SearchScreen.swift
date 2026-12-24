@@ -526,7 +526,7 @@ private struct SearchList: View {
     @ViewBuilder private var results: some View {
         if let results = search.results {
             Section {
-                ForEach(results) { result in row(result.id, searchedFor: query) { SearchRow(result: result) } }
+                ForEach(results) { result in row(result.id, searchedFor: query, foundAt: result.matchedTitle ? nil : result.snippet.flatMap(SearchPlace.init(snippet:))) { SearchRow(result: result) } }
             }
             if results.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -535,11 +535,12 @@ private struct SearchList: View {
         }
     }
 
-    /// A note to open, found by searching for `query` if given (search learns from it).
-    private func row<Label: View>(_ id: Note.ID, searchedFor query: String? = nil, @ViewBuilder label: () -> Label) -> some View {
+    /// A note to open, found by searching for `query` if given (search learns from it), and
+    /// opened at `place` if its text is where it was found.
+    private func row<Label: View>(_ id: Note.ID, searchedFor query: String? = nil, foundAt place: SearchPlace? = nil, @ViewBuilder label: () -> Label) -> some View {
         Button {
             if let query, !query.trimmingCharacters(in: .whitespaces).isEmpty { store.resultPicked(id, for: query) }
-            store.linkedRoute = .note(id)
+            if let place { store.open(id, at: place) } else { store.linkedRoute = .note(id) }
             close()
         } label: { label() }
             .foregroundStyle(.primary)

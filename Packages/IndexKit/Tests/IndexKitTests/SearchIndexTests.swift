@@ -379,4 +379,20 @@ struct FuzzyTests {
         #expect(Fuzzy.editDistance("teh", "the", limit: 1) == 1) // Swapped letters.
         #expect(Fuzzy.editDistance("garden", "kitchen", limit: 2) == nil)
     }
+
+    @Test func findsWordsInsideNotesAndSaysWhere() async throws {
+        let fixture = try await Fixture([
+            "Plan.md": "---\ntopics:\n  - \"[[TPP]]\"\n---\nNothing here.",
+            "Call.md": "A long talk.\n\nWe asked TPP about\nservice design in clinics.",
+            "Other.md": "The design of the service.",
+        ])
+        func found(_ text: String) async throws -> Set<String> { Set(try await fixture.index.notes(matching: NoteQuery([.text(text)]))) }
+        #expect(try await found("tpp") == ["Plan.md", "Call.md"])
+        #expect(try await found("service design") == ["Call.md", "Other.md"])
+        #expect(try await found("\"service design\"") == ["Call.md"])
+        #expect(try await found("\"service des") == ["Call.md"]) // Half typed.
+        #expect(try await fixture.index.snippet(of: "tpp", in: "Call.md")?.contains("asked \u{2}TPP\u{3} about service") == true)
+        // Only in a property: its own line says so better.
+        #expect(try await fixture.index.snippet(of: "tpp", in: "Plan.md") == nil)
+    }
 }

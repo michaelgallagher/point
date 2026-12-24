@@ -31,7 +31,7 @@ public struct Recall: Equatable, Sendable {
     /// person kind, or `people`), topics in `topicProperties`; its type is in `typeProperty`
     /// (the kinds' property, `type`).
     public init?(frontmatter: Frontmatter?, name: String, typeProperty: String = "type",
-                 personProperties: [String] = ["people"], topicProperties: [String] = ["topics"]) {
+                 personProperties: [String] = ["people"], topicProperties: [String] = ["tags"]) {
         guard let frontmatter else { return nil }
         func values(_ key: String) -> [String] {
             frontmatter.properties.filter { $0.key.caseInsensitiveCompare(key) == .orderedSame }.flatMap(\.values)
@@ -108,13 +108,13 @@ public struct Recall: Equatable, Sendable {
 
     /// The line under the properties: by people, "4 earlier meetings · last on 21 October";
     /// by topics, "23 notes on Org design and Service design" (with more than two topics, "on
-    /// these 3 topics").
+    /// these 3 tags").
     public func summary(count: Int, lastDay: String?, now: Date = Date()) -> String {
         switch basis {
         case .people:
             return Self.summary(count: count, type: type ?? "note", lastDay: lastDay, now: now)
         case .topics:
-            let on = names.count <= 2 ? ListFormatter.localizedString(byJoining: names) : "these \(names.count) topics"
+            let on = names.count <= 2 ? ListFormatter.localizedString(byJoining: names) : "these \(names.count) tags"
             return "\(count.formatted()) \(count == 1 ? "note" : "notes") on \(on)"
         }
     }

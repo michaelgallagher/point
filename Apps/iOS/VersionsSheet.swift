@@ -21,7 +21,7 @@ struct VersionsSheet: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(Self.when(version.kept))
-                        Text(Self.difference(of: version.text, from: now))
+                        Text(NoteVersions.difference(of: version.text, from: now))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
@@ -50,17 +50,6 @@ struct VersionsSheet: View {
         let calendar = Calendar.current
         let day = calendar.isDateInToday(date) ? "Today" : HomeScreen.label(for: date)
         return "\(day) at \(date.formatted(date: .omitted, time: .shortened))"
-    }
-
-    /// The version's first line that isn't the note's now, as it'd come back; or what's
-    /// missing from its end.
-    static func difference(of version: String, from now: String) -> String {
-        let old = version.components(separatedBy: "\n"), new = now.components(separatedBy: "\n")
-        for (index, line) in old.enumerated() where index >= new.count || new[index] != line {
-            let shown = line.trimmingCharacters(in: .whitespaces)
-            return shown.isEmpty ? "A blank line" : shown
-        }
-        return old.count < new.count ? "Shorter: ends before what was added" : "The same as now"
     }
 }
 

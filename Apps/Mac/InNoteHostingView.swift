@@ -7,6 +7,10 @@ import SwiftUI
 /// the whole window again on every frame of scrolling. Nothing inside a note uses the safe
 /// area (the note's own insets keep its text clear of the bars), so the news is let go.
 final class InNoteHostingView<Content: View>: NSHostingView<Content> {
+    /// The window's, not the note's it's in: a field's undo is for its own typing, and goes
+    /// when it does.
+    override var undoManager: UndoManager? { window?.undoManager }
+
     override func willChangeValue(forKey key: String) {
         guard !Self.ignores(key) else { return }
         super.willChangeValue(forKey: key)

@@ -363,6 +363,68 @@ enum DebugSnapshots {
                 }
             }
         }
+        // `-PointPlaceSteps "browse folder:Blog|pick status=draft|choices status|save Drafts|new"`:
+        // each in turn, 1.5 seconds apart, tracing how long the main thread was held, the
+        // filters offered, how many notes show and the sidebar's list.
+        if let spec = UserDefaults.standard.string(forKey: "PointPlaceSteps") {
+            for (step, action) in spec.split(separator: "|").map(String.init).enumerated() {
+                let words = action.split(separator: " ", maxSplits: 1).map(String.init)
+                let rest = words.count > 1 ? words[1] : ""
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5 + Double(step) * 1.5) {
+                    let start = Date()
+                    DispatchQueue.main.async { DispatchQueue.main.async {
+                        Trace.mark("step \(action) held \(String(format: "%.1f", Date().timeIntervalSince(start) * 1000)) ms")
+                    } }
+                    switch words[0] {
+                    case "browse": if let place = SidebarPlace(key: rest) { model.browse(place) }
+                    case "pick":
+                        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+                        model.pick(parts.count > 1 ? parts[1] : nil, of: parts[0], adding: false)
+                    case "add": // `add topics=Housing`, and `all topics` (or back to any), as the pop-out does.
+                        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+                        model.pick(parts[1], of: parts[0], adding: true)
+                    case "all": model.setMatchesAll(!model.matchesAll(of: rest), of: rest)
+                    case "values": NotificationCenter.default.post(name: .init("PointDebugValues"), object: rest) // Opens a filter's pop-out.
+                    case "clear": model.clearAllFilters()
+                    case "focus": model.focusSearch()
+                    case "filters":
+                        Trace.mark("filters: shown \(model.listCount.shown ?? -1), terms \(model.filterTokens), text “\(model.noteFilter)”")
+                        Trace.mark("filters: typing \(model.window?.firstResponder is NSText), can clear \(model.canClearFilters), save \(model.canSaveFilter), suggests \(model.filterSuggestions().map(\.label))")
+                    case "unread": model.toggleOnlyUnread()
+                    case "type": model.noteFilter = rest
+                    case "return": model.takeTypedTerms(finished: true); _ = model.takeTypedWords() // As Return in the search field.
+                    case "turn": if let term = model.filterTokens.last { model.filterTokens[model.filterTokens.count - 1] = FilterText.toggled(term) }
+                    case "choices":
+                        Task {
+                            let asked = Date()
+                            let found = await model.choices(of: rest)
+                            Trace.mark("choices of \(rest) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(found?.values.prefix(8).map { "\($0.value) \($0.count)" }.joined(separator: ", ") ?? "none"); without \(found?.without ?? -1)\(found?.nestedCounts.map { "; nested " + $0.sorted { $0.value > $1.value }.prefix(12).map { "\($0.key) \($0.value)" }.joined(separator: ", ") } ?? "")")
+                        }
+                    case "save":
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, folder: saving.folder, atTop: false, terms: saving.terms + model.termsToSave) }
+                    case "savetop":
+                        if let saving = model.savingPlace { model.saveFilter(named: rest, folder: saving.folder, atTop: true, terms: saving.terms + model.termsToSave) }
+                    case "opensaved": if let saved = model.store.sidebar.filters.first(where: { $0.name == rest }) { model.browse(.saved(saved.id)) }
+                    case "update": model.updateSavedFilter()
+                    case "sheet": model.saveFilterAs()
+                    case "new": model.createNote()
+                    default: debugNoteStep(words[0], rest, model: model)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6.3 + Double(step) * 1.5) {
+                    let start = Date()
+                    let rows = model.sidebarRows(collapsed: [], content: .notes)
+                    let took = Date().timeIntervalSince(start) * 1000
+                    Trace.mark("after \(action): \(model.title(for: model.place)), offers [\(model.offeredFilters.joined(separator: ", "))], reading \(model.tracksReading(model.place)), terms \(model.filterTokens), \(rows.compactMap(\.noteID).count) notes (label \(model.listCountLabel(shown: rows.compactMap(\.noteID).count))), can save \(model.canSaveFilter), rows in \(String(format: "%.1f", took)) ms")
+                    if step == 0 || words[0].hasPrefix("save") {
+                        let expanded = Set((UserDefaults.standard.string(forKey: "expandedSidebarFolders") ?? "").split(separator: "\n").map(String.init))
+                        for case .place(let place, let depth, _) in model.sidebarRows(collapsed: [], expanded: expanded, content: .places) {
+                            Trace.mark("  sidebar: \(String(repeating: "  ", count: depth))\(model.title(for: place)) \(model.store.sidebarCount(of: place)) (\(model.symbol(for: place)))")
+                        }
+                    }
+                }
+            }
+        }
         // `-PointFilters "#work|status:draft|is:unread"`: types each in the filter field in turn,
         // a second apart (so the index answers), and traces the notes left and how long the
         // rows took; the last stays typed.
@@ -406,6 +468,8 @@ enum DebugSnapshots {
                         model.focusSearch()
                     } else if action == "tools" {
                         model.setFilterTools(shown: !model.showsFilterTools)
+                    } else if action.hasPrefix("browse:") {
+                        if let place = SidebarPlace(key: String(action.dropFirst(7))) { model.browse(place) }
                     } else if action == "unread" {
                         model.toggleOnlyUnread()
                     } else if action == "scroll" {
@@ -427,7 +491,7 @@ enum DebugSnapshots {
                         NSApp.sendEvent(event)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        Trace.mark("keys \(action): tools \(model.showsFilterTools) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
+                        Trace.mark("keys \(action): tools \(model.showsFilterTools) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
                     }
                 }
             }
@@ -989,8 +1053,9 @@ enum DebugSnapshots {
                 let parts = text.split(separator: " ").compactMap { Double($0) }
                 if parts.count == 4 { model.window?.setFrame(NSRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3]), display: true) }
             }
-            // In sight, without taking the keyboard: a window out of sight doesn't animate.
-            model.window?.orderFrontRegardless()
+            // Only to time an animation, which a window out of sight doesn't run: it comes over
+            // whatever's being worked on, so ask first.
+            if UserDefaults.standard.bool(forKey: "PointFrameLog") { model.window?.orderFrontRegardless() }
             if UserDefaults.standard.bool(forKey: "PointFrameLog") {
                 FrameLog.shared.start(in: model.window)
                 if UserDefaults.standard.bool(forKey: "PointFrameProbe") {
@@ -1109,7 +1174,7 @@ enum DebugSnapshots {
         if UserDefaults.standard.bool(forKey: "PointSplitLinks") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.4) {
                 guard let first = model.panes.first else { return }
-                for pane in model.panes { model.setLinksPanelOpen(pane.id == first.id, for: pane.id) }
+                model.toggleMargin(inPane: first.id)
             }
         }
     }
@@ -1966,7 +2031,7 @@ enum DebugSnapshots {
         (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews(in:))
     }
 
-    private static func save(_ window: NSWindow?, to url: URL) {
+    static func save(_ window: NSWindow?, to url: URL) {
         guard let view = window?.contentView?.superview ?? window?.contentView,
               let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -2020,6 +2085,154 @@ final class FrameLog: NSObject {
         let gaps = zip(frames.dropFirst(), frames).map { ($0 - $1) * 1000 }
         let long = gaps.filter { $0 > 20 }
         Trace.mark("frames \(label): \(frames.count) frames, longest \(String(format: "%.0f", gaps.max() ?? 0)) ms, over 20 ms: \(long.map { String(format: "%.0f", $0) }), all: \(gaps.map { String(format: "%.0f", $0) }.joined(separator: " "))")
+    }
+}
+#endif
+
+#if DEBUG
+/// One of `-PointPlaceSteps`'s steps on the open note: its chips, and typing in it.
+@MainActor private func debugNoteStep(_ step: String, _ rest: String, model: VaultModel) {
+    switch step {
+    // The note's chips: open one's popover, keys sent to the window that has
+    // the keyboard, text typed at the note's end or over a phrase, and the
+    // start of the note as it is.
+    case "open": model.selection = rest
+    case "topic": model.openTag(rest)
+    case "follow": model.open(.tag(rest), from: model.selection ?? "", inPane: model.panes[model.activePane].id) // As a tag clicked in the text.
+    case "frompage": model.openFromPage(rest.hasPrefix("#") ? model.pageID(ofTag: String(rest.dropFirst())) : rest, inPane: model.panes[model.activePane].id)
+    case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+    case "person": model.selection = model.store.opened(Subject.person(rest).pageID)
+    case "undotree": model.store.undoTopicChange()
+    case "sortpage": // "title" or "type up", in the first table below a topic's text.
+        let parts = rest.split(separator: " ").map(String.init)
+        func tables(in view: NSView) -> [ListNSTableView] { ((view as? ListNSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+        let table = model.window?.contentView.flatMap { tables(in: $0).first }
+        table?.sortDescriptors = [NSSortDescriptor(key: parts[0], ascending: parts.count > 1)]
+    case "insert": // Where the keyboard is in the window, whether or not it's in front.
+        (model.window?.firstResponder as? NSTextView)?.insertText(rest, replacementRange: NSRange(location: NSNotFound, length: 0))
+    case "leave": model.window?.makeFirstResponder(nil)
+    case "morerows": NotificationCenter.default.post(name: .init("PointDebugMoreRows"), object: nil)
+    case "topicmenu": Trace.mark("menu: \(model.tagMenuItems(rest, isOpen: true).map(\.title))")
+    case "describe": model.describing = model.shownNote(model.selection)?.id ?? model.selection
+    case "notice": Trace.mark("notice: \(model.store.vaultChangeNotice?.text ?? "none")")
+    case "renametopic": // "Forms>Form design", in every note that has it; "undotopic" undoes it.
+        let parts = rest.split(separator: ">").map(String.init)
+        model.store.rename(.tag(parts[0]), to: parts[1])
+    case "undotopic": model.store.undoLastVaultChange()
+    case "topiccount": Trace.mark("topic \(rest): \(model.store.topicCounts[rest.lowercased()] ?? 0) notes, in \(model.store.topicTree.path(to: rest)), in tree \(model.store.topicTree.contains(rest)), open \(model.selection ?? "-")")
+    case "picker": NotificationCenter.default.post(name: .init("PointDebugPicker"), object: rest)
+    case "unfold": // "Design" or "Design>Service design", in the topic tree.
+        let path = rest.split(separator: ">").map(String.init), key = "expandedSidebarFolders"
+        let open = Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init)).union([VaultModel.expansionKey(topic: path.last!, above: path.dropLast())])
+        UserDefaults.standard.set(open.sorted().joined(separator: "\n"), forKey: key)
+    case "moving": model.editingTopics = .move(rest)
+    case "perform": // "Forms>Design": Forms made part of Design.
+        let parts = rest.split(separator: ">").map(String.init)
+        model.perform(.move(parts[0]), with: parts.count > 1 ? parts[1] : nil)
+        Trace.mark("now \(model.store.topicTree.path(to: parts[0]) + [parts[0]])")
+    case "popover": // A picture of the popover open now, to the file named.
+        DebugSnapshots.save(model.window?.childWindows?.first, to: URL(fileURLWithPath: rest))
+    case "topics": // What the note being worked on has for topics, in its text.
+        let text = model.selectedNote.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
+        Trace.mark("topics in the file: \(TopicSuggester.topics(in: Frontmatter.parse(text)).count), \(Frontmatter.parse(text)?.properties.map(\.key) ?? [])")
+    case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
+    case "properties": model.toggleProperties()
+    case "sidebar": model.toggleNoteList()
+    case "escape": // As typed, past whatever watches for it.
+        if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) { NSApp.postEvent(event, atStart: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("margin over the note \(model.marginOverNote != nil)") }
+    case "top": // How far each side's note is scrolled from its top.
+        func scrolls(in view: NSView) -> [BarEdgeScrollView] { ((view as? BarEdgeScrollView).map { $0.documentView is MarkdownTextView ? [$0] : [] } ?? []) + view.subviews.flatMap(scrolls) }
+        Trace.mark("from the top \(model.window?.contentView.map(scrolls)?.map { "\(Int($0.contentView.bounds.minY + $0.contentInsets.top)) under \(Int($0.contentInsets.top))" } ?? [])")
+    case "activate": model.activate(pane: model.panes[min(Int(rest) ?? 0, model.panes.count - 1)].id)
+    case "layout": // The sidebar, the widths, and which sides show the margin.
+        Trace.mark("layout: sidebar \(model.showsNoteList) \(Int(model.sidebarWidth)) for \(model.layoutClass.rawValue), window \(Int(model.window?.frame.width ?? 0)), notes \(Int(model.sidebarSplit.notesWidth)), margins \(model.panes.map { model.showsMargin(inPane: $0.id) }) room \(model.panes.map { model.sidesWithMarginRoom.contains($0.id) })")
+    case "togglemargin": model.toggleMargin()
+    case "split": model.toggleSplit()
+    case "picture": // A picture of the window as it is now, to the file named.
+        DebugSnapshots.save(model.window, to: URL(fileURLWithPath: rest))
+    case "width": // Resizes the window, as by dragging its edge.
+        if let window = model.window, let width = Double(rest) { window.setFrame(NSRect(origin: window.frame.origin, size: NSSize(width: width, height: window.frame.height)), display: true) }
+    case "named": Trace.mark("open: \(model.panes.map { $0.tabs.map { $0.noteID ?? "-" } }), title \(model.selectedNote?.title ?? "-")")
+    case "movetop": // "folder:Blog>everything": as dragged there; no ">", to the end.
+        let keys = rest.split(separator: ">").map(String.init)
+        let shown = model.sidebarRows(collapsed: []).compactMap(model.topKey(of:))
+        model.store.changeSidebar("Couldn’t move it") { $0.moveAtTop(keys[0], before: keys.count > 1 ? keys[1] : nil, shown: shown) }
+        Trace.mark("top: \(model.sidebarRows(collapsed: []).compactMap(model.topKey(of:)))")
+    case "room": // How much the note's text leaves for the margin.
+        func texts(in view: NSView) -> [MarkdownTextView] { (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap(texts) }
+        Trace.mark("room \(model.window?.contentView.map(texts)?.map(\.trailingReserve) ?? [])")
+    case "margin", "slide": // Shows or hides the margin, or opens a note, tracing where the text is as it slides.
+        func text(in view: NSView) -> MarkdownTextView? { (view as? MarkdownTextView) ?? view.subviews.lazy.compactMap(text).first }
+        if step == "margin" { model.store.showsMargin.toggle() } else { model.selection = rest }
+        var last = CACurrentMediaTime(), longest = 0.0, places: [Int] = []
+        let until = last + 0.7
+        Task { @MainActor in
+            while last < until {
+                try? await Task.sleep(for: .milliseconds(10))
+                let now = CACurrentMediaTime()
+                longest = max(longest, now - last)
+                last = now
+                let layer = model.window?.contentView.flatMap(text)?.layer
+                let x = Int(layer?.presentation()?.value(forKeyPath: "transform.translation.x") as? CGFloat ?? 0)
+                if places.last != x { places.append(x) }
+            }
+            Trace.mark("\(step) \(rest): text from its place \(places), longest wait \(Int(longest * 1000)) ms")
+        }
+    case "reader": model.toggleReaderMode()
+    case "palette":
+        let words = rest.split(separator: " ", maxSplits: 1).map(String.init)
+        if words.count > 1 { model.paletteSeed = words[1] }
+        model.togglePalette(words.first == "commands" ? .commands : words.first == "tabs" ? .tabs : words.first == "folders" ? .browse : .search)
+    case "bindings":
+        let unbound = PaletteCommand.all(for: model).filter { $0.binding == nil }
+        Trace.mark("no keybinding, though it has keys: \(unbound.filter { $0.shortcut != nil }.map(\.name))")
+        Trace.mark("no keybinding: \(unbound.map(\.name).filter { !$0.hasPrefix("Apply Template “") })")
+    case "frames": Trace.mark("side \(String(describing: model.targetPaneFrame)) of \(model.paneFrames), window \(model.window?.frame.size ?? .zero)")
+    case "values": NotificationCenter.default.post(name: .init("PointDebugValues"), object: rest) // Opens a filter chip's pop-out.
+    case "scroll": // Scrolls the palette's list (or the pop-out's) down by some points.
+        func scrollViews(in view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews) }
+        for list in NSApp.windows.compactMap(\.contentView).flatMap(scrollViews) where !(list.documentView is NSTableView || list.documentView is NSTextView) && list.frame.width < 500 {
+            list.contentView.scroll(to: NSPoint(x: 0, y: Double(rest) ?? 60)); list.reflectScrolledClipView(list.contentView)
+        }
+    case "submit": // ⌘↩, as the field gets it.
+        if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: rest == "command" ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.postEvent(event, atStart: false) }
+    case "popover": // A picture of the open popover, to the file named.
+        if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {
+            DebugSnapshots.save(popover, to: URL(fileURLWithPath: rest))
+        } else { Trace.mark("no popover open") }
+    case "key":
+        let characters = ["tab": "\t", "return": "\r", "escape": "\u{1b}", "x": "x"][rest] ?? ""
+        let codes: [String: UInt16] = ["tab": 48, "left": 123, "right": 124, "return": 36, "escape": 53, "x": 7]
+        let popover = NSApp.windows.first { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }
+        if let code = codes[rest], let window = popover ?? model.window,
+           let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                        context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { window.sendEvent(event) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("first responder \(model.window?.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none")") }
+    case "title":
+        func fields(in view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []) + view.subviews.flatMap(fields) }
+        if let content = model.window?.contentView, let title = fields(in: content).first(where: { $0.placeholderString == "Title" }) { model.window?.makeFirstResponder(title) }
+    case "write":
+        if let id = model.shownNote(model.selection)?.id, let text = EditorSession.editing(id)?.readerTextView {
+            text.insertText(rest, replacementRange: NSRange(location: (text.string as NSString).length, length: 0))
+        }
+    case "undo": if let id = model.shownNote(model.selection)?.id { EditorSession.editing(id)?.readerTextView?.undoManager?.undo() }
+    case "set":
+        let parts = rest.split(separator: "=", maxSplits: 1).map(String.init)
+        if let id = model.shownNote(model.selection)?.id, let session = EditorSession.editing(id), let own = session.frontmatter {
+            session.setProperty(parts[0], to: [parts[1]], isList: parts[0] != "date", order: model.store.expectedProperties(of: own).order)
+        }
+    case "head":
+        if let id = model.shownNote(model.selection)?.id, let session = EditorSession.editing(id), let text = session.text {
+            Trace.mark("head of \(id): \(text.prefix(260).replacingOccurrences(of: "\n", with: "⏎")) … \(text.suffix(30).replacingOccurrences(of: "\n", with: "⏎"))")
+            if let own = session.frontmatter {
+                let expected = model.store.expectedProperties(of: own)
+                Trace.mark("chips \(PropertyChips(own, title: session.note.title, order: expected.order, prompts: expected.prompts).chips.map { ($0.isPrompt ? "+" : "") + $0.key })")
+            }
+        }
+    default: break
     }
 }
 #endif

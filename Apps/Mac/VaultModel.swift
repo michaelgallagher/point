@@ -73,13 +73,22 @@ final class VaultModel: ObservableObject {
     }
     /// Markdown mode for a given side, for its editors and its own menu.
     func showsMarkdown(inPane id: NotePane.ID) -> Bool { paneIndex(id).map { panes[$0].showsMarkdown } ?? false }
+    /// Opens what the active note's line of properties leaves out, or closes it.
+    func toggleProperties() {
+        guard panes.indices.contains(activePane) else { return }
+        NotificationCenter.default.post(name: .pointToggleProperties, object: nil, userInfo: ["pane": panes[activePane].id])
+    }
     func toggleMarkdown(inPane id: NotePane.ID) {
         if let p = paneIndex(id) { panes[p].showsMarkdown.toggle() }
     }
     var textScale: Double { get { store.textScale } set { store.textScale = newValue } }
-    var browsingStyle: BrowsingStyle { get { store.browsingStyle } set { store.browsingStyle = newValue } }
+    /// The layout chosen in Settings in a wide window, but always one column in a medium or
+    /// narrow one (see `Widths`): two columns there would leave the note too little room.
+    var browsingStyle: BrowsingStyle {
+        get { layoutClass == .wide ? store.browsingStyle : .singleColumn }
+        set { store.browsingStyle = newValue }
+    }
     var tagOrder: TagOrder { get { store.tagOrder } set { store.tagOrder = newValue } }
-    var treeLayout: TreeLayout { get { store.treeLayout } set { store.treeLayout = newValue } }
     var sidebarDensity: SidebarDensity { get { store.sidebarDensity } set { store.sidebarDensity = newValue } }
     var sortedTagEntries: [TagTree.Entry] { store.sortedTagEntries }
 
@@ -112,13 +121,69 @@ final class VaultModel: ObservableObject {
     func titleSuggestions(for partial: String) -> [String] { store.titleSuggestions(for: partial) }
     func makeTextBigger() { store.makeTextBigger() }
     func makeTextSmaller() { store.makeTextSmaller() }
-    func rename(_ note: Note, to title: String) { store.rename(note, to: title) }
+    func rename(_ note: Note, to title: String) {
+        if store.unwrittenPage(of: note.id) != nil { rename(unwritten: note, to: title) } else { store.rename(note, to: title) }
+    }
     func move(noteID: Note.ID, toFolder folder: String) { store.move(noteID: noteID, toFolder: folder) }
     func moveFolder(_ path: String, into parent: String) { store.moveFolder(path, into: parent) }
     var trashedNotes: [VaultTrash.Item] { store.trashedNotes }
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
     static let folderDragPrefix = "point-folder:"
+    /// A saved filter being made or changed, or a place being given an icon (a sheet).
+    @Published var editingSidebar: SidebarEdit?
+
+    enum SidebarEdit: Identifiable {
+        /// A filter to save: where it looks ("" for every note), and its terms.
+        case newFilter(folder: String, terms: [String])
+        case filter(String)
+        /// A folder's, All notes' or Inbox's.
+        case icon(SidebarPlace)
+
+        var id: String {
+            switch self {
+            case .newFilter: "new"
+            case .filter(let id): "filter:" + id
+            case .icon(let place): "icon:" + place.key
+            }
+        }
+    }
+
+    /// Asks, then takes a saved filter out of the sidebar (its notes stay as they are).
+    func removeSavedFilter(_ id: String) {
+        guard let saved = store.savedFilter(id) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Remove the filter “\(saved.name)”?"
+        alert.informativeText = "The notes it finds stay as they are."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].hasDestructiveAction = true
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let place = enclosing(.saved(id))
+        guard store.changeSidebar("Couldn’t remove the filter", { $0.filters.removeAll { $0.id == id } }) else { return }
+        if self.place == .saved(id) { browse(place) }
+    }
+
+    /// Saves a filter, and shows it, its folder unfolded.
+    func saveFilter(named name: String, folder: String, atTop: Bool, terms: [String]) {
+        let new = SidebarSettings.SavedFilter(name: name, folder: folder, atTop: atTop, terms: terms)
+        guard store.changeSidebar("Couldn’t save the filter", { $0.filters.append(new) }) else { return }
+        if var under = new.listedUnder {
+            let key = "expandedSidebarFolders"
+            var open = Set((UserDefaults.standard.string(forKey: key) ?? "").split(separator: "\n").map(String.init))
+            while !under.isEmpty { open.insert(under); under = FolderTree.parent(of: under) }
+            UserDefaults.standard.set(open.sorted().joined(separator: "\n"), forKey: key)
+        }
+        browse(.saved(new.id))
+    }
+
+    /// The places (by key) showing their older notes, in this window.
+    @Published var showsOlder: Set<String> = []
+
+    /// What a dragged saved filter carries: this and its ID.
+    static let savedDragPrefix = "point-saved:"
+    /// Anything else at the sidebar's top level, dragged to reorder it.
+    static let placeDragPrefix = "point-place:"
 
     /// Notes for Move to Folder's sheet: one, or several picked in the list.
     struct NotesToMove: Identifiable {
@@ -182,14 +247,12 @@ final class VaultModel: ObservableObject {
         listSelection = []
         guard !trashed.isEmpty else { return }
         // One undo for all of them, from the notice or ⌘Z, whichever comes first.
-        let token = TrashUndoToken()
-        let undoManager = NSApp.keyWindow?.undoManager
-        let undo = { [weak self, weak undoManager] in
-            undoManager?.removeAllActions(withTarget: token)
-            self?.putBack(trashed)
+        let undo = { [weak self] in
+            guard let self else { return }
+            putBack(trashed)
         }
-        undoManager?.registerUndo(withTarget: token) { _ in undo() }
-        undoManager?.setActionName("Move to Trash")
+        undoableTrash = (undo, edits)
+        closedTab = nil
         store.undoTrash = undo
         let text = trashed.count == 1 ? "Moved “\(trashed[0].title)” to the trash"
             : "Moved \(trashed.count) notes to the trash"
@@ -205,13 +268,13 @@ final class VaultModel: ObservableObject {
         let tabs: [NoteTab.ID]
     }
 
-    /// What an undo of one move to the trash is registered with, to take it back off the undo
-    /// stack once the notice's Undo has been used instead.
-    private final class TrashUndoToken {}
+    /// Puts back the last notes moved to the trash; and the edits made here by then.
+    private var undoableTrash: (undo: () -> Void, edits: Int)?
 
     /// Puts notes back from the trash, each into the tabs it showed in if they're still blank.
     private func putBack(_ trashed: [TrashedNote]) {
         store.undoTrash = nil
+        undoableTrash = nil
         if store.vaultChangeNotice?.undoesTrash == true { store.vaultChangeNotice = nil }
         Task {
             let ids = await store.putBack(trashed: trashed.map(\.name))
@@ -319,7 +382,12 @@ final class VaultModel: ObservableObject {
             noteRecentTab()
             if oldValue.count == 2, panes.count == 1 { noteSplitClosed(from: oldValue) }
             if oldValue.count == 1, panes.count == 2 { noteSplitOpened(from: oldValue) }
-            if oldValue.count != panes.count { firstSideResized(firstSideWidth) } // Its threshold changed.
+            // The note that was showing keeps its margin; the new side starts without one.
+            if oldValue.count == 1, panes.count == 2 { splitMargins = store.showsMargin ? [oldValue[0].id] : [] }
+            if oldValue.count != panes.count {
+                firstSideResized(firstSideWidth) // Its threshold changed.
+                if marginOverNote != nil { marginOverNote = nil }
+            }
         }
     }
 
@@ -331,7 +399,7 @@ final class VaultModel: ObservableObject {
     /// stays on the left; all of it, if it moves to the right), and the new right side slides
     /// in from the window's edge.
     private func noteSplitOpened(from old: [NotePane]) {
-        guard window?.isVisible == true else { return }
+        guard window?.isVisible == true, !stacksSplit else { return }
         let staysLeft = panes[0].id == old[0].id
         sideSlideOffset = sidebarSplit.slideForSplitOpening(leftStays: staysLeft)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in self?.sideSlideOffset = nil }
@@ -340,7 +408,7 @@ final class VaultModel: ObservableObject {
     /// The split just closed (a side closed, its last tab closed or moved, or merged into
     /// tabs): the note left showing slides across to fill the window, rather than jumping.
     private func noteSplitClosed(from old: [NotePane]) {
-        guard window?.isVisible == true else { return }
+        guard window?.isVisible == true, !stacksSplit else { return }
         let left = panes[0]
         // The same side, or (merged into tabs) the side whose note is still showing.
         let wasOnRight = left.id == old[1].id || (left.id != old[0].id && old[1].tabs.contains { $0.id == left.tab.id })
@@ -378,6 +446,8 @@ final class VaultModel: ObservableObject {
         var current: [Int]
         var activePane: Int
         var place: String
+        /// Which sides of a split show the margin.
+        var margins: [Bool]?
     }
 
     private var savedStateKey: String? { root.map { "windowState." + VaultStore.vaultKey($0) } }
@@ -386,7 +456,8 @@ final class VaultModel: ObservableObject {
     func saveWindowState() {
         guard let key = savedStateKey, store.activeWindow == nil || store.activeWindow === self else { return }
         let saved = SavedWindow(tabs: panes.map { $0.tabs.map(\.noteID) }, current: panes.map(\.current),
-                                activePane: activePane, place: place.key)
+                                activePane: activePane, place: place.key,
+                                margins: isSplit ? panes.map { splitMargins.contains($0.id) } : nil)
         if let data = try? JSONEncoder().encode(saved) { UserDefaults.standard.set(data, forKey: key) }
     }
 
@@ -401,9 +472,20 @@ final class VaultModel: ObservableObject {
             return pane
         }
         if restored.isEmpty { restored = [NotePane()] }
-        if let place = SidebarPlace(key: saved.place) { self.place = place }
+        if let place = SidebarPlace(key: saved.place) {
+            if case .saved(let id) = place {
+                // Gone, if another device removed it: then where the window starts.
+                if let filter = store.savedFilter(id) { self.place = place; filterTokens = filter.terms }
+            } else {
+                self.place = place
+            }
+        }
         panes = restored
         activePane = min(max(saved.activePane, 0), restored.count - 1)
+        if isSplit {
+            let shown = saved.margins ?? panes.indices.map { $0 == activePane && store.showsMargin }
+            splitMargins = Set(zip(panes, shown).filter(\.1).map(\.0.id))
+        }
     }
 
     private func tracePanes() {
@@ -418,9 +500,9 @@ final class VaultModel: ObservableObject {
     /// Where each side is in the window, so the palettes can open over the side a note will
     /// open into. Not published: read as a palette appears, not something to redraw for.
     var paneFrames: [NotePane.ID: CGRect] = [:]
-    /// Where notes opened now will go, in the window, when it's split.
+    /// Where notes opened now will go, in the window: the side being worked on.
     var targetPaneFrame: CGRect? {
-        guard isSplit, panes.indices.contains(activePane) else { return nil }
+        guard panes.indices.contains(activePane) else { return nil }
         return paneFrames[panes[activePane].id]
     }
     /// Opens a note in a new window. Set by the window, which can open others.
@@ -472,6 +554,8 @@ final class VaultModel: ObservableObject {
         split.slidingChanged = { [weak self] sliding in
             guard let self, self.isSidebarSliding != sliding else { return }
             self.sidebarSlide.isSliding = sliding
+            // Shown again: its layout now follows the window's width once more.
+            if !sliding { self.updateWidthClass() }
         }
         split.sidebarWidthChanged = { [weak self] width in self?.sidebarWidth = width }
         split.notesSplitMinimums = { [weak self] in self?.notesSplitMinimums ?? (240, 240) }
@@ -480,10 +564,7 @@ final class VaultModel: ObservableObject {
             guard let self, self.showsNoteList == collapsed else { return }
             self.setSidebarAutomatically(!collapsed)
         }
-        split.onToggle = { [weak self] in
-            guard let self else { return }
-            self.showsNoteList.toggle()
-        }
+        split.onToggle = { [weak self] in self?.toggleNoteList() }
         return split
     }()
 
@@ -524,6 +605,9 @@ final class VaultModel: ObservableObject {
     /// The width the sidebar shows at.
     @Published private(set) var sidebarWidth: CGFloat = 240
 
+    /// Whether a split's sides go one above the other: the notes are too narrow for two side by side.
+    var stacksSplit: Bool { Widths.shared.stacksSplit(in: sidebarSplit.notesWidth) }
+
     /// The narrowest each side of a split can be: the first wider while the sidebar's hidden,
     /// to leave its bar room beside the window buttons and the sidebar button.
     var notesSplitMinimums: (main: CGFloat, side: CGFloat) {
@@ -531,9 +615,14 @@ final class VaultModel: ObservableObject {
         return (240 + clearance, 240)
     }
 
-    /// The narrowest the window can be: the notes' narrowest, plus the sidebar while it shows.
+    /// The narrowest the window can be: the notes' narrowest, plus the sidebar while it shows,
+    /// unless narrowing the window hides it. Then the notes' narrowest alone: the sidebar hides
+    /// before the notes would be narrower (see `windowResized`), and a window's minimum doesn't
+    /// change partway through a drag of its edge, so the window stopped where the sidebar hid
+    /// until the edge was let go and picked up again.
     var minimumWindowWidth: CGFloat {
-        SidebarSplitController.minimumNotesWidth + (showsNoteList ? sidebarWidth : 0)
+        let hidesAsNarrowed = store.autoHidesSidebar && Widths.shared.collapsesAtNarrow
+        return SidebarSplitController.minimumNotesWidth + (showsNoteList && !hidesAsNarrowed ? sidebarWidth : 0)
     }
 
     /// While the sidebar slides in or out (see `SidebarSplitController.slidingChanged`). Kept
@@ -555,10 +644,66 @@ final class VaultModel: ObservableObject {
             resizeObserver = nil
             if let window {
                 lastWidth = window.frame.width
+                updateWidthClass()
                 resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.windowResized() }
                 }
             }
+        }
+    }
+
+    // MARK: Width classes
+
+    /// How wide the window is, as a class (see `Widths`): published only when it changes, so
+    /// resizing redraws nothing until a threshold is crossed.
+    @Published private(set) var widthClass: WidthClass = .wide
+    /// The thresholds changing, in a debug build's Widths panel.
+    private var widthsChanged: AnyCancellable?
+
+    private func updateWidthClass() {
+        if widthsChanged == nil {
+            widthsChanged = Widths.shared.objectWillChange.sink { [weak self] _ in
+                // After the change: objectWillChange comes before it.
+                DispatchQueue.main.async { self?.updateWidthClass() }
+            }
+        }
+        guard let window else { return }
+        let found = Widths.shared.widthClass(forWindow: window.frame.width)
+        if found != widthClass {
+            Trace.mark("width class \(found.rawValue) at \(Int(window.frame.width))")
+            widthClass = found
+        }
+        // The sidebar's layout follows only while it shows and isn't sliding in or out.
+        if showsNoteList, !isSidebarSliding, layoutClass != found {
+            Trace.mark("sidebar layout for \(found.rawValue)")
+            layoutClass = found
+        }
+    }
+
+    /// ⌘S, the menu, the palette and the sidebar button: shows or hides the sidebar, beside the
+    /// note however narrow the window.
+    func toggleNoteList() { showsNoteList.toggle() }
+
+    /// The width class the sidebar is laid out for: the window's, but kept while the sidebar
+    /// is hidden. Hiding it narrows the window by its width, often into the class below, and
+    /// it then came back at that class's width (one column, not the two it had).
+    @Published private(set) var layoutClass: WidthClass = .wide
+
+    /// As the sidebar is about to be shown by hand: lays it out for the class the window will
+    /// be once it's open, so it doesn't slide in as two columns and then become one. The
+    /// window widens by the sidebar's width (as far as its screen allows), unless it can't
+    /// resize (full screen), when the notes give up the room instead.
+    private func layOutSidebarForShowing() {
+        guard let window else { return }
+        let width = window.frame.width
+        let resizes = !window.styleMask.contains(.fullScreen)
+        let room = window.screen?.visibleFrame.width ?? .greatestFiniteMagnitude
+        func opened(_ style: BrowsingStyle) -> CGFloat { resizes ? min(width + style.savedSidebarWidth, room) : width }
+        let found = Widths.shared.widthClass(forWindow: opened(.twoColumns)) == .wide
+            ? .wide : Widths.shared.widthClass(forWindow: opened(.singleColumn))
+        if found != layoutClass {
+            Trace.mark("sidebar laid out for \(found.rawValue) before showing")
+            layoutClass = found
         }
     }
 
@@ -588,15 +733,20 @@ final class VaultModel: ObservableObject {
     /// it by hand in between sticks.
     private func windowResized() {
         measureTopBar()
+        updateWidthClass()
         guard let window else { return }
-        // The set width, or the narrowest the window can be with the sidebar if that's wider
-        // (the window can't narrow past it): narrowed to it, the sidebar hides.
+        // Where a window becomes narrow (`Widths.medium`), or the narrowest the window can be
+        // with the sidebar if that's wider (the window can't narrow past it): narrowed to it,
+        // the sidebar hides.
         let width = window.frame.width
-        let limit = max(CGFloat(store.sidebarAutoHideWidth), SidebarSplitController.minimumNotesWidth + sidebarWidth)
+        let limit = max(CGFloat(Widths.shared.medium), SidebarSplitController.minimumNotesWidth + sidebarWidth)
         defer { lastWidth = width }
         // Not while the window is resizing itself to show or hide the sidebar.
-        guard store.autoHidesSidebar, !sidebarSplit.isResizing else { return }
-        if lastWidth > limit, width <= limit, showsNoteList {
+        guard store.autoHidesSidebar, Widths.shared.collapsesAtNarrow, !sidebarSplit.isResizing else { return }
+        // Shown by hand in a window already narrower than that, it hides once the window's
+        // narrowed past what it and the notes need.
+        let isTooNarrow = width < lastWidth && width < SidebarSplitController.minimumNotesWidth + sidebarWidth
+        if (lastWidth > limit && width <= limit) || isTooNarrow, showsNoteList {
             setSidebarAutomatically(false)
             sidebarAutoHidden = true
         } else if lastWidth <= limit, width > limit, sidebarAutoHidden {
@@ -813,6 +963,47 @@ final class VaultModel: ObservableObject {
         return true
     }
 
+    /// ⌘Z: a field being typed in undoes its own typing. Otherwise, the last thing done here is
+    /// undone: a tab closed, notes moved to the trash, or typing in the note being worked on;
+    /// and once that note has nothing more to undo, notes moved to the trash before it. False if
+    /// there's nothing.
+    func undo() -> Bool {
+        if reopenClosedTab() { return true }
+        if let field = Self.fieldWithOwnUndo, field.undoManager?.canUndo == true { return false }
+        if let undoableTrash, undoableTrash.edits == edits {
+            undoableTrash.undo()
+            return true
+        }
+        if let history = historyInUse, history.canUndo, let view = history.view {
+            view.undo(nil)
+            return true
+        }
+        guard let undoableTrash else { return false }
+        undoableTrash.undo()
+        return true
+    }
+
+    /// ⇧⌘Z, for the note being worked on.
+    func redo() -> Bool {
+        if let field = Self.fieldWithOwnUndo, field.undoManager?.canRedo == true { return false }
+        guard let history = historyInUse, history.canRedo, let view = history.view else { return false }
+        view.redo(nil)
+        return true
+    }
+
+    /// The text field, or other text that isn't a note, being typed in.
+    private static var fieldWithOwnUndo: NSTextView? {
+        guard let text = NSApp.keyWindow?.firstResponder as? NSTextView, !(text.undoManager is NoteHistory) else { return nil }
+        return text
+    }
+
+    /// The undo of the note with the keyboard, or else the one on the side being worked on.
+    private var historyInUse: NoteHistory? {
+        if let history = NSApp.keyWindow?.firstResponder?.undoManager as? NoteHistory { return history }
+        guard panes.indices.contains(activePane), let note = panes[activePane].tab.noteID else { return nil }
+        return store.undoHistories.showing(note, in: panes[activePane].id)
+    }
+
     /// Closes one side of a split, with its tabs.
     func closePane(_ pane: Int) {
         guard isSplit, panes.indices.contains(pane) else { return }
@@ -1008,7 +1199,7 @@ final class VaultModel: ObservableObject {
         guard panes.indices.contains(pane) else { return false }
         let tab = panes[pane].tab
         let stack = back ? tab.backStack : tab.forwardStack
-        return stack.contains { id in id != tab.noteID && notes.contains { $0.id == id } }
+        return stack.contains { id in id != tab.noteID && canShow(id) }
     }
 
     /// A note moved or was renamed (perhaps from another window): keep showing it.
@@ -1062,7 +1253,7 @@ final class VaultModel: ObservableObject {
         var tab = panes[activePane].tab
         while let id = back ? tab.backStack.popLast() : tab.forwardStack.popLast() {
             // Skip notes deleted since, and the one already showing.
-            guard id != tab.noteID, notes.contains(where: { $0.id == id }) else { continue }
+            guard id != tab.noteID, canShow(id) else { continue }
             if let current = tab.noteID {
                 if back { tab.forwardStack.append(current) } else { tab.backStack.append(current) }
             }
@@ -1070,7 +1261,7 @@ final class VaultModel: ObservableObject {
                 var other = panes[p].tabs[t]
                 other.noteID = nil
                 while let previous = other.backStack.popLast() {
-                    if previous != id, notes.contains(where: { $0.id == previous }), location(of: previous) == nil, previous != tab.noteID {
+                    if previous != id, canShow(previous), location(of: previous) == nil, previous != tab.noteID {
                         other.noteID = previous
                         break
                     }
@@ -1094,6 +1285,15 @@ final class VaultModel: ObservableObject {
     func createNote(text: String = "", titled title: String? = nil) {
         var folder = ""
         if case .folder(let path) = place { folder = path }
+        // In a saved filter: made to be found by it, as far as a new note can be.
+        if case .saved(let id) = place, let saved = store.savedFilter(id), text.isEmpty, title == nil {
+            var list = FilterText.newNoteList(terms: saved.terms, folder: saved.folder ?? "")
+            list.conditions = list.conditions.map { condition in
+                let name = store.propertySummaries.first { $0.id == condition.subject.lowercased() }?.name ?? condition.subject
+                return ListCondition(name, .is, store.writtenValue(condition.value, of: name))
+            }
+            return createNote(for: list)
+        }
         createNote(text: text, titled: title, inFolder: folder)
     }
 
@@ -1198,6 +1398,9 @@ final class VaultModel: ObservableObject {
         case .note(let target):
             if let note = resolver.resolve(wikiTarget: target, from: sourceID) {
                 show(note.id)
+            } else if let person = store.personNames[TopicTree.name(in: "[[\(target)]]").lowercased()] {
+                // A person with no note has a page all the same: no empty note is made.
+                show(store.opened(Subject.person(person).pageID))
             } else if let id = store.createLinkedNote(named: target) {
                 show(id)
             } else {
@@ -1212,7 +1415,7 @@ final class VaultModel: ObservableObject {
         case .web(let url):
             if LinkTarget.opensWithoutAsking(url) || Self.confirmOpening(url) { NSWorkspace.shared.open(url) }
         case .tag(let tag):
-            search(tag: tag)
+            show(pageID(ofTag: tag))
         }
     }
 
@@ -1222,6 +1425,10 @@ final class VaultModel: ObservableObject {
     @Published var renaming: Note?
     /// A property, value or tag being renamed across the vault, while that sheet is showing.
     @Published var renamingAcrossVault: VaultStore.VaultRename?
+    /// A change to the tags' tree asked for from a menu, to choose a tag for.
+    @Published var editingTopics: TopicEdit?
+    /// The note (or tag's page) a description is being added to, from its menu.
+    @Published var describing: Note.ID?
     /// Whether the sheet listing the images no note shows is up.
     @Published var isShowingUnusedImages = false
     /// Where a new folder is being made, while the New Folder sheet is showing.
@@ -1250,6 +1457,14 @@ final class VaultModel: ObservableObject {
     @Published var tagging: Note?
     /// Whether the New Note from Template sheet is showing.
     @Published var isCreatingFromTemplate = false
+    /// The note whose earlier versions are showing.
+    @Published var showingVersions: Note?
+
+    /// Shows a note's earlier versions, over the note itself.
+    func showVersions(of note: Note) {
+        if EditorSession.editing(note.id) == nil { selection = note.id }
+        showingVersions = note
+    }
 
     /// A new note of a kind, from one of its templates (its first, if not given), in the
     /// kind's folder (the vault root, if it has none), with `type` set to the kind.
@@ -1273,7 +1488,7 @@ final class VaultModel: ObservableObject {
             let texts = store.templates(of: kind).map { (try? NoteReader.read(contentsOf: $0.url)) ?? "" }
             if let best = new.bestTemplate(among: texts) { rendered = Templates.render(texts[best], title: "", settings: settings) }
         }
-        let text = new.text(from: rendered, kinds: store.kinds)
+        let text = new.text(from: rendered, kinds: store.kinds) { store.propertyTypes.type(forKey: $0) == .list }
         guard let id = store.createNote(text: text, inFolder: new.folder) else { return NSSound.beep() }
         namingNoteID = id
         freshNoteID = nil
@@ -1298,24 +1513,39 @@ final class VaultModel: ObservableObject {
 
     // MARK: Links to notes
 
-    /// Which sides of the window have the links panel open, when set since the window
-    /// opened; any other follows the last choice (`LinksPlacement.sidePanelKey`).
-    @Published private var linksPanelOpen: [NotePane.ID: Bool] = [:]
+    /// The side of the window with its margin over the note, where there's no room for it beside
+    /// the text (see `MarginOverNote`).
+    @Published var marginOverNote: NotePane.ID?
+    /// The sides with room for the margin beside the text, as each says (see `PaneView`).
+    var sidesWithMarginRoom: Set<NotePane.ID> = []
 
-    /// Whether this side of the window has the links panel open.
-    func isLinksPanelOpen(_ pane: NotePane.ID) -> Bool {
-        linksPanelOpen[pane] ?? UserDefaults.standard.bool(forKey: LinksPlacement.sidePanelKey)
+    /// In a split, the sides showing the margin beside their text: each has its own, so showing
+    /// it on one leaves the other as it was. A note on its own goes by `VaultStore.showsMargin`.
+    @Published private var splitMargins: Set<NotePane.ID> = [] {
+        didSet { if splitMargins != oldValue { saveWindowState() } }
     }
 
-    /// Opens or closes the links panel on one side only. The choice becomes the default for
-    /// sides opened later, and the next launch; the other side keeps what it had.
-    func setLinksPanelOpen(_ open: Bool, for pane: NotePane.ID) {
-        for other in panes where linksPanelOpen[other.id] == nil { linksPanelOpen[other.id] = isLinksPanelOpen(other.id) }
-        linksPanelOpen[pane] = open
-        UserDefaults.standard.set(open, forKey: LinksPlacement.sidePanelKey)
+    /// Whether a side shows the margin beside its text, where it has room.
+    func showsMargin(inPane pane: NotePane.ID) -> Bool { isSplit ? splitMargins.contains(pane) : store.showsMargin }
+
+    /// Whether the margin shows, beside the note being worked on or over it: what the menus say.
+    var isMarginVisible: Bool {
+        let side = panes[activePane].id
+        return sidesWithMarginRoom.contains(side) ? showsMargin(inPane: side) : marginOverNote == side
     }
 
-    /// Each note's links, shared by its editor and the links panel beside it, so they're
+    /// Shows or hides a side's margin: beside its text, or over it where there's no room.
+    func toggleMargin(inPane pane: NotePane.ID? = nil) {
+        let side = pane ?? panes[activePane].id
+        if sidesWithMarginRoom.contains(side) {
+            guard isSplit else { return store.showsMargin.toggle() }
+            splitMargins.formSymmetricDifference([side])
+            return
+        }
+        marginOverNote = marginOverNote == side ? nil : side
+    }
+
+    /// Each note's links, shared by its editor and its margin, so they're
     /// asked for once. The last few notes' are kept, for going back and forth.
     func connections(for note: Note) -> Connections {
         if let found = connectionsCache[note.id], found.note.name == note.name { return found }
@@ -1340,6 +1570,8 @@ final class VaultModel: ObservableObject {
             updateSidebarButton()
             lastToggleWasAutomatic = isAutoToggling
             if !isAutoToggling { sidebarAutoHidden = false } // Shown or hidden by hand.
+            // Laid out for the width it will open to, before it's laid out for the change.
+            if showsNoteList, !isAutoToggling { layOutSidebarForShowing() }
             // Sliding from now, before anything is laid out for the change (the split view says
             // when it has finished; in case it doesn't animate at all, not for long).
             if !isAutoToggling {
@@ -1482,16 +1714,16 @@ final class VaultModel: ObservableObject {
 
     /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
     func focusSearch() {
-        if browsingStyle == .twoColumns, !showsFilterTools {
-            setFilterTools(shown: true) // Which focuses the field as it appears.
-            if showsNoteList { return }
-        }
+        if browsingStyle == .twoColumns, Self.filtersAtTop { setFilterTools(shown: true) }
+        let wasHidden = !showsNoteList
         searchFocusRequest += 1
+        // Asked again once the sidebar has slid in: a field on its way in doesn't take the keyboard.
+        if wasHidden { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.searchFocusRequest += 1 } }
     }
 
-    /// Whether the two-column list's filter tools (the field, the filter menu, sort and the
-    /// chips) show, pinned under its top bar. Hidden, what's filtering stays, described at the
-    /// top of the list. Its own object, watched by the notes column and its bar alone: a change
+    /// Whether the two-column list's filters show, pinned under its top bar: the search
+    /// field, and under it a row of chips. Hidden, what's filtering stays, and the
+    /// bar's button is coloured. Its own object, watched by the notes column and its bar alone: a change
     /// here doesn't redraw the rest of the window, as one published by the model would.
     let filterTools = FilterToolsState()
 
@@ -1500,23 +1732,13 @@ final class VaultModel: ObservableObject {
 
     var showsFilterTools: Bool { filterTools.isShown }
 
-    /// Shows or hides the filter tools, sliding down or up. Shown, the field takes the keyboard
-    /// (see `NoteList`).
+    /// Shows or hides the row of filters, with the search field, sliding down or up: kept for
+    /// next time.
     func setFilterTools(shown: Bool) {
         guard shown != showsFilterTools else { return }
-        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) { filterTools.isShown = shown }
-    }
-
-    /// What filters the list, for the chips at its top while the tools are away (none while
-    /// they show, which have their own): Only Unread, each term, and any words typed.
-    var filterSummary: [FilterSummaryItem] {
-        guard !showsFilterTools, browsingStyle == .twoColumns, Self.filtersAtTop else { return [] }
-        var items: [FilterSummaryItem] = []
-        if showsOnlyUnread { items.append(FilterSummaryItem(label: "Unread", negated: false)) }
-        items += filterTokens.map { FilterSummaryItem(label: FilterText.label(of: $0), negated: $0.hasPrefix("-")) }
-        let typed = noteFilter.trimmingCharacters(in: .whitespaces)
-        if !typed.isEmpty { items.append(FilterSummaryItem(label: "\u{201C}\(typed)\u{201D}", negated: false)) }
-        return items
+        withAnimation(.easeInOut(duration: Self.filterToolsDuration)) {
+            filterTools.isShown = shown
+        }
     }
 
     /// Whether the two-column list's filter is at its top, behind the bar's button (unless
@@ -1537,7 +1759,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// Opens the palette browsing `place`, the note being viewed highlighted if it's there.
-    private func browseInPalette(_ place: SidebarPlace) {
+    func browseInPalette(_ place: SidebarPlace) {
         browsePlace = place
         browseNote = nil
         isPaletteShown = false
@@ -1547,13 +1769,8 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    /// Shows a tag's notes, for example after a tag is clicked in a note.
-    func search(tag: String) {
-        // With the sidebar hidden, show the tag's notes in the palette rather than bringing
-        // the sidebar back.
-        if !showsNoteList { return browseInPalette(.tag(tag)) }
-        browse(.tag(tag))
-    }
+    /// Opens a tag's page, for example picked in the palette.
+    func search(tag: String) { openTag(tag) }
 
     // MARK: Browsing folders and tags
 
@@ -1578,18 +1795,20 @@ final class VaultModel: ObservableObject {
     /// Cleared, as the text is, on going to another place. In `filterTools`, as the text is.
     var filterTokens: [String] {
         get { filterTools.tokens }
-        set { if newValue != filterTools.tokens { filterTools.tokens = newValue } }
+        set {
+            // `all:topics` goes with the last of the topics it was about.
+            let kept = newValue.filter { term in
+                guard let property = FilterText.propertyMatchingAll(term) else { return true }
+                return newValue.contains { property == "tags" ? $0.hasPrefix("#") : FilterText.reading($0)?.property == property }
+            }
+            if kept != filterTools.tokens { filterTools.tokens = kept }
+        }
     }
 
     /// Whether the vault has a property by this name (any case).
     func isProperty(_ name: String) -> Bool {
-        if propertyNamesCache?.version != store.listVersion {
-            propertyNamesCache = (store.listVersion, Set(store.propertySummaries.map(\.id)))
-        }
-        return propertyNamesCache?.names.contains(name.lowercased()) ?? false
+        store.isProperty(name)
     }
-
-    private var propertyNamesCache: (version: Int, names: Set<String>)?
 
     /// The filter field, tokens and typed text, read: plain words for titles, and terms for
     /// what else notes must be. Read once until it, or the vault's properties, change.
@@ -1597,7 +1816,7 @@ final class VaultModel: ObservableObject {
         let text = (filterTokens + [noteFilter]).joined(separator: " ")
         let version = store.listVersion
         if let cached = filterTextCache, cached.text == text, cached.version == version { return cached.filter }
-        let filter = FilterText(text) { self.isProperty($0) }
+        let filter = store.filter(text)
         filterTextCache = (text, version, filter)
         return filter
     }
@@ -1633,6 +1852,15 @@ final class VaultModel: ObservableObject {
         noteFilter = split.rest
     }
 
+    /// Makes a token of the words typed (Return), to type more to look for with them. False if
+    /// there are none.
+    func takeTypedWords() -> Bool {
+        guard let term = FilterText.term(words: noteFilter) else { return false }
+        addFilterToken(term)
+        noteFilter = ""
+        return true
+    }
+
     /// Clears the field: tokens and text.
     func clearFilter() {
         filterTokens = []
@@ -1641,11 +1869,19 @@ final class VaultModel: ObservableObject {
 
     /// How many things filter the list: each term, Only Unread, and any words typed.
     var appliedFilterCount: Int {
-        filterTokens.count + (showsOnlyUnread ? 1 : 0) + (noteFilter.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)
+        filterTokens.count { FilterText.propertyMatchingAll($0) == nil } + (showsOnlyUnread ? 1 : 0) + (noteFilter.trimmingCharacters(in: .whitespaces).isEmpty ? 0 : 1)
     }
 
-    /// Takes every filter away, Only Unread included.
+    /// Whether Clear has anything to do: in a saved filter, only once it's been changed.
+    var canClearFilters: Bool { place.isSaved ? savedFilterChanged : isFiltering || showsOnlyUnread }
+
+    /// Takes every filter away, Only Unread included; a saved filter goes back to how it was saved.
     func clearAllFilters() {
+        if case .saved(let id) = place {
+            noteFilter = ""
+            filterTokens = store.savedFilter(id)?.terms ?? []
+            return
+        }
         clearFilter()
         if showsOnlyUnread { toggleOnlyUnread() }
     }
@@ -1656,19 +1892,22 @@ final class VaultModel: ObservableObject {
     var filterFacets: FilterFacets? {
         // Asked again when the notes here change in number, as when they first load, as well
         // as when the index does.
-        let key = place.key + "|" + String(noteCount(of: place)), generation = store.indexGeneration
+        let place = place, scope = filterScope
+        let key = place.key + "|" + String(scope.count), generation = store.indexGeneration
         let asking = key + "|" + String(generation)
         if facetsCache?.key != key || facetsCache?.generation != generation, let index = store.index, runningFacets != asking {
             runningFacets = asking
-            let ids = notes(in: place).map(\.id)
+            // Every note: asked without naming them all.
+            let ids = scope.count == notes.count ? nil : scope.map(\.id)
             Task {
                 let started = Date()
                 let facets = try? await index.facets(of: ids)
-                Trace.mark("facets \(key): \(ids.count) notes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+                Trace.mark("facets \(key): \(scope.count) notes in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 guard let facets, runningFacets == asking else { return }
                 runningFacets = nil
                 // The last answer stands for another place until its own comes.
                 facetsCache = (key, generation, facets)
+                if self.place == place { pickFilters(from: facets, among: scope.count) }
                 objectWillChange.send()
             }
         }
@@ -1685,45 +1924,55 @@ final class VaultModel: ObservableObject {
         var label: String
         var symbol: String
         var count: Int?
+        /// Filtering already: shown ticked, and picked again, taken away.
+        var isPicked = false
+        /// How many of the words typed it stands for, which go once it's picked.
+        var words = 1
         var id: String { term }
     }
 
     func filterSuggestions(limit: Int = 8) -> [FilterSuggestion] {
+        // (Finding a tag, the list below is what's found.)
+        if listsArrangedTags { return [] }
         let text = noteFilter
-        guard let last = text.last, !last.isWhitespace else { return [] }
+        // In the field at the top with nothing typed: what's most used of each filter offered.
+        if text.isEmpty, browsingStyle == .twoColumns, Self.filtersAtTop { return startingSuggestions(limit: limit) }
         let word = FilterText.tokens(text).last ?? ""
+        let phrases = FilterText.phrases(endingIn: text)
+        // After a space, only for plain words: there may be more of a name to come.
+        guard let last = text.last, !last.isWhitespace || !phrases.isEmpty else { return [] }
         let negated = word.hasPrefix("-") && word.count > 1
         let body = negated ? String(word.dropFirst()) : word
         // A lone `#` or `@` lists the tags or the times.
         guard !body.isEmpty else { return [] }
         let facets = filterFacets ?? FilterFacets()
+        // A box to tick, where they stay to pick several.
+        let valueSymbol = browsingStyle == .twoColumns && Self.filtersAtTop ? "square" : "list.bullet"
         var found: [FilterSuggestion] = []
-        func add(_ term: String, _ symbol: String, _ count: Int? = nil) {
+        func add(_ term: String, _ symbol: String, _ count: Int? = nil, words: Int = 1) {
             let term = negated ? "-" + term : term
             guard !found.contains(where: { $0.term.lowercased() == term.lowercased() }), !hasFilterToken(term) else { return }
-            found.append(FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: symbol, count: count))
+            found.append(FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: symbol, count: count, words: words))
         }
-        func matches(_ text: String, _ part: String) -> Int? {
-            guard !part.isEmpty else { return 1 }
-            let lowered = text.lowercased(), part = part.lowercased()
-            if lowered.hasPrefix(part) { return 0 }
-            if lowered.contains(" " + part) || lowered.contains("/" + part) { return 1 }
-            return lowered.contains(part) ? 2 : nil
-        }
+        func already(_ term: String) -> Bool { found.contains { $0.term.lowercased() == ((negated ? "-" : "") + term).lowercased() } }
         func tags(_ part: String, limit: Int) {
-            facets.tags.compactMap { tag in matches(tag.value, part).map { ($0, tag) } }
+            facets.tags.compactMap { tag in FilterText.rank(tag.value, typed: part).map { ($0, tag) } }
                 .sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1.count > $1.1.count }
-                .prefix(limit).forEach { add(FilterText.term(tag: $0.1.value), "number", $0.1.count) }
+                .prefix(limit).forEach { found in
+                    // Listed already, as what notes are about.
+                    guard !already(FilterText.term(property: TopicTree.property, is: found.1.value)) else { return }
+                    add(FilterText.term(tag: found.1.value), "tag", found.1.count)
+                }
         }
-        func values(of properties: [FilterFacets.Property], _ part: String, limit: Int) {
+        func values(of properties: [FilterFacets.Property], _ part: String, limit: Int, words: Int = 1) {
             var all: [(rank: Int, property: String, value: FilterFacets.Value)] = []
             for property in properties where FilterText.canWrite(property: property.name) {
                 for value in property.values {
-                    if let rank = matches(value.value, part) { all.append((rank, property.name, value)) }
+                    if let rank = FilterText.rank(value.value, typed: part) { all.append((rank, property.name, value)) }
                 }
             }
             all.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.value.count > $1.value.count }
-                .prefix(limit).forEach { add(FilterText.term(property: $0.property, value: $0.value.value), "list.bullet", $0.value.count) }
+                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), valueSymbol, $0.value.count, words: words) }
         }
         if body.hasPrefix("#") {
             tags(String(body.dropFirst()), limit: limit)
@@ -1733,6 +1982,8 @@ final class VaultModel: ObservableObject {
         } else if !body.contains(":") {
             let part = body.hasPrefix("@") ? String(body.dropFirst()) : body
             if !body.hasPrefix("@") {
+                // The last words together first (`service design`), then fewer of them.
+                for (phrase, words) in phrases where words > 1 { values(of: facets.properties, phrase, limit: 5, words: words) }
                 values(of: facets.properties, part, limit: 5)
                 tags(part, limit: 3)
                 if tracksReading(place) {
@@ -1751,11 +2002,29 @@ final class VaultModel: ObservableObject {
         return Array(found.prefix(limit))
     }
 
+    /// The most used values of each property offered here, a few of each, and any others picked,
+    /// with those picked ticked.
+    private func startingSuggestions(limit: Int) -> [FilterSuggestion] {
+        guard let facets = filterFacets else { return [] }
+        let offered = offeredFilters.compactMap { facets.property($0) }
+        guard !offered.isEmpty else { return [] }
+        return offered.flatMap { property in
+            let most = max(2, limit / offered.count)
+            return property.values.enumerated().compactMap { index, value -> FilterSuggestion? in
+                let term = FilterText.term(property: property.name, is: value.value)
+                let isPicked = hasFilterToken(term)
+                guard index < most || isPicked else { return nil }
+                return FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: isPicked ? "checkmark.square.fill" : "square",
+                                        count: value.count, isPicked: isPicked)
+            }
+        }
+    }
+
     /// Picks a suggestion: the word being typed becomes its token.
     func pickFilterSuggestion(_ suggestion: FilterSuggestion) {
         var words = FilterText.tokens(noteFilter)
-        if !words.isEmpty { words.removeLast() }
-        addFilterToken(suggestion.term)
+        words.removeLast(min(suggestion.words, words.count))
+        if suggestion.isPicked { toggleFilterToken(suggestion.term) } else { addFilterToken(suggestion.term) }
         noteFilter = words.isEmpty ? "" : words.joined(separator: " ") + " "
     }
 
@@ -1774,6 +2043,47 @@ final class VaultModel: ObservableObject {
         return filterMatchesCache?.ids ?? []
     }
 
+    /// Whether the index has yet to answer the filter for the first time: nothing found isn't
+    /// "No matches" until it has.
+    var isAwaitingMatches: Bool {
+        let filters = filterText.filters
+        if !filters.isEmpty, store.noteIDs(matching: NoteQuery(filters, sort: [])) == nil { return true }
+        return filterText.text.map { store.noteIDs(matching: NoteQuery([$0], sort: [])) == nil } ?? false
+    }
+
+    /// The notes with the filter's plain words anywhere in them, from the index; empty with
+    /// none. Those with them in their titles show at once, without waiting for it. While more
+    /// is typed, or some taken back, the last answer stands until the new one comes.
+    var wordMatches: Set<Note.ID> {
+        let filter = filterText
+        guard let text = filter.text else { return [] }
+        let query = NoteQuery([text], sort: [])
+        if let ids = store.noteIDs(matching: query) {
+            if wordMatchesCache?.query != query || wordMatchesCache?.count != ids.count || wordMatchesCache?.version != store.queryVersion {
+                wordMatchesCache = (query, filter.words, store.queryVersion, ids.count, Set(ids))
+            }
+        } else if let last = wordMatchesCache?.words, !last.hasPrefix(filter.words), !filter.words.hasPrefix(last) {
+            return []
+        }
+        return wordMatchesCache?.ids ?? []
+    }
+
+    /// The notes here with the filter's plain words in their titles; empty with none. Worked
+    /// out once for the words, the notes and the place.
+    var titleMatches: Set<Note.ID> {
+        let filter = filterText
+        guard !filter.words.isEmpty else { return [] }
+        let version = store.listVersion, place = place
+        if let known = titleMatchesCache, known.words == filter.words, known.version == version, known.place == place { return known.ids }
+        let test = filter.titleTest()
+        let ids = Set(filterScope.lazy.filter { test(self.store.foldedTitle($0.title)) }.map(\.id))
+        titleMatchesCache = (filter.words, version, place, ids)
+        return ids
+    }
+
+    private var titleMatchesCache: (words: String, version: Int, place: SidebarPlace, ids: Set<Note.ID>)?
+    private var wordMatchesCache: (query: NoteQuery, words: String, version: Int, count: Int, ids: Set<Note.ID>)?
+
     private var filterMatchesCache: (query: NoteQuery, version: Int, count: Int, ids: Set<Note.ID>)?
 
     // MARK: Only unread
@@ -1787,7 +2097,7 @@ final class VaultModel: ObservableObject {
         let version = (store.listVersion, store.queryVersion)
         if readingCache.version != version { readingCache = (version, [:]) }
         if let known = readingCache.places[place.key] { return known }
-        let tracks = notes(in: place).contains { store.canMarkRead($0.id) }
+        let tracks = (place.isSaved ? filterScope : notes(in: place)).contains { store.canMarkRead($0.id) }
         readingCache.places[place.key] = tracks
         return tracks
     }
@@ -1796,9 +2106,11 @@ final class VaultModel: ObservableObject {
 
     /// Whether this place shows only its unread notes: turned on for it, and kept for it in
     /// this vault, until turned off.
-    var showsOnlyUnread: Bool { onlyUnreadPlaces.contains(place.key) && tracksReading(place) }
+    /// (A saved filter's is one of its terms instead.)
+    var showsOnlyUnread: Bool { !place.isSaved && onlyUnreadPlaces.contains(place.key) && tracksReading(place) }
 
     func toggleOnlyUnread() {
+        if place.isSaved { return toggleFilterToken("is:unread") }
         var places = onlyUnreadPlaces
         if places.contains(place.key) { places.remove(place.key) } else { places.insert(place.key) }
         objectWillChange.send()
@@ -1824,11 +2136,17 @@ final class VaultModel: ObservableObject {
 
     func browse(_ place: SidebarPlace) {
         Trace.mark("browse \(place.key)")
-        if place.isTag { lastTagPlace = place } else { lastFolderPlace = place }
         noteFilter = ""
-        filterTokens = []
+        // A saved filter's terms, to see and change.
+        if case .saved(let id) = place { filterTokens = store.savedFilter(id)?.terms ?? [] } else { filterTokens = [] }
         if place == .trash { store.refreshTrash() } // Obsidian may have added to it.
         self.place = place
+    }
+
+    /// What a place is in: a saved filter, the folder it's listed under.
+    func enclosing(_ place: SidebarPlace) -> SidebarPlace {
+        guard case .saved(let id) = place else { return place.parent }
+        return store.savedFilter(id)?.listedUnder.map { .folder($0) } ?? .allNotes
     }
 
     /// Back up to the enclosing folder or parent tag. In two columns, from a kind, tag or
@@ -1836,7 +2154,7 @@ final class VaultModel: ObservableObject {
     /// places of their own there, but sections of the tree.
     func goUp() {
         guard place != .allNotes else { return NSSound.beep() }
-        let up = place.parent
+        let up = enclosing(place)
         let isSection = switch up {
         case .tags, .types, .property, .properties: true
         default: false
@@ -1869,9 +2187,23 @@ final class VaultModel: ObservableObject {
     enum BrowsingStyle: String, CaseIterable, Identifiable {
         case singleColumn, twoColumns
         var id: String { rawValue }
+
+        /// The sidebar's narrowest, starting and widest widths in this layout. Two columns
+        /// start at half as wide again as one column, split 40/60 (see `ContentView.sidebar`).
+        var sidebarWidths: (min: CGFloat, ideal: CGFloat, max: CGFloat) {
+            self == .twoColumns ? (300, 360, 760) : (180, 240, 400)
+        }
+        /// Where the sidebar's width in this layout is kept.
+        var sidebarWidthKey: String {
+            self == .twoColumns ? "sidebarWidth.twoColumns" : "sidebarWidth.singleColumn"
+        }
+        /// The width the sidebar shows at in this layout, as last left (as `SidebarSplitController` reads it).
+        var savedSidebarWidth: CGFloat {
+            let saved = UserDefaults.standard.double(forKey: sidebarWidthKey), widths = sidebarWidths
+            return min(max(saved > 0 ? saved : widths.ideal, widths.min), widths.max).rounded()
+        }
     }
 
-    enum TreeKind: String { case folders, tags }
     enum TagOrder: String { case name, modified }
     /// How tightly the sidebar's rows are packed. The same heights in one column and in both
     /// columns of two, so the layouts match.
@@ -1888,33 +2220,6 @@ final class VaultModel: ObservableObject {
         /// The line between sections, with room above it.
         var dividerHeight: CGFloat { self == .compact ? 11 : 19 }
     }
-
-    /// The two-column view's left column: folders and tags stacked, or one at a time.
-    enum TreeLayout: String { case stacked, toggle }
-
-    /// What the two-column view's left column shows, in this window.
-    @Published var treeKind = TreeKind(rawValue: UserDefaults.standard.string(forKey: "treeKind") ?? "") ?? .folders {
-        didSet {
-            UserDefaults.standard.set(treeKind.rawValue, forKey: "treeKind") // The default for new windows.
-            guard treeKind != oldValue else { return }
-            matchPlaceToTree()
-        }
-    }
-
-    /// With one tree showing at a time, shows what was last chosen in that tree, so the
-    /// highlight and the notes match. (Stacked, both trees show, so anything goes.)
-    func matchPlaceToTree() {
-        guard browsingStyle == .twoColumns, treeLayout == .toggle else { return }
-        switch treeKind {
-        case .folders:
-            if place.isTag { browse(lastFolderPlace) }
-        case .tags:
-            if !place.isTag { browse(lastTagPlace ?? tagTree.entries.first.map { .tag($0.tag) } ?? .allNotes) }
-        }
-    }
-    /// The folder (or top level) and tag last browsed, to return to when switching trees.
-    private var lastFolderPlace: SidebarPlace = .allNotes
-    private var lastTagPlace: SidebarPlace?
 
     /// A folder or tag in the two-column view's tree.
     struct PlaceNode: Identifiable, Hashable {
@@ -1938,11 +2243,13 @@ final class SidebarSlide: ObservableObject {
     @Published var shown: Int?
 }
 
-/// The list's filter: whether the two-column list's tools show, and what's typed and picked
+/// The list's filter: whether the two-column list's filters and search field show, and what's typed and picked
 /// (see `VaultModel.filterTools`, `noteFilter` and `filterTokens`). Its own object, watched only
 /// by the list and what's in its tools, so filtering doesn't redraw the rest of the window.
 @MainActor final class FilterToolsState: ObservableObject {
-    @Published var isShown = false
+    @Published var isShown = UserDefaults.standard.bool(forKey: "showsFilters") {
+        didSet { UserDefaults.standard.set(isShown, forKey: "showsFilters") }
+    }
     @Published var text = ""
     @Published var tokens: [String] = []
 }

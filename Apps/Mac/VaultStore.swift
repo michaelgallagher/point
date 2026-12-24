@@ -138,6 +138,8 @@ final class VaultStore: ObservableObject {
                     // bookmarks change on the iPhone.
                     self?.loadKinds()
                     self?.loadBookmarks()
+                    self?.loadSidebar()
+                    self?.loadTopics()
                 }
             },
         ]
@@ -287,6 +289,11 @@ final class VaultStore: ObservableObject {
         propertyTypes = PropertyTypes.load(vault: url)
         pointTypes = PointTypes.load(vault: url)
         loadKinds()
+        topicTree = TopicTree()
+        topicsByNote = [:]
+        topicsBeforeRename = nil
+        loadSidebar()
+        loadTopics()
         indexedTags = [:]
         listLooks = [:]
         listLooksLoaded = false
@@ -357,6 +364,8 @@ final class VaultStore: ObservableObject {
         if untitled.remove(gone.id) != nil { untitled.insert(new.id) }
         searchHistory.renamed(from: gone.id, to: new.id)
         foldMemory?.renamed(from: gone.id, to: new.id)
+        undoHistories.renamed(from: gone.id, to: new.id)
+        versions?.move(from: gone.id, to: new.id)
         if pendingOpen?.id == gone.id { pendingOpen?.id = new.id }
         saveSearchHistory()
         NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": gone.id, "new": new.id])
@@ -458,14 +467,14 @@ final class VaultStore: ObservableObject {
     }
 
     /// Creates a note in `folder` ("" is the vault root) and returns its ID: untitled (to be
-    /// named by its first line), unless given a title. Point names it with the day and its title
-    /// (`2026-11-06-title.md`, the title in its `title:`), unless `dated` is false (templates,
-    /// named as their title).
+    /// named by its first line), unless given a title. Point names it from its title
+    /// (`a-title.md`, the title in its `title:`; see `NoteNames`), unless `dated` is false
+    /// (templates, named as their title).
     func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, dated: Bool = true) -> Note.ID? {
         guard let root else { return nil }
         do {
             let directory = folder.isEmpty ? root : root.appendingPathComponent(folder)
-            let url = dated ? try NoteFiles.createDated(title: title, text: text, in: directory)
+            let url = dated ? try NoteFiles.createNamed(title: title, text: text, in: directory, typeProperty: kinds.property, taken: takenNames)
                 : try NoteFiles.create(title: title ?? NoteFiles.untitledName(), text: text, in: directory)
             let id = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
             let name = url.deletingPathExtension().lastPathComponent
@@ -514,7 +523,7 @@ final class VaultStore: ObservableObject {
         untitled.remove(id)
         guard let line = PlainText.firstLine(of: text) else { return }
         // Named by Point: its first line is its title, and its name follows.
-        if NoteNames.isDated(note.name) {
+        if NoteNames.isPointNamed(note.name, text: text) {
             retitle(note, to: line, text: text)
             return
         }
@@ -543,11 +552,11 @@ final class VaultStore: ObservableObject {
         // first, a rename that failed, say to a name already taken, left the note open but
         // no longer saving.)
         guard saveBeforeMoving([note], "renamed") else { return }
-        if NoteNames.isDated(note.name) {
+        if NoteNames.isDated(note.name) || NoteNames.isSlug(note.name) {
             guard let text = try? NoteReader.read(contentsOf: note.url) else {
                 return Self.showProblem("Couldn’t rename “\(note.title)”", detail: "Point couldn’t read the note.")
             }
-            return retitle(note, to: title, text: text)
+            if NoteNames.isPointNamed(note.name, text: text) { return retitle(note, to: title, text: text) }
         }
         do {
             let vaultBeforeRename = notes
@@ -565,8 +574,11 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    /// Gives a note Point named a new title: its `title:` set, and its name following, with the
-    /// day it was made kept (`2026-11-06-new-title.md`). Links to it are updated, and their
+    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableNamedURL`).
+    private var takenNames: Set<String> { Set(notes.map { $0.name.lowercased() }) }
+
+    /// Gives a note Point named a new title: its `title:` set, and its name following, with any
+    /// day it had kept (`2026-11-06-new-title.md`). Links to it are updated, and their
     /// labels too where they were its old title. `text` is the note as it is on disk.
     private func retitle(_ note: Note, to newTitle: String, text: String) {
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
@@ -584,8 +596,9 @@ final class VaultStore: ObservableObject {
         untitled.remove(note.id)
         let vaultBefore = notes
         var url = note.url
-        if let name = NoteNames.renamed(note.name, to: title), name != note.name {
-            let available = NoteFiles.availableDatedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url)
+        let name = NoteNames.renamed(note.name, to: title, text: text, typeProperty: kinds.property)
+        if name != note.name {
+            let available = NoteFiles.availableNamedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url, taken: takenNames)
             do {
                 url = try NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent)
             } catch {
@@ -614,6 +627,8 @@ final class VaultStore: ObservableObject {
         // What search has learned about it follows it too.
         searchHistory.renamed(from: note.id, to: newID)
         foldMemory?.renamed(from: note.id, to: newID)
+        undoHistories.renamed(from: note.id, to: newID)
+        versions?.move(from: note.id, to: newID)
         if pendingOpen?.id == note.id { pendingOpen?.id = newID }
         saveSearchHistory()
         // A bookmark follows its note.
@@ -758,6 +773,7 @@ final class VaultStore: ObservableObject {
             try VaultTrash.delete(item)
             if let root { VaultTrash.delete(trashRecords[item.name]?.images ?? [], vault: root) }
             refreshTrash()
+            pruneVersions()
         } catch {
             errorMessage = "Couldn't delete “\(item.title)”: \(error.localizedDescription)"
         }
@@ -777,6 +793,7 @@ final class VaultStore: ObservableObject {
             }
         }
         refreshTrash()
+        pruneVersions()
         if let firstError {
             Self.showProblem("Couldn’t delete \(failed.count == 1 ? "“\(failed[0])”" : "\(failed.count) notes") from the trash", firstError)
         }
@@ -842,6 +859,8 @@ final class VaultStore: ObservableObject {
                 pins = moved
                 UserDefaults.standard.set(pins.map(\.key), forKey: "pins." + Self.vaultKey(root))
             }
+            // Its icon, and the filters saved in it.
+            changeSidebar("Couldn’t keep the folder’s icon and filters") { _ = $0.movingFolder(path, to: newPath) }
             NotificationCenter.default.post(name: .pointFolderMoved, object: self, userInfo: ["old": path, "new": newPath])
             Task { await reload() }
         } catch {
@@ -886,6 +905,15 @@ final class VaultStore: ObservableObject {
         }
 
         /// Which notes it may be in, as the index finds them.
+        /// The tag it renames, by its own case or as a value of `tags`.
+        var tag: String? {
+            switch self {
+            case .tag(let tag): tag
+            case .value(let name, let value) where ["tags", "tag"].contains(name.lowercased()): value
+            default: nil
+            }
+        }
+
         var query: NoteQuery {
             switch self {
             case .property(let name): NoteQuery([.property(name, .exists)])
@@ -909,6 +937,8 @@ final class VaultStore: ObservableObject {
         var symbol = "checkmark.circle"
         /// Its Undo puts back notes moved to the trash (`undoTrash`), not a change across the vault.
         var undoesTrash = false
+        /// Its Undo puts back the topic tree (`undoTopicChange`).
+        var undoesTopics = false
         /// Still under way (clipping a page): shown with a spinner until replaced.
         var isWorking = false
         /// Shown longer, to be read (a note changed on two devices).
@@ -918,7 +948,7 @@ final class VaultStore: ObservableObject {
     /// Renames a property, a value or a tag in every note that has it, as one change that can
     /// be undone. Open notes are saved first, and pick the change up from their files.
     func rename(_ rename: VaultRename, to newName: String) {
-        let new = newName.trimmingCharacters(in: .whitespaces)
+        let new = rename.tag == nil ? newName.trimmingCharacters(in: .whitespaces) : TopicTree.cleaned(newName)
         guard let index, !new.isEmpty, new != rename.current else { return }
         NotificationCenter.default.post(name: .pointSaveNow, object: self)
         let byID = notesByID
@@ -945,6 +975,12 @@ final class VaultStore: ObservableObject {
             }.value
             guard generation == vaultGeneration else { return }
             if case .property(let name) = rename, !change.edits.isEmpty { renamePropertyType(name, to: new) }
+            topicsBeforeRename = nil
+            if let old = rename.tag {
+                let before = topicTree
+                topicRenamed(old, to: new)
+                topicsBeforeRename = (old, new, before, topicTree)
+            }
             lastVaultChange = change.edits.isEmpty ? nil : change
             let count = change.edits.count
             vaultChangeNotice = VaultChangeNotice(text: count == 0 ? "Nothing to change" : "\(label) in \(count == 1 ? "1 note" : "\(count) notes")",
@@ -961,6 +997,13 @@ final class VaultStore: ObservableObject {
         NotificationCenter.default.post(name: .pointSaveNow, object: self)
         Task {
             let missed = await Task.detached(priority: .userInitiated) { VaultChanges.undo(change) }.value
+            if let renamed = topicsBeforeRename {
+                if topicTree == renamed.after { changeTopics("Couldn’t put the tag back where it was") { $0 = renamed.before } }
+                // (One that joined another tag is told apart again only by the notes themselves.)
+                if !renamed.before.contains(renamed.new) { renameKnownTag(renamed.new, to: renamed.old) }
+                NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": Subject.tag(renamed.new).pageID, "new": Subject.tag(renamed.old).pageID])
+            }
+            topicsBeforeRename = nil
             vaultChangeNotice = VaultChangeNotice(text: missed.isEmpty ? "Undone" : "Undone, except in \(missed.count == 1 ? "1 note" : "\(missed.count) notes") changed since",
                                                   canUndo: false)
             Task { await reload() }
@@ -1040,6 +1083,32 @@ final class VaultStore: ObservableObject {
     }
     private var foldMemoryStore: FoldMemory?
     private var foldMemoryKey: String?
+
+    /// Each note's undo, while Point is open.
+    let undoHistories = UndoHistories()
+
+    /// Notes of the vault open as they were before they changed here, to put back (File ›
+    /// Earlier Versions).
+    var versions: VersionKeeper? {
+        guard let root else { return nil }
+        let key = Self.vaultKey(root)
+        if versionsKey != key {
+            versionsStore = VersionKeeper(vaultKey: key)
+            versionsKey = key
+            hasPrunedVersions = false
+        }
+        return versionsStore
+    }
+    private var versionsStore: VersionKeeper?
+    private var versionsKey: String?
+    private var hasPrunedVersions = false
+
+    /// Versions of notes deleted for good go with them. (Not while the vault reads as empty.)
+    private func pruneVersions() {
+        guard let root, let versions, !notes.isEmpty else { return }
+        hasPrunedVersions = true
+        versions.keepOnly(Set(notes.map(\.id)), trashIn: root, records: trashRecords)
+    }
 
     /// Where edits that can't be saved are kept, outside the vault.
     var drafts: NoteDrafts? {
@@ -1185,10 +1254,6 @@ final class VaultStore: ObservableObject {
     @Published var autoHidesSidebar = UserDefaults.standard.object(forKey: "autoHidesSidebar") == nil || UserDefaults.standard.bool(forKey: "autoHidesSidebar") {
         didSet { UserDefaults.standard.set(autoHidesSidebar, forKey: "autoHidesSidebar") }
     }
-    /// The window width, in points, below which the sidebar hides.
-    @Published var sidebarAutoHideWidth: Double = UserDefaults.standard.object(forKey: "sidebarAutoHideWidth") == nil ? 760 : UserDefaults.standard.double(forKey: "sidebarAutoHideWidth") {
-        didSet { UserDefaults.standard.set(sidebarAutoHideWidth, forKey: "sidebarAutoHideWidth") }
-    }
     /// In groups unless chosen otherwise, or unless dates were turned off (when they were on
     /// or off, before they could be grouped).
     @Published var listDateStyle = VaultModel.ListDateStyle(rawValue: UserDefaults.standard.string(forKey: "listDateStyle") ?? "")
@@ -1200,7 +1265,7 @@ final class VaultStore: ObservableObject {
     }
     /// Whether the sidebar lists Bookmarks beside All Notes and the trash. (Bookmarked notes
     /// still come first in the palette.)
-    @Published var showsBookmarksInSidebar = UserDefaults.standard.object(forKey: "showsBookmarksInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsBookmarksInSidebar") {
+    @Published var showsBookmarksInSidebar = UserDefaults.standard.bool(forKey: "showsBookmarksInSidebar") {
         didSet { UserDefaults.standard.set(showsBookmarksInSidebar, forKey: "showsBookmarksInSidebar") }
     }
     /// Whether notes show their word count in a bottom corner (View › Show Word Count).
@@ -1211,6 +1276,14 @@ final class VaultStore: ObservableObject {
     /// Show Invisibles; see `Invisibles`). For every note, kept between launches.
     @Published var showsInvisibles = UserDefaults.standard.bool(forKey: "showsInvisibles") {
         didSet { UserDefaults.standard.set(showsInvisibles, forKey: "showsInvisibles") }
+    }
+    /// Whether the sidebar lists All Notes (every note, in one list).
+    @Published var showsAllNotesInSidebar = UserDefaults.standard.object(forKey: "showsAllNotesInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsAllNotesInSidebar") {
+        didSet { UserDefaults.standard.set(showsAllNotesInSidebar, forKey: "showsAllNotesInSidebar") }
+    }
+    /// Whether the sidebar lists the vault's folders.
+    @Published var showsFoldersInSidebar = UserDefaults.standard.object(forKey: "showsFoldersInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsFoldersInSidebar") {
+        didSet { UserDefaults.standard.set(showsFoldersInSidebar, forKey: "showsFoldersInSidebar") }
     }
     @Published var showsTagsInSidebar = UserDefaults.standard.object(forKey: "showsTagsInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsTagsInSidebar") {
         didSet { UserDefaults.standard.set(showsTagsInSidebar, forKey: "showsTagsInSidebar") }
@@ -1253,7 +1326,7 @@ final class VaultStore: ObservableObject {
         didSet { UserDefaults.standard.set(showsTypesInSidebar, forKey: "showsTypesInSidebar") }
     }
     /// Whether Lists (every list note) is in the sidebar, under Bookmarks.
-    @Published var showsListsInSidebar = UserDefaults.standard.object(forKey: "showsListsInSidebar") == nil || UserDefaults.standard.bool(forKey: "showsListsInSidebar") {
+    @Published var showsListsInSidebar = UserDefaults.standard.bool(forKey: "showsListsInSidebar") {
         didSet { UserDefaults.standard.set(showsListsInSidebar, forKey: "showsListsInSidebar") }
     }
     /// The types chosen in Settings to have a place of their own in the sidebar, under
@@ -1313,10 +1386,6 @@ final class VaultStore: ObservableObject {
             if showsTagsInList { refreshTags() }
         }
     }
-    /// Note text size relative to normal, kept between launches (⌘+ / ⌘−).
-    /// Whether each note's properties are open, this session. Not published: each strip
-    /// keeps its own state and only writes here.
-    var propertiesOpen: [Note.ID: Bool] = [:]
     /// The body's size and line height, and each heading's size and style.
     @Published var typography: Typography = UserDefaults.standard.data(forKey: "typography")
         .flatMap { try? JSONDecoder().decode(Typography.self, from: $0) } ?? Typography() {
@@ -1349,13 +1418,9 @@ final class VaultStore: ObservableObject {
     @Published var tagOrder = VaultModel.TagOrder(rawValue: UserDefaults.standard.string(forKey: "tagOrder") ?? "") ?? .name {
         didSet { UserDefaults.standard.set(tagOrder.rawValue, forKey: "tagOrder") }
     }
-    /// The two-column view's left column: folders and tags together, or one at a time.
     /// How tightly the sidebar's rows are packed, in both layouts.
     @Published var sidebarDensity = VaultModel.SidebarDensity(rawValue: UserDefaults.standard.string(forKey: "sidebarDensity") ?? "") ?? .comfortable {
         didSet { UserDefaults.standard.set(sidebarDensity.rawValue, forKey: "sidebarDensity") }
-    }
-    @Published var treeLayout = VaultModel.TreeLayout(rawValue: UserDefaults.standard.string(forKey: "treeLayout") ?? "") ?? .stacked {
-        didSet { UserDefaults.standard.set(treeLayout.rawValue, forKey: "treeLayout") }
     }
 
     func makeTextBigger() { textScale = min(textScale + 0.1, 2.5) }
@@ -1425,6 +1490,16 @@ final class VaultStore: ObservableObject {
 
     // MARK: Images from the web
 
+    /// Whether notes show their margin, where there's room for it (see `RelatedMargin`): for
+    /// every note and window, as last left.
+    @Published var showsMargin = UserDefaults.standard.object(forKey: "showsMargin") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsMargin, forKey: "showsMargin") }
+    }
+    /// Whether a note's heading leaves out the day its name starts with, when the line under it
+    /// shows it. Being tried: to take it out, remove this, its switch in Settings and `dayBelow`.
+    @Published var leavesDateOutOfHeadings = UserDefaults.standard.bool(forKey: "leavesDateOutOfHeadings") {
+        didSet { UserDefaults.standard.set(leavesDateOutOfHeadings, forKey: "leavesDateOutOfHeadings") }
+    }
     /// Whether images on the web that notes show are loaded and shown.
     @Published var showsWebImages = UserDefaults.standard.object(forKey: "showsWebImages") as? Bool ?? true {
         didSet {
@@ -1701,6 +1776,7 @@ final class VaultStore: ObservableObject {
     /// A note opened on purpose (not restored at launch, nor gone back or forward to), and
     /// what had been typed to find it, if it was a search result.
     func noteOpened(_ id: Note.ID, searchedFor query: String? = nil) {
+        guard Subject(pageID: id) == nil else { return } // Not a note.
         pendingOpenTask?.cancel()
         pendingOpen = (id, Date(), query.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 })
         pendingOpenTask = Task { [weak self] in
@@ -1762,6 +1838,8 @@ final class VaultStore: ObservableObject {
         searchHistory.keepOnly(Set(notes.map(\.id)))
         if searchHistory != before { saveSearchHistory() }
         foldMemory?.keepOnly(Set(notes.map(\.id)))
+        // Once a launch: notes deleted for good on the iPhone, or as the trash ran out.
+        if versions != nil, !hasPrunedVersions { pruneVersions() }
     }
 
     private func saveSearchHistory() {
@@ -1818,6 +1896,7 @@ final class VaultStore: ObservableObject {
             if changed > 0 || propertySummaries.isEmpty, let summaries = try? await index.propertySummaries(), generation == vaultGeneration {
                 propertySummaries = summaries
             }
+            if changed > 0 || topicsByNote.isEmpty { await refreshTopics() }
             if changed > 0 || !listLooksLoaded { await refreshListLooks() }
             if changed > 0 || tagTree.entries.isEmpty {
                 guard let tags = try? await index.tagsByNote(), generation == vaultGeneration else { return }
@@ -1862,7 +1941,13 @@ final class VaultStore: ObservableObject {
         case .bookmarks: return bookmarkedNotes
         case .recent: return recentNotes
         case .lists: return notes.filter { listNoteIDs.contains($0.id) }
-        case .trash, .properties, .types, .tags: return []
+        case .saved(let id): return savedNotes(id)
+        case .inbox: return notes(in: .allNotes)
+        // Every tagged note (headed by tag in the sidebar).
+        case .tags:
+            let tags = tagsByNote, indexed = indexedTags
+            return notes.filter { !(tags[$0.id] ?? indexed[$0.id] ?? []).isEmpty }
+        case .trash, .properties, .types: return []
         case .folder(let path): return notes.filter { FolderTree.folder(of: $0.id) == path }
         case .tag(let tag): return notes.filter { TagTree.tags(indexedTags[$0.id] ?? [], include: tag) }
         case .property, .propertyValue, .kind:
@@ -1877,10 +1962,10 @@ final class VaultStore: ObservableObject {
     func subplaces(of place: SidebarPlace) -> [SidebarPlace] {
         switch place {
         case .allNotes: sortedFolders(folderTree.subfolders(of: "")).map(SidebarPlace.folder)
-        case .everything, .bookmarks, .trash, .propertyValue, .kind, .lists, .recent: []
+        case .everything, .bookmarks, .trash, .propertyValue, .kind, .lists, .recent, .saved, .inbox: []
         case .types: kinds.kinds.map { .kind(kinds.property, $0.name) }
         case .tags: sortedTags(tagTree.entries.filter { $0.depth == 0 }).map { .tag($0.tag) }
-        case .folder(let path): sortedFolders(folderTree.subfolders(of: path)).map(SidebarPlace.folder)
+        case .folder(let path): sortedFolders(folderTree.subfolders(of: path)).map(SidebarPlace.folder) + savedFilters(under: path)
         case .tag(let tag): sortedTags(tagTree.children(of: tag)).map { .tag($0.tag) }
         case .properties: propertySummaries.map { .property($0.name) }
         case .property(let name): sidebarValues(of: name).map { .propertyValue(name, $0) }
@@ -1943,6 +2028,7 @@ final class VaultStore: ObservableObject {
         case .bookmarks: bookmarkedNotes.count
         case .recent: recentNotes.count
         case .lists: listNoteIDs.count
+        case .saved, .inbox: findNotes(in: place).count
         case .folder(let path): folderTree.noteCounts[path] ?? 0
         case .tag(let tag): tagTree.entries.first { $0.id == tag.lowercased() }?.count ?? 0
         case .properties: propertySummaries.count
@@ -1950,7 +2036,7 @@ final class VaultStore: ObservableObject {
         case .propertyValue(let name, let value), .kind(let name, let value):
             propertyValueList(name).first { $0.value.lowercased() == value.lowercased() }?.count ?? 0
         case .types: kinds.kinds.count
-        case .tags: tagTree.entries.count
+        case .tags: arrangesTags ? topicTree.names.count + unplacedTopics.count : tagTree.entries.count
         }
     }
 
@@ -1983,6 +2069,15 @@ final class VaultStore: ObservableObject {
         return values
     }
     private var valueListCache: [String: (generation: Int, values: [(value: String, count: Int)])] = [:]
+
+    /// A title ready to look for typed words in, kept: thousands are asked for at each letter.
+    func foldedTitle(_ title: String) -> FilterText.FoldedTitle {
+        if let known = foldedTitles[title] { return known }
+        let folded = FilterText.FoldedTitle(title)
+        foldedTitles[title] = folded
+        return folded
+    }
+    private var foldedTitles: [String: FilterText.FoldedTitle] = [:]
 
     // MARK: Queries
 
@@ -2028,6 +2123,13 @@ final class VaultStore: ObservableObject {
         let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map(\.key)
         return Recall(frontmatter: frontmatter, name: name, typeProperty: kinds.property,
                       personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
+    }
+
+    /// Which earlier note is last time for a note (see `RecallLastTime`).
+    func lastTime(of frontmatter: Frontmatter?, name: String) -> RecallLastTime? {
+        let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map(\.key)
+        return RecallLastTime(frontmatter: frontmatter, name: name, typeProperty: kinds.property,
+                              personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
     }
 
     /// The first line of each of some notes' text, read off the main thread.
@@ -2156,6 +2258,40 @@ final class VaultStore: ObservableObject {
         }
         let implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
         if pointTypes.implied != implied { pointTypes.implied = implied }
+        Task { await loadKindProperties() }
+    }
+
+    /// Each kind's properties in its first template's order, by its name in lowercase: what a
+    /// note's chips follow. Read in the background, as the templates can be many.
+    @Published private(set) var kindProperties: [String: [String]] = [:]
+
+    private func loadKindProperties() async {
+        guard let root else { return }
+        let kinds = kinds, settings = settings
+        let found = await Task.detached(priority: .userInitiated) { () -> [String: [String]] in
+            let available = Templates.available(in: root, settings: settings)
+            var found: [String: [String]] = [:]
+            for kind in kinds.kinds {
+                guard let first = NoteKinds.templates(of: kind, among: available).first,
+                      let text = try? String(contentsOf: first.url, encoding: .utf8) else { continue }
+                found[kind.name.lowercased()] = Frontmatter.parse(text)?.properties.map(\.key) ?? []
+            }
+            return found
+        }.value
+        if root == self.root, kinds == self.kinds, found != kindProperties { kindProperties = found }
+    }
+
+    /// The properties of a note's kind in order, and those to ask for when it lacks them: its
+    /// date, and the lists, choices and people (topics, a status), not the free text.
+    func expectedProperties(of frontmatter: Frontmatter) -> (order: [String], prompts: [String]) {
+        let type = frontmatter.properties.first { isNoteTypeProperty($0.key) }?.values.first ?? ""
+        guard let order = kindProperties[type.trimmingCharacters(in: .whitespaces).lowercased()] else { return ([kinds.property, "date"], []) }
+        let prompts = order.filter { key in
+            if isNoteTypeProperty(key) { return false }
+            let type = propertyTypes.type(forKey: key) ?? PropertyType.suggested(forKey: key)
+            return ["date", "status"].contains(key.lowercased()) || type == .list || type == .tags || pointTypes.definition(forKey: key) != nil
+        }
+        return (order, prompts)
     }
 
     /// How notes look in note lists, by their kinds (`detail` and `read` in the kinds file):
@@ -2283,6 +2419,17 @@ final class VaultStore: ObservableObject {
         guard let index, let kind = kinds.personKind else { personNoteIDs = []; return }
         personNoteIDs = (try? await index.notes(matching: NoteQuery([.property(kinds.property, .equals(kind.name))]))) ?? []
     }
+
+    /// People's names cut short, for a note's chips, as clear as they can be among everyone
+    /// the vault names.
+    var shortNames: ShortNames {
+        if let cached = shortNamesCache, cached.version == listVersion { return cached.names }
+        let linked = (propertyValues["people"] ?? []).map { NoteKinds.shownValue($0.value) }
+        let names = ShortNames(people: people + linked)
+        shortNamesCache = (listVersion, names)
+        return names
+    }
+    private var shortNamesCache: (version: Int, names: ShortNames)?
 
     /// People, by their notes' titles: notes of the person kind, notes in the people folder,
     /// and whoever's linked in a property of the person kind, most linked first.
@@ -2417,6 +2564,556 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    // MARK: Saved filters, and how folders look
+
+    /// The vault's saved filters, and its folders' icons (`.point/sidebar.json`).
+    @Published private(set) var sidebar = SidebarSettings() { didSet { listVersion += 1 } }
+
+    /// Reads them again (another device may have changed them). False, keeping those read
+    /// before, if the file can't be read: then nothing writes over it.
+    @discardableResult
+    func loadSidebar() -> Bool {
+        guard let root else { return false }
+        let url = root.appendingPathComponent(SidebarSettings.path)
+        var loaded = SidebarSettings()
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                loaded = try SidebarSettings(json: Data(contentsOf: url))
+            } catch {
+                PointLog.problem("couldn't read the sidebar's settings: \(error.localizedDescription)")
+                return false
+            }
+        }
+        if loaded != sidebar { sidebar = loaded }
+        return true
+    }
+
+    /// Changes them, as last saved, and saves them, if that changed anything. Says whether
+    /// they're as asked now.
+    @discardableResult
+    func changeSidebar(_ problem: String, _ change: (inout SidebarSettings) -> Void) -> Bool {
+        guard let root else { return false }
+        guard loadSidebar() else {
+            Self.showProblem(problem, detail: "Point couldn’t read \(SidebarSettings.path), so it left it as it is.")
+            return false
+        }
+        var changed = sidebar
+        change(&changed)
+        guard changed != sidebar else { return true }
+        do {
+            let url = root.appendingPathComponent(SidebarSettings.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try changed.json().write(to: url, options: .atomic)
+            sidebar = changed
+            return true
+        } catch {
+            Self.showProblem(problem, error)
+            return false
+        }
+    }
+
+    // MARK: Tags
+
+    /// Which tags are part of which (`.point/tags.json`).
+    @Published private(set) var topicTree = TopicTree() { didSet { listVersion += 1; topicCountsCache = nil } }
+    /// The tags in each note's properties, which say what it's about (`indexedTags` has those in
+    /// its text too, which only mention): from the index, after each change to it.
+    @Published private(set) var topicsByNote: [Note.ID: [String]] = [:] {
+        didSet {
+            listVersion += 1
+            topicCountsCache = nil
+            topicNames = [:]
+            for topic in topicsByNote.values.joined() where topicNames[topic.lowercased()] == nil { topicNames[topic.lowercased()] = topic }
+        }
+    }
+    /// The topics notes are on, by their names in lower case, as one of the notes spells each.
+    private(set) var topicNames: [String: String] = [:]
+    private var topicCountsCache: [String: Int]?
+
+    /// How many notes are on each topic (in lower case), or on anything nested in it.
+    var topicCounts: [String: Int] {
+        if let topicCountsCache { return topicCountsCache }
+        let counts = topicTree.counts(ofNotes: topicsByNote.values)
+        topicCountsCache = counts
+        return counts
+    }
+
+    /// What's listed below a person's own text.
+    struct SubjectNotes {
+        struct Group: Identifiable {
+            let title: String
+            var notes: [Note]
+            var id: String { title.lowercased() }
+        }
+        /// Each note once, under the first of these it's in.
+        var groups: [Group]
+        var count: Int { groups.reduce(0) { $0 + $1.notes.count } }
+    }
+
+    /// The notes with a person, by them, and that mention them, newest first; as last worked out
+    /// while nothing's changed.
+    func notes(of subject: Subject) -> SubjectNotes {
+        guard case .person(let name) = subject else { return SubjectNotes(groups: []) }
+        let mentioning = noteIDs(matching: NoteQuery([.linksTo(name)], sort: []))
+        if subjectNotes.version != listVersion || subjectNotes.queries != queryVersion { subjectNotes = (listVersion, queryVersion, [:]) }
+        if let known = subjectNotes.of[subject.pageID] { return known }
+        let own = pageNote(of: subject)?.id, key = name.lowercased()
+        var groups: [SubjectNotes.Group] = [.init(title: "With \(name)", notes: []), .init(title: "By \(name)", notes: []), .init(title: "Mentioned in", notes: [])]
+        var seen: Set<Note.ID> = own.map { [$0] } ?? []
+        for (at, all) in [peopleByNote, authorsByNote].enumerated() {
+            for (id, names) in all where names.contains(where: { $0.lowercased() == key }) && seen.insert(id).inserted { if let note = notesByID[id] { groups[at].notes.append(note) } }
+        }
+        groups[2].notes = (mentioning ?? []).filter { seen.insert($0).inserted }.compactMap { notesByID[$0] }
+        for at in groups.indices { sortNewest(&groups[at].notes) }
+        let found = SubjectNotes(groups: groups.filter { !$0.notes.isEmpty })
+        subjectNotes.of[subject.pageID] = found
+        return found
+    }
+
+    private func sortNewest(_ notes: inout [Note]) { notes.sort { sort == .created ? $0.created > $1.created : $0.modified > $1.modified } }
+
+    /// What a tag's page lists.
+    struct TagNotes {
+        /// The notes that share the tag's name: its project's, or your own on it.
+        var named: [Note] = []
+        /// Those about it: with the tag, or one nested in it, in their properties.
+        var about: [Note] = []
+        /// Of those, which nested tags they're here by.
+        var nested: [Note.ID: String] = [:]
+        /// Those with the tag only in their text.
+        var mentioning: [Note] = []
+    }
+
+    /// The notes on a tag's page, newest first; as last worked out while nothing's changed.
+    func notes(taggedWith tag: String) -> TagNotes {
+        if tagNotes.version != listVersion { tagNotes = (listVersion, [:]) }
+        let key = tag.lowercased()
+        if let known = tagNotes.of[key] { return known }
+        let started = Date()
+        defer { Trace.mark("notes of #\(tag) in \(String(format: "%.1f", Date().timeIntervalSince(started) * 1000)) ms") }
+        let within = Set(topicTree.nested(in: tag).map { $0.lowercased() })
+        // (Tags nested with slashes too: `work/plans` is in `work`.)
+        func isWithin(_ other: String) -> Bool { within.contains(other) || other.hasPrefix(key + "/") }
+        var found = TagNotes()
+        found.named = notesNamed(as: tag)
+        let named = Set(found.named.map(\.id))
+        for (id, tags) in topicsByNote where !named.contains(id) {
+            let inside = tags.filter { isWithin($0.lowercased()) }
+            guard !inside.isEmpty || tags.contains(where: { $0.lowercased() == key }), let note = notesByID[id] else { continue }
+            found.about.append(note)
+            if !inside.isEmpty { found.nested[id] = inside.joined(separator: ", ") }
+        }
+        let about = Set(found.about.map(\.id))
+        for (id, tags) in indexedTags where !named.contains(id) && !about.contains(id) && tags.contains(where: { $0.lowercased() == key }) {
+            if let note = notesByID[id] { found.mentioning.append(note) }
+        }
+        sortNewest(&found.about)
+        sortNewest(&found.mentioning)
+        tagNotes.of[key] = found
+        return found
+    }
+
+    private var tagNotes: (version: Int, of: [String: TagNotes]) = (-1, [:])
+
+    /// The notes with a tag's name, or another it goes by, as their title: a project's first,
+    /// then the nearest the vault's top.
+    private func notesNamed(as tag: String) -> [Note] {
+        let names = Set(([tag] + topicTree.aliases(of: tag)).map(Self.tagKey))
+        let templates = settings.templatesFolder.lowercased()
+        let ids = names.flatMap { notesByTagName[$0] ?? [] }.filter { templates.isEmpty || !$0.lowercased().hasPrefix(templates + "/") }
+        return ids.sorted {
+            let a = pages?.projects.contains($0) == true, b = pages?.projects.contains($1) == true
+            return a != b ? a : $0.count != $1.count ? $0.count < $1.count : $0 < $1
+        }.prefix(3).compactMap { notesByID[$0] }
+    }
+
+    private var notesByTagName: [String: [Note.ID]] {
+        if let known = tagNamesCache, known.version == listVersion { return known.names }
+        let names = notes.reduce(into: [String: [Note.ID]]()) { $0[Self.tagKey($1.title), default: []].append($1.id) }
+        tagNamesCache = (listVersion, names)
+        return names
+    }
+    private var tagNamesCache: (version: Int, names: [String: [Note.ID]])?
+
+    /// A name as a tag in lower case would be written: `Service design` as `service-design`.
+    /// (Every note's title is asked for this, so a plain one is done without `cleaned`.)
+    private static func tagKey(_ name: String) -> String {
+        var key: [UInt8] = []
+        for byte in name.utf8 {
+            switch byte {
+            case 65...90: key.append(byte + 32)
+            case 97...122, 48...57, 45, 95, 47: key.append(byte)
+            case 32: if key.last != 32 { key.append(32) }
+            case 38, 128...: return TopicTree.cleaned(name).lowercased()
+            default: break
+            }
+        }
+        return String(decoding: key.map { $0 == 32 ? 45 : $0 }, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "-/"))
+    }
+
+    private var subjectNotes: (version: Int, queries: Int, of: [String: SubjectNotes]) = (-1, -1, [:])
+
+    // MARK: People
+
+    /// Who each note says took part, and who wrote it.
+    private(set) var peopleByNote: [Note.ID: [String]] = [:]
+    private(set) var authorsByNote: [Note.ID: [String]] = [:]
+    /// Everyone named in either, or with a note of their own, by their name in lower case, as a note spells it.
+    private(set) var personNames: [String: String] = [:]
+    /// Each note's type, as a table shows it.
+    private(set) var typesByNote: [Note.ID: String] = [:]
+    /// How many notes are with or by each (in lower case).
+    private(set) var personCounts: [String: Int] = [:]
+    /// A note's other names, each with all of them and the note's own: a person linked
+    /// by one is the same as by another.
+    private(set) var otherNames: [String: [String]] = [:]
+
+    /// The notes that can be a person's page, by their names in lower case; nil
+    /// until they've been read.
+    private var pages: Pages?
+
+    /// Whether the notes' tags have been read, since the vault was opened.
+    var knowsTags: Bool { pages != nil }
+
+    private struct Pages: Equatable, Sendable {
+        var people: [String: Note.ID] = [:]
+        /// The projects' notes.
+        var projects: Set<Note.ID> = []
+        /// The people with a note that says it's a person's, named in other notes or not.
+        var written: [String] = []
+    }
+
+
+    /// The note that's a person's page: by its own name, or by another it gives itself
+    /// (`aliases`). Only a person, or a note that doesn't say what it is, is a person's. A tag's
+    /// page is no note: Point makes it (see `TagPage`).
+    func pageNote(of subject: Subject) -> Note? {
+        guard case .person(let name) = subject else { return nil }
+        let names = [name] + (otherNames[name.lowercased()] ?? [])
+        guard let pages else { return names.lazy.compactMap { self.linkResolver.resolve(wikiTarget: $0, from: "") }.first }
+        return names.lazy.compactMap { pages.people[$0.lowercased()].flatMap { self.notesByID[$0] } }.first
+    }
+
+    // MARK: Notes not written yet
+
+    /// People's pages with no note: shown as the note there'd be, whose file is made once
+    /// there's something to save in it.
+    private var unwritten: [String: Note] = [:]
+
+    /// The note a person's page is: theirs, or the one there'd be.
+    func pageNote(_ id: Note.ID?) -> Note? {
+        guard let id, let subject = Subject(pageID: id), !subject.isTag, let root else { return nil }
+        if let note = pageNote(of: subject) { return note }
+        if let known = unwritten[id] { return known }
+        let title = NoteFiles.sanitizedTitle(subject.name)
+        guard !title.isEmpty else { return nil }
+        let path = (peopleFolder.isEmpty ? "" : peopleFolder + "/") + title + ".md"
+        // (There's a note there that doesn't say it's a person's: it's that one.)
+        if let note = notesByID[path] { return note }
+        let note = Note(id: path, url: root.appendingPathComponent(path), title: title, modified: Date(), created: Date(), isDownloaded: true)
+        unwritten[id] = note
+        return note
+    }
+
+    /// Where a person's note goes: where the vault keeps that type.
+    private var peopleFolder: String { kinds.kind(named: "Person")?.folder ?? "People" }
+
+    /// The page of a note that isn't written yet.
+    func unwrittenPage(of id: Note.ID) -> Note.ID? {
+        notesByID[id] == nil ? unwritten.first { $0.value.id == id }?.key : nil
+    }
+
+    /// What a note not written yet starts with; nil for one that is.
+    func unwrittenText(_ id: Note.ID) -> String? {
+        guard let page = unwrittenPage(of: id), let subject = Subject(pageID: page) else { return nil }
+        let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        return "---\n\(kinds.property): \(subject.kind)\ncreated: \(day)\nupdated: \(day)\n---\n"
+    }
+
+    /// Its file's been made: it's a note like any other, in the tabs that showed its page.
+    func wrote(_ note: Note) {
+        guard let page = unwrittenPage(of: note.id) else { return }
+        unwritten[page] = nil
+        if let subject = Subject(pageID: page) { pages?.people[subject.name.lowercased()] = note.id }
+        add(note)
+        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": page, "new": note.id])
+    }
+
+    private func refreshTopics() async {
+        let generation = vaultGeneration
+        let type = kinds.property.lowercased()
+        let wanted = [TopicTree.property, "people", "author", "authors", "aliases", type]
+        let all = notes.map(\.id)
+        guard let index, let values = try? await index.propertyValues(named: wanted) else { return }
+        typealias Names = [Note.ID: [String]]
+        let found = await Task.detached(priority: .utility) { () -> (topics: Names, people: Names, authors: Names, other: [String: [String]], types: [Note.ID: String]) in
+            // Another name for a note stands for the note's own, unless that's a note's too.
+            var other: [String: [String]] = [:]
+            let own = Set(values.keys.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() })
+            for (id, properties) in values {
+                guard let aliases = properties["aliases"]?.filter({ !$0.isEmpty && !own.contains($0.lowercased()) }), !aliases.isEmpty else { continue }
+                let all = [((id as NSString).lastPathComponent as NSString).deletingPathExtension] + aliases
+                for name in all where other[name.lowercased()] == nil { other[name.lowercased()] = all }
+            }
+            func names(_ keys: [String]) -> Names {
+                values.compactMapValues { properties in
+                    let names = keys.flatMap { properties[$0] ?? [] }.map(TopicTree.name(in:)).filter { !$0.isEmpty }
+                    return names.isEmpty ? nil : names
+                }
+            }
+            return (names([TopicTree.property]), names(["people"]), names(["author", "authors"]), other,
+                    values.compactMapValues { $0[type]?.first { !$0.isEmpty }.map(NoteKinds.shownValue) })
+        }.value
+        let pages = await Task.detached(priority: .utility) { () -> Pages in
+            var pages = Pages()
+            // (Of two with one name, one that says what it is, then the shorter path, as links go.)
+            for id in all.sorted(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }) {
+                let name = ((id as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
+                switch values[id]?[type]?.first(where: { !$0.isEmpty }).map({ TopicTree.name(in: $0).lowercased() }) {
+                case "project": pages.projects.insert(id)
+                case "person":
+                    pages.written.append(((id as NSString).lastPathComponent as NSString).deletingPathExtension)
+                    pages.people[name] = pages.people[name].flatMap { values[$0]?[type]?.isEmpty == false ? $0 : nil } ?? id
+                case nil:
+                    pages.people[name] = pages.people[name] ?? id
+                default: break
+                }
+            }
+            return pages
+        }.value
+        guard generation == vaultGeneration else { return }
+        let changedPages = self.pages != pages
+        self.pages = pages
+        if changedPages || found.people != peopleByNote || found.authors != authorsByNote || found.other != otherNames || personNames.isEmpty {
+            (peopleByNote, authorsByNote, otherNames) = (found.people, found.authors, found.other)
+            var names: [String: String] = [:], on: [String: Set<Note.ID>] = [:]
+            for (id, people) in Array(found.people) + Array(found.authors) {
+                for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
+            }
+            for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+            objectWillChange.send()
+            (personNames, personCounts) = (names, on.mapValues(\.count))
+            listVersion += 1
+        }
+        if found.topics != topicsByNote { topicsByNote = found.topics }
+        if found.types != typesByNote { typesByNote = found.types; listVersion += 1 }
+    }
+
+    /// Reads the tree again (another device may have changed it). False, keeping the one read
+    /// before, if the file can't be read: then nothing writes over it.
+    @discardableResult
+    func loadTopics() -> Bool {
+        guard let root else { return false }
+        let url = root.appendingPathComponent(TopicTree.path)
+        var loaded = TopicTree()
+        if FileManager.default.fileExists(atPath: url.path) {
+            do {
+                loaded = try TopicTree(json: Data(contentsOf: url))
+            } catch {
+                PointLog.problem("couldn't read the tags' tree: \(error.localizedDescription)")
+                return false
+            }
+            loaded = joiningConflicts(of: loaded, at: url)
+        }
+        if loaded != topicTree { topicTree = loaded }
+        return true
+    }
+
+    /// Two devices changed the tree before either had the other's: iCloud keeps one and hides
+    /// the other, so its topics are put in with this one's, and only once that's saved is the
+    /// hidden one let go. One that can't be read stays.
+    private func joiningConflicts(of tree: TopicTree, at url: URL) -> TopicTree {
+        guard let versions = NSFileVersion.unresolvedConflictVersionsOfItem(at: url), !versions.isEmpty else { return tree }
+        var joined = tree, read: [NSFileVersion] = []
+        for version in versions {
+            guard let data = try? Data(contentsOf: version.url), let other = try? TopicTree(json: data) else { continue }
+            joined = joined.merged(with: other)
+            read.append(version)
+        }
+        do {
+            if joined != tree { try joined.json().write(to: url, options: .atomic) }
+            for version in read {
+                version.isResolved = true
+                try? version.remove()
+            }
+            return joined
+        } catch {
+            PointLog.problem("couldn't join two devices' tag trees: \(error.localizedDescription)")
+            return tree
+        }
+    }
+
+    /// Changes the tree, as last saved, and saves it, if that changed anything. Says whether
+    /// it's as asked now.
+    /// Said in a notice with an Undo, if `done` is given.
+    @discardableResult
+    func changeTopics(_ problem: String, done: String? = nil, _ change: (inout TopicTree) -> Void) -> Bool {
+        guard let root else { return false }
+        guard loadTopics() else {
+            Self.showProblem(problem, detail: "Point couldn’t read \(TopicTree.path), so it left it as it is.")
+            return false
+        }
+        var changed = topicTree
+        change(&changed)
+        guard changed != topicTree else { return true }
+        do {
+            let url = root.appendingPathComponent(TopicTree.path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try changed.json().write(to: url, options: .atomic)
+            let before = topicTree
+            topicTree = changed
+            if let done {
+                topicsBeforeChange = (before, changed)
+                vaultChangeNotice = VaultChangeNotice(text: done, canUndo: true, symbol: "tag", undoesTopics: true)
+            }
+            return true
+        } catch {
+            Self.showProblem(problem, error)
+            return false
+        }
+    }
+
+    /// The tree before the last change to it, and after, for its Undo.
+    private var topicsBeforeChange: (before: TopicTree, after: TopicTree)?
+
+    /// Puts the tree back as it was, if it hasn't been changed since (on another device, say).
+    func undoTopicChange() {
+        guard let change = topicsBeforeChange else { return }
+        topicsBeforeChange = nil
+        guard loadTopics(), topicTree == change.after else {
+            vaultChangeNotice = VaultChangeNotice(text: "The tags have changed since, so they were left as they are", canUndo: false)
+            return
+        }
+        if changeTopics("Couldn’t undo the change to the tags", { $0 = change.before }) {
+            vaultChangeNotice = VaultChangeNotice(text: "Undone", canUndo: false)
+        }
+    }
+
+    /// A tag renamed across the vault, with the tree before and after, for its Undo.
+    private var topicsBeforeRename: (old: String, new: String, before: TopicTree, after: TopicTree)?
+
+    /// A tag's place in the tree follows its new name, as do the pages open on it.
+    private func topicRenamed(_ old: String, to new: String) {
+        guard old != new else { return }
+        renameKnownTag(old, to: new)
+        if topicTree.contains(old) { changeTopics("Couldn’t rename the tag in the vault’s list of tags") { $0.rename(old, to: new) } }
+        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": Subject.tag(topicSpelling(old)).pageID, "new": Subject.tag(new).pageID])
+    }
+
+    /// Notes' tags as they'll be, known at once, before the index has read the notes again.
+    private func renameKnownTag(_ old: String, to new: String) {
+        func renamed(_ tags: [Note.ID: [String]]) -> [Note.ID: [String]] {
+            tags.mapValues { tags in tags.contains { $0.caseInsensitiveCompare(old) == .orderedSame } ? tags.map { $0.caseInsensitiveCompare(old) == .orderedSame ? new : $0 } : tags }
+        }
+        topicsByNote = renamed(topicsByNote)
+        indexedTags = renamed(indexedTags)
+    }
+
+    /// The values a property's value takes in, as well as itself: the tags nested in one.
+    func values(nestedIn value: String, of property: String) -> [String] {
+        property.lowercased() == TopicTree.property ? topicTree.nested(in: value) : []
+    }
+
+    /// A filter's text, read as this vault has it: its properties, and its tags' tree.
+    func filter(_ text: String) -> FilterText {
+        FilterText(text, nested: { values(nestedIn: $1, of: $0) }) { isProperty($0) }
+    }
+
+    func savedFilter(_ id: String) -> SidebarSettings.SavedFilter? { sidebar.filter(id) }
+
+    /// The filters listed under a folder, or at the sidebar's top level (nil), as places.
+    func savedFilters(under folder: String?) -> [SidebarPlace] {
+        guard !sidebar.filters.isEmpty else { return [] }
+        return sidebar.filters(under: folder) { folderTree.noteCounts[$0] != nil }.map { .saved($0.id) }
+    }
+
+    /// Every note in a folder, and in the folders inside it: the whole vault for "".
+    func notes(inside folder: String) -> [Note] {
+        guard !folder.isEmpty else { return notes }
+        if insideCache.version != listVersion { insideCache = (listVersion, [:]) }
+        if let known = insideCache.lists[folder] { return known }
+        let prefix = folder + "/"
+        let found = notes.filter { $0.id.hasPrefix(prefix) }
+        insideCache.lists[folder] = found
+        return found
+    }
+
+    private var insideCache: (version: Int, lists: [String: [Note]]) = (-1, [:])
+
+    /// Those of these notes that meet a filter, but for what only the list knows (the note
+    /// open in it). Nil until the index has answered.
+    func notes(_ notes: [Note], matching filter: FilterText) -> [Note]? {
+        var ids: Set<Note.ID>?
+        if !filter.filters.isEmpty {
+            guard let found = noteIDs(matching: NoteQuery(filter.filters, sort: [])) else { return nil }
+            ids = Set(found)
+        }
+        var worded: Set<Note.ID> = []
+        if let text = filter.text {
+            guard let found = noteIDs(matching: NoteQuery([text], sort: [])) else { return nil }
+            worded = Set(found)
+        }
+        let looks = listLooks
+        return notes.filter { note in
+            if let ids, !ids.contains(note.id) { return false }
+            guard filter.matchesTitle(note.title) || worded.contains(note.id) else { return false }
+            guard let unread = filter.unread else { return true }
+            let look = looks[note.id]
+            return unread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true
+        }
+    }
+
+    /// The notes a saved filter finds, as last known: kept until the notes, or what the index
+    /// finds, change.
+    private func savedNotes(_ id: String) -> [Note] {
+        guard let saved = savedFilter(id) else { return [] }
+        let version = (listVersion, queryVersion, indexGeneration)
+        if savedCache.version != version { savedCache = (version, [:]) }
+        if let known = savedCache.lists[id] { return known }
+        // Read once a day, not each time: `@today` is asked of the index as a time.
+        let day = Calendar.current.startOfDay(for: Date())
+        let filter: FilterText
+        if let read = savedTexts[id], read.terms == saved.terms, read.day == day, read.version == listVersion {
+            filter = read.filter
+        } else {
+            filter = self.filter(saved.terms.joined(separator: " "))
+            savedTexts[id] = (saved.terms, day, listVersion, filter)
+        }
+        guard let found = notes(notes(inside: saved.folder ?? ""), matching: filter) else { return [] }
+        savedCache.lists[id] = found
+        return found
+    }
+
+    private var savedCache: (version: (Int, Int, Int), lists: [String: [Note]]) = ((-1, -1, -1), [:])
+    private var savedTexts: [String: (terms: [String], day: Date, version: Int, filter: FilterText)] = [:]
+
+    /// Whether the vault has a property by this name (any case).
+    func isProperty(_ name: String) -> Bool {
+        if propertyNamesCache?.version != listVersion { propertyNamesCache = (listVersion, Set(propertySummaries.map(\.id))) }
+        return propertyNamesCache?.names.contains(name.lowercased()) ?? false
+    }
+
+    private var propertyNamesCache: (version: Int, names: Set<String>)?
+
+    /// A value as the vault's notes write it, given as it's shown: `[[Housing]]` for Housing,
+    /// where most notes link it.
+    func writtenValue(_ shown: String, of property: String) -> String {
+        (propertyValues[property.lowercased()] ?? [])
+            .filter { NoteKinds.shownValue($0.value).caseInsensitiveCompare(shown) == .orderedSame }
+            .max { $0.count < $1.count }?.value ?? shown
+    }
+
+    /// The properties whose values differ between two versions of a note, as the later one
+    /// names them.
+    static func changedKeys(from old: String, to new: String) -> [String] {
+        let before = Dictionary((Frontmatter.parse(old)?.properties ?? []).map { ($0.key.lowercased(), $0.values) }, uniquingKeysWith: { first, _ in first })
+        let after = Frontmatter.parse(new)?.properties ?? []
+        var keys = after.filter { before[$0.key.lowercased()] != $0.values }.map(\.key)
+        let kept = Set(after.map { $0.key.lowercased() })
+        keys += (Frontmatter.parse(old)?.properties ?? []).filter { !kept.contains($0.key.lowercased()) }.map(\.key)
+        return keys
+    }
+
     func togglePin(_ place: SidebarPlace) {
         if let index = pins.firstIndex(of: place) { pins.remove(at: index) } else { pins.append(place) }
         if let root { UserDefaults.standard.set(pins.map(\.key), forKey: "pins." + Self.vaultKey(root)) }
@@ -2524,10 +3221,17 @@ extension SidebarPlace {
         }
     }
 
-    /// Whether it unfolds in the sidebar to show what's inside it (folders and tags do).
+    /// A saved filter.
+    var isSaved: Bool {
+        if case .saved = self { return true }
+        return false
+    }
+
+    /// Whether it unfolds in the sidebar to show what's inside it (folders and tags do, and
+    /// Tags itself).
     var unfolds: Bool {
         switch self {
-        case .folder, .tag: true
+        case .folder, .tag, .tags: true
         default: false
         }
     }

@@ -49,6 +49,7 @@ private struct VaultRoot: View {
         HomeScreen()
             .environmentObject(store)
             .environmentObject(store.search)
+            .respectsReduceMotion()
             // Until the vault's been read: home, half filled in, showed lists still filling
             // and "No notes" for a moment.
             .overlay {

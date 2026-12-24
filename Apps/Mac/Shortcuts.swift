@@ -63,7 +63,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
     case explorer, runCommand, searchVault, searchInList, findInNote, findNext, findPrevious, findInvisible, cleanUpInvisibles
     // View
     case toggleNoteList, biggerText, smallerText, actualSize, split, moveTabToOtherSide, nextTab, previousTab,
-         switchToTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, showMarkdown, showInvisibles, readerMode, reloadNotes
+         switchToTab, tab1, tab2, tab3, tab4, tab5, tab6, tab7, tab8, lastTab, showProperties, showMarkdown, showInvisibles, readerMode, reloadNotes
     // Go
     case enclosingFolder, topLevel, back, forward
     // Format
@@ -86,7 +86,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .explorer, .runCommand, .searchVault, .searchInList, .findInNote, .findNext, .findPrevious, .findInvisible, .cleanUpInvisibles: "Edit"
         case .toggleNoteList, .biggerText, .smallerText, .actualSize, .split, .moveTabToOtherSide, .nextTab, .previousTab,
              .switchToTab, .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8, .lastTab,
-             .showMarkdown, .showInvisibles, .readerMode, .reloadNotes: "View"
+             .showProperties, .showMarkdown, .showInvisibles, .readerMode, .reloadNotes: "View"
         case .enclosingFolder, .topLevel, .back, .forward: "Go"
         case .highlightOrange, .highlightRed, .highlightYellow, .highlightGreen, .highlightTeal, .highlightPurple,
              .highlightGrey, .highlightBrown, .removeHighlight: "Highlight List Item"
@@ -138,6 +138,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .switchToTab: "Switch to Tab…"
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8: "Tab \(tabNumber ?? 0)"
         case .lastTab: "Last Tab"
+        case .showProperties: "Show Other Properties"
         case .showMarkdown: "Show Markdown"
         case .showInvisibles: "Show Invisibles"
         case .readerMode: "Reader Mode"
@@ -240,6 +241,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         // Plain ⌥ and a digit type a character (# on a British keyboard), so ⌘ too.
         case .tab1, .tab2, .tab3, .tab4, .tab5, .tab6, .tab7, .tab8: Shortcut("\(tabNumber ?? 0)", option: true)
         case .lastTab: Shortcut("9", option: true)
+        case .showProperties: Shortcut("p", option: true)
         case .showMarkdown: Shortcut("m", shift: true)
         // As in TextMate.
         case .showInvisibles: Shortcut("i", option: true)

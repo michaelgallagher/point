@@ -43,6 +43,8 @@ struct ListTable: NSViewRepresentable {
     var pageHeadingSize: CGFloat? = nil
     /// A list note's: how far its heading row is held down, kept in sight as the note scrolls.
     var stick: ListStick? = nil
+    /// Columns' widths until they're changed by hand, for those that shouldn't have the usual ones.
+    var firstWidths: [String: CGFloat] = [:]
 
     /// Its text, and the heights of its heading row and its rows.
     struct Metrics: Equatable {
@@ -237,14 +239,14 @@ struct ListTable: NSViewRepresentable {
                     column.headerToolTip = column.title
                     column.minWidth = name == ListTable.titleID ? 120 : 50
                     if metrics.isPage { column.headerCell = ListHeaderCell(textCell: column.title, font: metrics.headingFont) }
-                    column.width = ((widths[name] ?? (name == ListTable.titleID ? (metrics.isPage ? 300 : 240) : (metrics.isPage ? 160 : 120)))
+                    column.width = ((widths[name] ?? parent.firstWidths[name] ?? (name == ListTable.titleID ? (metrics.isPage ? 300 : 240) : (metrics.isPage ? 160 : 120)))
                                     * metrics.widthScale).rounded()
                     naturalWidths[name] = column.width
                     column.resizingMask = [.autoresizingMask, .userResizingMask]
                     column.sortDescriptorPrototype = parent.sortBy == nil ? nil : NSSortDescriptor(key: name, ascending: true)
                     table.addTableColumn(column)
                 }
-                if metrics.isPage { fitColumns() } else { table.sizeToFit() }
+                if metrics.isPage { fitColumns() } else { shareWidth() }
                 table.headerView?.needsDisplay = true
                 shownColumns = parent.columns
             }
@@ -369,10 +371,20 @@ struct ListTable: NSViewRepresentable {
             }
             // The columns share the width, keeping their proportions.
             isSyncing = true
-            table.sizeToFit()
+            shareWidth()
             isSyncing = false
             remeasureRows()
             measure()
+        }
+
+        /// Fits the columns to the table's width: as the table does, each by as much; or, with
+        /// first widths of their own, in those proportions.
+        private func shareWidth() {
+            guard let table else { return }
+            let room = (table.enclosingScrollView?.contentSize.width ?? 0) - CGFloat(table.numberOfColumns) * table.intercellSpacing.width
+            let total = table.tableColumns.reduce(0) { $0 + (naturalWidths[$1.identifier.rawValue] ?? $1.width) }
+            guard !parent.firstWidths.isEmpty, room > 0, total > 0 else { return table.sizeToFit() }
+            for column in table.tableColumns { column.width = ((naturalWidths[column.identifier.rawValue] ?? column.width) * room / total).rounded(.down) }
         }
 
         // MARK: Rows
@@ -480,7 +492,10 @@ struct ListTable: NSViewRepresentable {
             } else if !metrics.isPage, (table.headerView?.resizedColumn ?? -1) >= 0 {
                 // Remembered only when a column's edge is dragged, not as the table fits its width.
                 var widths = ListTable.savedWidths(for: parent.listID)
-                for column in table.tableColumns { widths[column.identifier.rawValue] = column.width }
+                for column in table.tableColumns {
+                    widths[column.identifier.rawValue] = column.width
+                    naturalWidths[column.identifier.rawValue] = column.width
+                }
                 ListTable.saveWidths(widths, for: parent.listID)
             }
             remeasureRows()
@@ -627,7 +642,8 @@ final class ListCellView: NSTableCellView {
         label.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         label.cell?.truncatesLastVisibleLine = true
         label.textColor = isTitle ? (isHovered ? .linkColor : .labelColor) : .secondaryLabelColor
-        label.toolTip = wraps ? nil : text
+        // The whole of it, over the cell, only when it's cut short.
+        label.allowsExpansionToolTips = !wraps
         self.isHovered = isHovered
     }
 

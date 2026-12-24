@@ -12,6 +12,8 @@ enum PaletteStep {
     case moveTo(Note.ID)
     /// A template to apply to this note.
     case applyTemplate(Note.ID)
+    /// New keys for this command.
+    case keybinding(ShortcutAction)
 }
 
 /// What an action is done to: a note, or a place (a folder, tag or type).
@@ -75,7 +77,7 @@ struct PaletteAction {
             actions.append(PaletteAction(name: "Apply Template…", symbol: "doc.on.doc", perform: .step(.applyTemplate(id))))
         }
         actions += [
-            PaletteAction(name: "Add Tag…", symbol: "number", perform: .run { model.tagging = note }),
+            PaletteAction(name: "Add Tag…", symbol: "tag", perform: .run { model.tagging = note }),
             PaletteAction(name: model.isBookmarked(id) ? "Remove Bookmark" : "Add Bookmark",
                           symbol: model.isBookmarked(id) ? "bookmark.slash" : "bookmark", perform: .run { model.toggleBookmark(id) }),
         ]
@@ -98,6 +100,7 @@ struct PaletteAction {
             }))
         }
         actions += [
+            PaletteAction(name: "Earlier Versions…", symbol: "clock.arrow.circlepath", perform: .run { model.showVersions(of: note) }),
             PaletteAction(name: "Show in Finder", symbol: "finder", perform: .run { model.showInFinder(note) }),
             PaletteAction(name: "Move to Trash", symbol: "trash", perform: .run { model.moveToTrash(note) }),
         ]

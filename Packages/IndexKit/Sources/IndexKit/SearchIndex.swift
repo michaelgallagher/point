@@ -330,6 +330,29 @@ public actor SearchIndex {
         return Array(results.prefix(limit))
     }
 
+    /// An FTS5 query for every word, each the start of a word; those in quotes together, in
+    /// order. Nil without any.
+    static func match(for text: String) -> String? {
+        let terms = FilterText.tokens(text).flatMap { token -> [String] in
+            let words = Fuzzy.words(token)
+            return token.contains("\"") && !words.isEmpty ? [words.joined(separator: " ")] : words
+        }
+        return terms.isEmpty ? nil : terms.map { "\"\($0)\"*" }.joined(separator: " AND ")
+    }
+
+    /// Where a note's text has these words (as `NoteQuery.Filter.text` finds them): a few words
+    /// each side, with each match between `SearchResult.matchStart` and its end. Nil when
+    /// they're only in its title or properties.
+    public func snippet(of text: String, in id: Note.ID) throws -> String? {
+        guard let match = Self.match(for: text) else { return nil }
+        let rows = try db.query("""
+            SELECT snippet(words, 1, char(2), char(3), '…', 14) FROM words
+            WHERE words MATCH ? AND rowid = (SELECT row FROM notes WHERE id = ?)
+            """, [match, id])
+        guard let found = rows.first?[0] as? String, found.contains(SearchResult.matchStart) else { return nil }
+        return found.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     /// An FTS5 query in which each word may be a prefix or a near-miss of a word in the vault.
     private func wordQuery(_ words: [String]) throws -> String {
         try words.map { word in
@@ -617,10 +640,11 @@ public actor SearchIndex {
         return result
     }
 
-    /// The notes that are lists: those with `list-from`, `list-tags` or `list-where`.
+    /// The notes that are lists: those with `list-from`, `list-tags`, `list-where` or `list-notes`.
     public func listNotes() throws -> [Note.ID] {
-        try db.query("SELECT DISTINCT n.id FROM property_names p JOIN notes n ON n.row = p.note WHERE p.lowered IN (?, ?, ?)",
-                     [ListDefinition.Key.from, ListDefinition.Key.tags, ListDefinition.Key.conditions]).compactMap { $0[0] as? String }
+        let keys = ListDefinition.Key.defining
+        return try db.query("SELECT DISTINCT n.id FROM property_names p JOIN notes n ON n.row = p.note WHERE p.lowered IN (\(keys.map { _ in "?" }.joined(separator: ", ")))",
+                            keys).compactMap { $0[0] as? String }
     }
 
     /// Every name any note links to or embeds, in lowercase: for finding images no note shows.

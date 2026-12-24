@@ -46,6 +46,7 @@ struct ShortcutsSheet: View {
         ]),
         ("Window", [
             (.commands([.toggleNoteList]), "Show or hide the sidebar"),
+            (.commands([.showProperties]), "Show other properties"),
             (.commands([.showMarkdown]), "Show Markdown"),
             (.commands([.showInvisibles]), "Show invisible characters"),
             (.commands([.readerMode]), "Read a clip, or edit it"),
@@ -74,6 +75,7 @@ struct ShortcutsSheet: View {
             (.commands([.joinLines]), "Join lines: the selection into paragraphs, or this line to the next"),
             (.commands([.fold, .unfold]), "Fold, unfold the list item or heading"),
             (.fixed("⌘X"), "With nothing selected: cut the line"),
+            (.fixed("⌘-click a bullet"), "Highlight the list item, from its colours"),
             (.fixed("⌥-click"), "Add a cursor"),
             (.commands([.addCursorAbove, .addCursorBelow]), "Add a cursor above, below"),
             (.commands([.addNextMatch]), "Select the word, then add the next match"),

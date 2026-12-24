@@ -52,7 +52,7 @@ What that keeps, and what it lets go:
 ## Titles and file names
 
 - **The name you see comes from a `title:` property.** It can be anything: colons, question marks, slashes, capitals. Two notes can share a title.
-- **The file is named from the creation date and the title:** `2026-11-06-questions-about-my-vault.md`. The date is added once, when the note is created.
+- **The file is named from the creation date and the title** (*since 22 December, only meetings, weekly and daily notes get the date: see [File names](collections-and-margin.md#file-names)*): `2026-11-06-questions-about-my-vault.md`. The date is added once, when the note is created.
 - **When the title changes, the file name follows,** with the date kept. Point rewrites the links to it.
 - **A link is written with the file name and the title:** `[[2026-11-06-questions-about-my-vault|Questions: about my vault?]]`. It reads well in other tools. Point shows only the title, and keeps the part after `|` up to date when the title changes.
 - **Existing notes keep their names.** A note without `title:` takes its title from its file name, as now. Only new notes get the new names.
@@ -186,6 +186,7 @@ The iPhone app (M4) and the real-vault trial still come first. Dropping side-by-
   - `list-match: any`: to list notes meeting any condition, not all of them
   - `list-sort`: such as `published descending`
   - `list-show`: the columns after the title
+  - `list-notes`: notes picked by hand, as links (added 21 December 2026 for [collections](collections-and-margin.md), branch `collections`). They're listed first, in the order written, as well as whatever the rest finds; a list of only `list-notes` lists just those. A link with no folder matches a note of that name in any folder, ignoring case for A to Z. Unlike the other `list-` properties, it shows in the properties view, as links, to be edited there.
 - **Opened on the Mac:** under its other properties (the `list-` ones are hidden from the strip), the list's choices show as a line of tokens. Add filter adds a folder, a tag or a condition, made in a small editor. "and" or "or" between conditions switches them. The sort and columns menus choose from the vault's properties. Under the tokens is a table of the notes it finds, 50 at first, then more on request. A heading click sorts, and a row click opens its note (⌘-click in a new tab, ⌥-click on the other side). Each change is one undoable edit to the note's properties, writing only what changed.
 - **New List** (palette): a list of the folder or tag being browsed, or of every note.
 - **Embedded:** `![[Books to read]]` alone on a line in another note shows the list's first 10 notes, with Show all to open it, and its name under it as a caption. The room is made from what the list finds, and notes restyle when that changes. EditorKit has a general hook for this (`blockEmbedHeight` and `makeBlockEmbedView`).

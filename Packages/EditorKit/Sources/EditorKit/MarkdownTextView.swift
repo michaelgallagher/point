@@ -231,6 +231,42 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
     /// The text view doesn't own a custom text system, so it is kept alive here.
     private var ownedStorage: NSTextStorage?
+
+    /// The note's undo: its own, not the window's, and kept by the app while the note's out of
+    /// sight (`keepUndo(in:)`).
+    public private(set) var history = NoteHistory()
+    public override var undoManager: UndoManager? { history }
+
+    /// The note loaded takes up its undo from when it last showed.
+    public func keepUndo(in history: NoteHistory) {
+        self.history = history
+        history.show(in: self)
+    }
+
+    /// Shows where an undo or redo changed the text.
+    func showUndone(_ selection: NSRange) {
+        heldMarkers = nil
+        setSelectionDirectly(selection)
+        scrollRangeToVisible(selection)
+    }
+
+    public override func breakUndoCoalescing() {
+        super.breakUndoCoalescing()
+        history.breakTyping()
+    }
+
+    /// Makes a change typed by hand, which carries on the undo step before it if it follows on.
+    private func typing(_ change: () -> Void) {
+        let was = (history.isTyping, history.isComposing)
+        history.isTyping = true
+        history.isComposing = hasMarkedText()
+        change()
+        (history.isTyping, history.isComposing) = was
+    }
+
+    public override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        typing { super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange) }
+    }
     private var isAdjustingSelection = false
 
     var pointLayoutManager: PointLayoutManager? { layoutManager as? PointLayoutManager }
@@ -269,7 +305,8 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     private func configure() {
         isRichText = false
         importsGraphics = false
-        allowsUndo = true
+        allowsUndo = false // Its own instead: see `history`.
+        history.show(in: self)
         // Markdown is plain text: substitutions would corrupt it (`---` must not become an em dash).
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
@@ -301,8 +338,13 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         isSettingFolds = false
         appliedFoldRanges = [:]
         editedTableStart = nil
-        storage.setAttributedString(NSAttributedString(string: markdown, attributes: styler.baseAttributes))
-        undoManager?.removeAllActions()
+        // Undo starts afresh, leaving the last note's as it was.
+        history = NoteHistory()
+        history.view = self
+        history.outside {
+            storage.setAttributedString(NSAttributedString(string: markdown, attributes: styler.baseAttributes))
+        }
+        history.start(with: markdown)
         // Start at the first visible text, never inside hidden frontmatter or markers.
         setSelectionDirectly(NSRange(location: snappedLocation(0, forward: true), length: 0))
         scrollToBeginningOfDocument(nil)
@@ -370,8 +412,8 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     /// Swaps in a newer version of the text (for example, edited in Obsidian), replacing only
-    /// what differs so the cursor and scroll position stay where they were. Clears undo,
-    /// whose positions refer to the old text.
+    /// what differs so the cursor and scroll position stay where they were. Undo carries on
+    /// around it, but for what it wrote over.
     public func reload(_ markdown: String) {
         guard let storage = textStorage, markdown != string else { return }
         let old = string as NSString, new = markdown as NSString
@@ -390,21 +432,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
             return changed.location + (replacement as NSString).length
         }
         let selection = selectedRange()
-        storage.replaceCharacters(in: changed, with: replacement)
+        history.outside { storage.replaceCharacters(in: changed, with: replacement) }
         let start = map(selection.location), end = map(NSMaxRange(selection))
         setSelectionDirectly(NSRange(location: start, length: end - start))
-        undoManager?.removeAllActions()
-    }
-
-    /// The window's undo manager outlives this view (switching notes builds a new one), so the
-    /// view's own undo steps are dropped as it leaves, or a later undo would message a view
-    /// that is gone.
-    public override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
-            undoManager?.removeAllActions(withTarget: self)
-            if let textStorage { undoManager?.removeAllActions(withTarget: textStorage) }
-        }
-        super.viewWillMove(toWindow: newWindow)
     }
 
     public override func didChangeText() {
@@ -426,6 +456,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         updateInsets()
         scheduleTableSync()
         layoutHeader()
+        layoutFooter()
         if let anchor { scroll(to: anchor) }
     }
 
@@ -620,7 +651,10 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     /// The text's origin, moved down below the header.
     public override var textContainerOrigin: NSPoint {
         let origin = super.textContainerOrigin
-        return NSPoint(x: origin.x, y: origin.y + headerHeight)
+        // Left by half the room kept at the right (`trailingReserve`): the inset is the same on
+        // both sides, so half the reserve on each narrows the text by all of it, and this puts
+        // the room at the right.
+        return NSPoint(x: origin.x - trailingReserve / 2, y: origin.y + headerHeight)
     }
 
     /// Room below the text, past its margin, for something floating over the bottom of the
@@ -632,11 +666,46 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         }
     }
 
-    /// Makes room for the header (and any space below) when the view grows or shrinks to fit
-    /// its text.
+    // MARK: Footer
+
+    /// A view below the text that scrolls with it, such as a topic's list of notes. Its owner
+    /// reports its height through `footerHeight`.
+    public var footerView: NSView? {
+        didSet {
+            guard footerView !== oldValue else { return }
+            oldValue?.removeFromSuperview()
+            if let footerView { addSubview(footerView) }
+            layoutFooter()
+        }
+    }
+
+    public var footerHeight: CGFloat = 0 {
+        didSet {
+            guard footerHeight != oldValue else { return }
+            updateScrollPastEnd()
+            sizeToFit()
+            layoutFooter()
+        }
+    }
+
+    /// Where the text ends, with the margin below it, as the view was last sized to fit.
+    private var textHeight: CGFloat = 0
+
+    func layoutFooter() {
+        let end = headerHeight + textHeight
+        if let footerView {
+            let frame = NSRect(x: 0, y: end, width: max(bounds.width - trailingReserve, 1), height: max(footerHeight, 1))
+            if footerView.frame != frame { footerView.frame = frame }
+        }
+    }
+
+    /// Makes room for the header and footer (and any space below) when the view grows or
+    /// shrinks to fit its text.
     public override func setConstrainedFrameSize(_ desiredSize: NSSize) {
+        textHeight = desiredSize.height
         super.setConstrainedFrameSize(NSSize(width: desiredSize.width,
-                                             height: desiredSize.height + headerHeight + extraBottomSpace + scrollPastEndSpace))
+                                             height: desiredSize.height + headerHeight + footerHeight + extraBottomSpace + scrollPastEndSpace))
+        layoutFooter()
     }
 
     /// Room past the end of the text, as in Zed: the note scrolls on until its last line is at
@@ -650,18 +719,19 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         guard let scrollView = enclosingScrollView, scrollView.documentView === self else { return }
         let visible = scrollView.contentView.bounds.height - scrollView.contentInsets.top - scrollView.contentInsets.bottom
         let line = layoutManager?.defaultLineHeight(for: font ?? .systemFont(ofSize: NSFont.systemFontSize)) ?? 20
-        let space = max(0, (visible - textContainerInset.height - extraBottomSpace - line).rounded())
+        let space = max(0, (visible - textContainerInset.height - extraBottomSpace - footerHeight - line).rounded())
         guard space != scrollPastEndSpace else { return }
         scrollPastEndSpace = space
         sizeToFit()
     }
 
     /// Selects a range and scrolls it into the middle of the view, with the system's brief
-    /// highlight, as Find does: for opening a note at a link or mention in it.
-    public func reveal(_ range: NSRange) {
+    /// highlight, as Find does: for opening a note at a link or mention in it. Without
+    /// `selects`, the cursor goes just before it instead, so typing doesn't replace it.
+    public func reveal(_ range: NSRange, selects: Bool = true) {
         guard NSMaxRange(range) <= (string as NSString).length else { return }
         unfold(toShow: range.location)
-        setSelectedRange(range)
+        setSelectedRange(selects ? range : NSRange(location: range.location, length: 0))
         layoutManager?.ensureLayout(forCharacterRange: range)
         if let layoutManager, let textContainer {
             let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
@@ -675,11 +745,12 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     private func layoutHeader() {
-        headerClip.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(headerHeight, 1))
+        // Clear of the room kept at the right, so the title and properties line up with the text.
+        headerClip.frame = NSRect(x: 0, y: 0, width: max(bounds.width - trailingReserve, 1), height: max(headerHeight, 1))
         // Always taller than its contents can be: a SwiftUI view in a frame shorter than itself
         // is re-centred for a moment when its contents grow, which flashes. The clip shows
         // only `headerHeight` of it.
-        headerView?.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(headerHeight, headerViewMinimumHeight, 1, 2000))
+        headerView?.frame = NSRect(x: 0, y: 0, width: max(bounds.width - trailingReserve, 1), height: max(headerHeight, headerViewMinimumHeight, 1, 2000))
     }
 
     /// The least room either side of the text (a narrow panel's text lines up with its title).
@@ -687,8 +758,22 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         didSet { if minimumSideInset != oldValue { updateInsets() } }
     }
 
+    /// Room kept clear at the right of the view, for something laid over it (the Mac's margin):
+    /// the text, and the header above it, are laid out in the rest, while the view (and its
+    /// scroll bar) still runs to the edge.
+    public var trailingReserve: CGFloat = 0 {
+        didSet {
+            guard trailingReserve != oldValue else { return }
+            updateInsets()
+            invalidateTextContainerOrigin()
+            layoutHeader()
+            needsDisplay = true
+        }
+    }
+
     private func updateInsets() {
-        let side = max(minimumSideInset, ((frame.width - styler.theme.maxTextWidth) / 2).rounded())
+        let room = frame.width - trailingReserve
+        let side = max(minimumSideInset, ((room - styler.theme.maxTextWidth) / 2).rounded()) + trailingReserve / 2
         if textContainerInset.width != side {
             textContainerInset = NSSize(width: side, height: 28)
             scheduleTableSync()
@@ -700,6 +785,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         if let scrollView = enclosingScrollView, scrollView.scrollerStyle == .legacy {
             available = scrollView.frame.width - NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
         }
+        available -= trailingReserve
         let tableSide = max(28, ((available - styler.theme.maxTextWidth) / 2).rounded())
         let width = available - tableSide * 2 - (textContainer?.lineFragmentPadding ?? 0) * 2
         if width != styler.theme.textWidth {
@@ -733,6 +819,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     ) {
         scheduleTableSync()
         guard editedMask.contains(.editedCharacters) else { return }
+        if history.view === self { history.storageChanged(textStorage.string as NSString, range: editedRange, delta: delta) }
         lastEditLocation = editedRange.location
         if let start = editedTableStart, editedRange.location < start {
             editedTableStart = start + delta
@@ -971,7 +1058,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
 
     // MARK: Deleting around hidden markers
 
-    public override func deleteBackward(_ sender: Any?) {
+    public override func deleteBackward(_ sender: Any?) { typing { deleteBackwardAroundMarkers(sender) } }
+
+    private func deleteBackwardAroundMarkers(_ sender: Any?) {
         let selection = selectedRange()
         guard selection.length == 0 else {
             if deleteInTable(selection) { return }
@@ -1011,7 +1100,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         super.deleteBackward(sender)
     }
 
-    public override func deleteForward(_ sender: Any?) {
+    public override func deleteForward(_ sender: Any?) { typing { deleteForwardAroundMarkers(sender) } }
+
+    private func deleteForwardAroundMarkers(_ sender: Any?) {
         let selection = selectedRange()
         guard selection.length == 0 else {
             if deleteInTable(selection) { return }
@@ -1028,6 +1119,10 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
     }
 
     public override func insertText(_ string: Any, replacementRange: NSRange) {
+        typing { insertTyped(string, replacementRange: replacementRange) }
+    }
+
+    private func insertTyped(_ string: Any, replacementRange: NSRange) {
         // Typed with several cursors: at each of them.
         if hasMultipleCursors, !isApplyingToCursors, replacementRange.location == NSNotFound, !hasMarkedText() {
             performAtEachCursor { self.insertText(string, replacementRange: replacementRange) }
@@ -1133,7 +1228,9 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         guard let storage = textStorage, shouldChangeText(in: range, replacementString: replacement) else { return false }
         storage.replaceCharacters(in: range, with: replacement)
         didChangeText()
-        setSelectionDirectly(select ?? NSRange(location: range.location + (replacement as NSString).length, length: 0))
+        let selected = select ?? NSRange(location: range.location + (replacement as NSString).length, length: 0)
+        setSelectionDirectly(selected)
+        history.selected(selected)
         return true
     }
 }
@@ -1276,6 +1373,16 @@ public final class BarEdgeScrollView: NSScrollView {
         topInset = contentInsets.top
         guard wasAtTop else { return }
         contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: -topInset))
+        reflectScrolledClipView(contentView)
+    }
+
+    /// At the very top, it stays there as it's resized (its header growing or shrinking as it
+    /// wraps, its height halved as a split goes one above the other).
+    public override func setFrameSize(_ newSize: NSSize) {
+        let wasAtTop = contentView.bounds.minY <= -contentInsets.top + 0.5
+        super.setFrameSize(newSize)
+        guard wasAtTop, documentView is MarkdownTextView, contentView.bounds.minY > -contentInsets.top + 0.5 else { return }
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: -contentInsets.top))
         reflectScrolledClipView(contentView)
     }
 

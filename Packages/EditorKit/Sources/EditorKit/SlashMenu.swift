@@ -52,7 +52,7 @@ public struct SlashCommand: Identifiable, Equatable, Sendable {
         SlashCommand(.tomorrowsNote, "Tomorrow's note", symbol: "calendar.badge.plus", otherNames: ["daily note"]),
         SlashCommand(.template, "Template", symbol: "doc.text", otherNames: ["apply template"]),
         SlashCommand(.property, "Property", symbol: "list.bullet.indent", otherNames: ["frontmatter", "metadata", "field"]),
-        SlashCommand(.tag, "Tag", symbol: "number", otherNames: ["hashtag"]),
+        SlashCommand(.tag, "Tag", symbol: "tag", otherNames: ["hashtag"]),
         SlashCommand(.heading1, "Heading 1", symbol: "textformat.size.larger", otherNames: ["h1", "title"]),
         SlashCommand(.heading2, "Heading 2", symbol: "textformat.size", otherNames: ["h2", "subheading"]),
         SlashCommand(.heading3, "Heading 3", symbol: "textformat.size.smaller", otherNames: ["h3"]),

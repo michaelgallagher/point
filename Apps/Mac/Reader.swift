@@ -160,11 +160,12 @@ extension VaultModel {
         Reader.shared.toggleEditing(id)
     }
 
-    /// The folder new clips wait in until they're read.
+    /// The folder new clips go in.
     var clippingsFolder: String { Clipping.kind(in: store.kinds)?.folder ?? Clipping.defaultFolder }
 
-    /// Whether a clip is waiting in the clippings folder, to be filed once read.
-    func isWaiting(_ id: Note.ID) -> Bool { FolderTree.folder(of: id) == clippingsFolder }
+    /// Whether a clip is waiting in the clippings folder, to be filed once read (not where new
+    /// clips go straight to Sources).
+    func isWaiting(_ id: Note.ID) -> Bool { Clipping.isWaiting(in: FolderTree.folder(of: id), clippings: clippingsFolder) }
 
     /// What marking a clip read is called: "Mark read", or from the clippings folder, "Mark
     /// read and move to Sources". Nil if it can't be marked, or it's read and filed.
@@ -255,14 +256,14 @@ struct ReaderBarButtons: View {
 /// marker, in an editor of its own. Each change is spliced into the note (`ReaderNotes`), so
 /// it saves, and undoes, with the note.
 ///
-/// As the related notes at the side (`LinksSidePanel`): at the right of a side of the window,
+/// A panel at the right of a side of the window (see `SidePanel`),
 /// which it makes narrower, top bar and all (see `PaneView`), running up to the window's top.
 /// Its name level with the top bar, its close button where the bar's menu would be; the notes scroll up beneath it
 /// and blur, as the note does under its bar. Its left edge drags to make it wider or narrower.
 struct ReaderNotesSidePanel: View {
     /// The note's session, once it's loaded.
     let session: EditorSession?
-    /// The width of the side it's on: it never takes the note below `LinksSidePanel.noteRoom`.
+    /// The width of the side it's on: it never takes the note below `SidePanel.noteRoom`.
     let roomBeside: CGFloat
     @EnvironmentObject private var model: VaultModel
     @AppStorage("readerNotesWidth") private var storedWidth = 320.0
@@ -270,12 +271,13 @@ struct ReaderNotesSidePanel: View {
     @State private var dragStart: CGFloat?
 
     private var widest: CGFloat {
-        roomBeside > 0 ? max(200, min(LinksSidePanel.widths.upperBound, roomBeside - LinksSidePanel.noteRoom)) : LinksSidePanel.widths.upperBound
+        roomBeside > 0 ? max(200, min(SidePanel.widths.upperBound, roomBeside - SidePanel.noteRoom)) : SidePanel.widths.upperBound
     }
 
     var body: some View {
         let width = min(dragWidth ?? CGFloat(storedWidth), widest)
-        // The header over the notes, not above them, as in `LinksSidePanel`.
+        // The header over the notes, not above them: from macOS 26 a scroll view reaches up under
+        // the title bar's strip whatever's above it, and took the close button's clicks.
         ZStack(alignment: .top) {
             if let session {
                 ReaderNotesEditor(session: session, topInset: model.topBarHeight)
@@ -287,7 +289,7 @@ struct ReaderNotesSidePanel: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 BarButton("Close", systemImage: "xmark", help: "Hide your notes") {
-                    withAnimation(LinksSidePanel.animation) { Reader.shared.showsNotes = false }
+                    withAnimation(SidePanel.animation) { Reader.shared.showsNotes = false }
                 }
             }
             .padding(.leading, 16)
@@ -315,7 +317,7 @@ struct ReaderNotesSidePanel: View {
                         .onChanged { drag in
                             let start = dragStart ?? width
                             dragStart = start
-                            dragWidth = min(max(start - drag.translation.width, LinksSidePanel.widths.lowerBound), min(LinksSidePanel.widths.upperBound, widest))
+                            dragWidth = min(max(start - drag.translation.width, SidePanel.widths.lowerBound), min(SidePanel.widths.upperBound, widest))
                         }
                         .onEnded { _ in
                             if let dragWidth { storedWidth = Double(dragWidth) }

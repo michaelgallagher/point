@@ -34,6 +34,7 @@ struct PointApp: App {
             #if DEBUG
             CommandMenu("Debug") {
                 Button("Tune Bar Blur…") { BarBlurTuner.show() }
+                Button("Widths…") { WidthsTuner.show() }
             }
             #endif
         }
@@ -66,6 +67,7 @@ struct WindowRoot: View {
 
     var body: some View {
         ContentView()
+            .respectsReduceMotion()
             .environmentObject(model)
             .environmentObject(store)
             .focusedSceneObject(model)
@@ -145,16 +147,18 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
-        // Undo reopens a tab when closing it was the last thing done; otherwise it undoes as
-        // usual, in whatever has the keyboard.
+        // Undoes the last thing done in the window (see `VaultModel.undo`), or as usual, in
+        // whatever has the keyboard.
         CommandGroup(replacing: .undoRedo) {
             Button((model?.canReopenClosedTab ?? false) ? "Undo Close Tab" : "Undo") {
-                if model?.reopenClosedTab() != true {
+                if model?.undo() != true {
                     NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
                 }
             }
             .keyboardShortcut("z")
-            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+            Button("Redo") {
+                if model?.redo() != true { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+            }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .newItem) {
@@ -227,6 +231,8 @@ struct AppCommands: Commands {
                 .disabled(model?.actedOn.isEmpty != false)
             Button("Add Tag…") { model?.tagging = model?.selectedNote }
                 .shortcut(.addTag, in: shortcuts)
+                .disabled(model?.selectedNote == nil)
+            Button("Earlier Versions…") { if let model, let note = model.selectedNote { model.showVersions(of: note) } }
                 .disabled(model?.selectedNote == nil)
             // Keeps the note's pictures from the web in the vault, when asked (never unasked).
             Button(webImages.saving.contains(model?.selectedNote?.id ?? "") ? "Saving Web Images…" : "Save Web Images to Vault") {
@@ -337,9 +343,12 @@ struct AppCommands: Commands {
             .disabled(store.listDateStyle != .beside)
             Toggle("Show Tags in List", isOn: $store.showsTagsInList)
             Divider()
-            Button((model?.showsNoteList ?? true) ? "Hide Note List" : "Show Note List") { model?.showsNoteList.toggle() }
+            Button((model?.showsNoteList ?? true) ? "Hide Note List" : "Show Note List") { model?.toggleNoteList() }
                 .shortcut(.toggleNoteList, in: shortcuts)
                 .disabled(model == nil)
+            Button((model?.isMarginVisible ?? store.showsMargin) ? "Hide Margin" : "Show Margin") {
+                if let model { model.toggleMargin() } else { store.showsMargin.toggle() }
+            }
             Button("Bigger Text") { store.makeTextBigger() }
                 .shortcut(.biggerText, in: shortcuts)
             Button("Smaller Text") { store.makeTextSmaller() }
@@ -370,6 +379,10 @@ struct AppCommands: Commands {
                 }
             }
             Divider()
+            // What the line under its title leaves out.
+            Button("Show Other Properties") { model?.toggleProperties() }
+                .shortcut(.showProperties, in: shortcuts)
+                .disabled(model?.selectedNote == nil)
             // For the side being worked on: the other side of a split keeps its own.
             Toggle("Show Markdown", isOn: bind(\.showsMarkdown, false))
                 .shortcut(.showMarkdown, in: shortcuts)

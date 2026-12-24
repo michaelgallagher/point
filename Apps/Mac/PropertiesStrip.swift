@@ -1,125 +1,40 @@
+import IndexKit
 import SwiftUI
 import VaultKit
 
-/// A note's frontmatter, shown as a one-line summary that expands into editable properties.
+/// A note's frontmatter under its title: a line of facts and its tags (`PropertyChipsRow`), what
+/// it leaves out in a pop-out from its "…"; then what the note's related to. (Renaming properties
+/// and putting them in another order is done in the text, in Markdown mode.)
 struct PropertiesStrip: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
     @ObservedObject var session: EditorSession
     /// The side it's on, for opening what came before it there.
     let paneID: VaultModel.NotePane.ID
-    /// Open or closed for this note only (two notes side by side open and close on their
-    /// own). A note not seen yet this session starts the way properties were last left.
-    @State private var isExpanded: Bool
-    @AppStorage("propertiesExpanded") private var lastExpanded = false
+    /// Counts up as Tab leaves the title, for the chips to take the keyboard.
+    let entries: Int
+    @State private var showsRest = false
 
-    init(frontmatter: Frontmatter, session: EditorSession, paneID: VaultModel.NotePane.ID, isExpanded: Bool) {
-        self.frontmatter = frontmatter
-        self.session = session
-        self.paneID = paneID
-        _isExpanded = State(initialValue: isExpanded)
-    }
-    /// The property being dragged to a new place, and where the pointer is.
-    @State private var dragging: String?
-    @State private var dragY: CGFloat = 0
-    /// Where each property's row is, to work out where a dragged one would land.
-    @State private var rowFrames: [String: CGRect] = [:]
-    /// The property whose field has suggestions showing below it, over the rows beneath.
-    @State private var suggestingKey: String?
+    static let chevronWidth: CGFloat = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button {
-                withAnimation(.easeOut(duration: 0.15)) { isExpanded.toggle() }
-                model.store.propertiesOpen[session.note.id] = isExpanded
-                lastExpanded = isExpanded
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .frame(width: Self.chevronWidth)
-                    Text(summary)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(isExpanded ? "Hide properties" : "Show properties")
+            PropertyChipsRow(frontmatter: frontmatter, session: session, entries: entries, showsRest: $showsRest)
 
             if let key = frontmatter.repeatedKeys.first {
                 Label("“\(key)” is here more than once, so Obsidian can’t read these properties. Remove one in either app.",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
-
-            if isExpanded {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(frontmatter.properties) { property in
-                        row(for: property)
-                            // While suggestions float over the rows, only the row they're for
-                            // takes clicks: the fields beneath, AppKit's, took the clicks on them.
-                            .onPreferenceChange(ShowsSuggestions.self) { shows in
-                                if shows { suggestingKey = property.key } else if suggestingKey == property.key { suggestingKey = nil }
-                            }
-                            .allowsHitTesting(suggestingKey == nil || suggestingKey == property.key)
-                            .opacity(dragging == property.key ? 0.4 : 1)
-                            .background(GeometryReader { proxy in
-                                Color.clear.preference(key: RowFrames.self, value: [property.key: proxy.frame(in: .named(Self.space))])
-                            })
-                    }
-                    HStack(spacing: Self.columnSpacing) {
-                        Color.clear.frame(width: Self.iconWidth + Self.columnSpacing + keyWidth - Self.columnSpacing, height: 1)
-                        Button {
-                            NotificationCenter.default.post(name: .pointAddProperty, object: model)
-                        } label: {
-                            Label("Add property", systemImage: "plus")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                    }
-                    .frame(minHeight: Self.lineHeight)
-                    .padding(.horizontal, Self.rowInset)
-                    .padding(.vertical, Self.rowPadding)
-                    .allowsHitTesting(suggestingKey == nil)
-                }
-                .coordinateSpace(name: Self.space)
-                .onPreferenceChange(RowFrames.self) { rowFrames = $0 }
-                .overlayPreferenceValue(FloatingSuggestionsKey.self) { floating in
-                    if let floating { FloatingSuggestionsPanel(floating: floating) }
-                }
-                // A selected row takes the keyboard: ⌫ deletes it, Escape lets it go.
-                .background {
-                    if let key = selectedKey {
-                        PropertyKeys(delete: { delete(key) }, deselect: { selectedKey = nil })
-                    }
-                }
-                .onChange(of: frontmatter.properties.map(\.key)) { keys in
-                    if let selectedKey, !keys.contains(selectedKey) { self.selectedKey = nil }
-                }
-                .overlay(alignment: .topLeading) { dropIndicator }
-                .overlay(alignment: .topLeading) { draggedRow }
-                // The rows' backgrounds reach into the margin; their text lines up with the summary.
-                .padding(.leading, -Self.rowInset)
-            }
             // Bookmarked, said between the properties and what's related.
             BookmarkReadout(store: model.store, note: session.note.id)
-            // What's related to it, and what came before: under the summary, or the rows when open.
-            RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID)
-            // Drawn like a horizontal rule in the note: one point, the separator colour.
-            if isExpanded {
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(height: 1)
-                    .padding(.top, 4)
-                    .transition(.opacity)
-            }
+            // What's related to it, and what came before.
+            // (Not on a topic's or person's page, which lists its notes itself.)
+            if model.store.subject(of: session.note) == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID) }
         }
         .font(.body)
-        // Opens to show a property being highlighted.
-        .onChange(of: session.revealedProperty) { key in
-            if key != nil, !isExpanded { withAnimation(.easeOut(duration: 0.15)) { isExpanded = true } }
+        .onReceive(NotificationCenter.default.publisher(for: .pointToggleProperties)) { notification in
+            if notification.userInfo?["pane"] as? VaultModel.NotePane.ID == paneID { showsRest.toggle() }
         }
         .padding(.top, 6)
         .padding(.bottom, 10)
@@ -127,151 +42,25 @@ struct PropertiesStrip: View {
         .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
         .padding(.horizontal, 28)
         .frame(maxWidth: .infinity)
-        .sheet(isPresented: Binding(get: { editingChoices != nil }, set: { if !$0 { editingChoices = nil } })) {
-            if let key = editingChoices { ChoicesSheet(key: key) }
-        }
+    }
+}
+
+/// What a property can be: one of Obsidian's types, or one of Point's own kinds. The current
+/// one is ticked. (A picker, as menus show its ticks; a checkmark image on a button didn't show.)
+struct PropertyTypePicker: View {
+    let property: Frontmatter.Property
+    let session: EditorSession
+    let model: VaultModel
+
+    private enum ChosenType: Hashable {
+        case base(PropertyType)
+        case point(PointTypes.Kind)
     }
 
-    private static let space = "properties"
-    static let chevronWidth: CGFloat = 12
-    /// The type icon's column, and the gap between columns.
-    private static let iconWidth: CGFloat = 18
-    private static let columnSpacing: CGFloat = 8
-    /// Room around each row's text, inside its hover background.
-    private static let rowInset: CGFloat = 6
-    private static let rowPadding: CGFloat = 2
-    /// A row's height inside its padding: the compact date picker's, or a token's, if taller.
-    private static let lineHeight: CGFloat = 24
-
-    /// The property under the pointer, shaded so it's clear it can be clicked.
-    @State private var hoveredKey: String?
-    /// The property picked by clicking its row (not a field in it): ⌫ deletes it.
-    @State private var selectedKey: String?
-    /// The property whose name is being edited, and the name as typed.
-    @State private var renamingKey: String?
-    @State private var newName = ""
-    /// The choice property whose choices are being edited, while that sheet shows.
-    @State private var editingChoices: String?
-    @FocusState private var isRenaming: Bool
-
-    /// The keys' column, with the space after it: as wide as the longest key, within reason.
-    /// (The space was taken out of the key's own width, which cut long keys short.)
-    private var keyWidth: CGFloat {
-        let font = NSFont.preferredFont(forTextStyle: .body)
-        let widest = frontmatter.properties.map { ($0.key as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        return min(max(ceil(widest) + 4, 60), 240) + Self.columnSpacing
-    }
-
-    /// One property: its type (click to change it), its name (click to rename, drag to
-    /// reorder), its value, edited to suit its type, and a menu on hover. Click the row's
-    /// empty space to select it, and ⌫ deletes it.
-    private func row(for property: Frontmatter.Property) -> some View {
-        let type = model.store.propertyTypes.type(of: property)
-        let kind = model.store.pointTypes.definition(forKey: property.key)
-        let isSelected = selectedKey == property.key
-        return HStack(alignment: .firstTextBaseline, spacing: Self.columnSpacing) {
-            Menu {
-                typePicker(for: property, current: type)
-            } label: {
-                // The property naming the note's type has a symbol of its own.
-                Image(systemName: model.store.isNoteTypeProperty(property.key)
-                      ? VaultStore.noteTypeSymbol : kind?.type.symbol ?? type.symbol)
-                    .foregroundStyle(.secondary)
-                    .frame(width: Self.iconWidth)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            // The same width whatever the symbol: a narrow one (#) moved its whole row left.
-            .frame(width: Self.iconWidth)
-            .help("\(kind?.type.name ?? type.name): click to change the type")
-            Group {
-                if renamingKey == property.key {
-                    TextField("Name", text: $newName)
-                        .textFieldStyle(.plain)
-                        .focused($isRenaming)
-                        .onSubmit { finishRenaming() }
-                        .onExitCommand { renamingKey = nil }
-                        .onChange(of: isRenaming) { renaming in
-                            if !renaming { finishRenaming() }
-                        }
-                } else {
-                    Text(property.key)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .contentShape(Rectangle())
-                        .gesture(reorderGesture(for: property.key))
-                        .onTapGesture { startRenaming(property.key) }
-                        .help("Click to rename, drag to reorder")
-                }
-            }
-            .frame(width: keyWidth - Self.columnSpacing, alignment: .leading)
-            PropertyValue(property: property, type: type, kind: kind, session: session)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Menu {
-                Button("Rename") { startRenaming(property.key) }
-                Menu("Change Type") { typePicker(for: property, current: type) }
-                if kind?.type == .choice {
-                    Button("Edit Choices…") { editingChoices = property.key }
-                }
-                Divider()
-                // Empties it, keeping the property (`topics:`), as a template leaves it.
-                Button(property.isList && property.values.count > 1 ? "Clear Values" : "Clear Value") {
-                    session.setProperty(property.key, to: [], isList: property.isList)
-                }
-                .disabled(property.values.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty })
-                Button("Delete", role: .destructive) { delete(property.key) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, height: 16)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("More")
-            .opacity(hoveredKey == property.key || isSelected ? 1 : 0)
-        }
-        // Every row as tall as the tallest one-line value, so a row doesn't jump as a date
-        // picker or a token takes the place of text.
-        .frame(minHeight: Self.lineHeight)
-        .padding(.horizontal, Self.rowInset)
-        .padding(.vertical, Self.rowPadding)
-        .background {
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.15)
-                      : Color.primary.opacity(hoveredKey == property.key && dragging == nil ? 0.05 : 0))
-            // A link here just followed from another note: highlighted, as a place in the
-            // text is (the system's find highlight colour).
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(Color(nsColor: .findHighlightColor).opacity(session.revealedProperty == property.key ? 0.8 : 0))
-                .animation(.easeOut(duration: session.revealedProperty == property.key ? 0.1 : 0.6), value: session.revealedProperty)
-        }
-        // The row's empty space (fields take their own clicks) selects it.
-        .contentShape(Rectangle())
-        .onTapGesture { selectedKey = isSelected ? nil : property.key }
-        .onHover { hovering in
-            if hovering { hoveredKey = property.key } else if hoveredKey == property.key { hoveredKey = nil }
-        }
-        .contextMenu {
-            Button("Rename") { startRenaming(property.key) }
-            Menu("Change Type") { typePicker(for: property, current: type) }
-            if kind?.type == .choice {
-                Button("Edit Choices…") { editingChoices = property.key }
-            }
-            Divider()
-            Button("Delete") { delete(property.key) }
-        }
-    }
-
-    /// The types to choose from, the current one ticked.
-    /// The types to choose from, the current one ticked. (A picker, as menus show its ticks;
-    /// a checkmark image on a button didn't show.)
-    @ViewBuilder private func typePicker(for property: Frontmatter.Property, current: PropertyType) -> some View {
-        let kind = model.store.pointTypes.definition(forKey: property.key)?.type
-        let chosen = kind.map(ChosenType.point) ?? .base(current)
-        Picker("Property type", selection: Binding(get: { chosen }, set: { changeType(of: property, from: current, to: $0) })) {
+    var body: some View {
+        let current = model.store.propertyTypes.type(of: property)
+        let chosen = (model.store.pointTypes.definition(forKey: property.key)?.type).map(ChosenType.point) ?? .base(current)
+        Picker("Property type", selection: Binding(get: { chosen }, set: { change(from: current, to: $0) })) {
             ForEach(PropertyType.choosable) { type in
                 Text(type.name).tag(ChosenType.base(type))
             }
@@ -284,15 +73,9 @@ struct PropertiesStrip: View {
         .labelsHidden()
     }
 
-    /// One of Obsidian's types, or one of Point's own kinds.
-    private enum ChosenType: Hashable {
-        case base(PropertyType)
-        case point(PointTypes.Kind)
-    }
-
     /// Sets a property's type for the vault (as Obsidian keeps it, and Point's own kinds in
     /// Point's file), and carries this note's value over to it.
-    private func changeType(of property: Frontmatter.Property, from old: PropertyType, to chosen: ChosenType) {
+    private func change(from old: PropertyType, to chosen: ChosenType) {
         switch chosen {
         case .base(let type):
             model.store.setPointType(nil, forKey: property.key)
@@ -316,117 +99,20 @@ struct PropertiesStrip: View {
             if type != old || kind == .person { session.setProperty(property.key, to: values, isList: type.isList) }
         }
     }
-
-    private func delete(_ key: String) {
-        if selectedKey == key { selectedKey = nil }
-        withAnimation(.easeOut(duration: 0.15)) { session.removeProperty(key) }
-    }
-
-    private func startRenaming(_ key: String) {
-        newName = key
-        renamingKey = key
-        DispatchQueue.main.async { isRenaming = true }
-    }
-
-    private func finishRenaming() {
-        guard let key = renamingKey else { return }
-        renamingKey = nil
-        model.store.renamePropertyType(key, to: newName.trimmingCharacters(in: .whitespaces))
-        session.renameProperty(key, to: newName)
-    }
-
-    /// Drags a property, by its name, to a new place among the others.
-    private func reorderGesture(for key: String) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
-            .onChanged { value in
-                if dragging == nil { NSCursor.closedHand.push() }
-                dragging = key
-                dragY = value.location.y
-            }
-            .onEnded { _ in
-                NSCursor.pop()
-                if let destination = dropDestination, let dragging {
-                    // Among all the note's properties, a hidden `title:` included.
-                    let all = session.frontmatter?.properties ?? frontmatter.properties
-                    let target = destination < frontmatter.properties.count
-                        ? all.firstIndex { $0.key == frontmatter.properties[destination].key } ?? destination : all.count
-                    withAnimation(.easeOut(duration: 0.15)) { session.moveProperty(dragging, to: target) }
-                }
-                dragging = nil
-            }
-    }
-
-    /// Where the dragged property would go, as an index before the move; nil if it
-    /// would stay where it is.
-    private var dropDestination: Int? {
-        guard let dragging, let source = frontmatter.properties.firstIndex(where: { $0.key == dragging }) else { return nil }
-        let destination = frontmatter.properties.firstIndex { (rowFrames[$0.key]?.midY ?? .infinity) > dragY } ?? frontmatter.properties.count
-        return destination == source || destination == source + 1 ? nil : destination
-    }
-
-    /// A copy of the property being dragged, lifted and following the pointer.
-    @ViewBuilder private var draggedRow: some View {
-        if let dragging, let property = frontmatter.properties.first(where: { $0.key == dragging }) {
-            let height = rowFrames[dragging]?.height ?? 22
-            HStack(spacing: 12) {
-                Text(property.key)
-                    .foregroundStyle(.secondary)
-                Text(property.values.isEmpty ? "Empty" : property.values.joined(separator: ", "))
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 10)
-            .frame(height: height + 8)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
-            .shadow(color: .black.opacity(0.2), radius: 8, y: 3)
-            .offset(x: -10, y: dragY - (height + 8) / 2)
-            .allowsHitTesting(false)
-        }
-    }
-
-    /// A line between the rows where the dragged property would land.
-    @ViewBuilder private var dropIndicator: some View {
-        if let destination = dropDestination {
-            let properties = frontmatter.properties
-            let y = destination < properties.count
-                ? (rowFrames[properties[destination].key]?.minY ?? 0) - 3
-                : (rowFrames[properties[properties.count - 1].key]?.maxY ?? 0) + 3
-            Capsule()
-                .fill(Color.accentColor)
-                .frame(height: 2)
-                .offset(y: y - 1)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// "3 properties · #imprint #idea"
-    private var summary: String {
-        let count = frontmatter.properties.count
-        var parts = ["\(count) \(count == 1 ? "property" : "properties")"]
-        let tags = frontmatter.tags
-        if !tags.isEmpty { parts.append(tags.map { "#\($0)" }.joined(separator: " ")) }
-        return parts.joined(separator: " · ")
-    }
-}
-
-/// The frames of the property rows, by key.
-private struct RowFrames: PreferenceKey {
-    static let defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { $1 }
-    }
 }
 
 /// One property's value, edited to suit its type: text or a number in a field, a checkbox,
 /// a date picker, or a list (tags included) as tokens. Values Point doesn't understand
 /// (nested YAML) are shown but can only be changed in raw Markdown.
-private struct PropertyValue: View {
+struct PropertyValue: View {
     @EnvironmentObject private var model: VaultModel
     let property: Frontmatter.Property
     let type: PropertyType
     /// One of Point's own kinds, if it has one.
     let kind: PointTypes.Definition?
     @ObservedObject var session: EditorSession
+    /// The note's type's properties in order, to put one the note lacks in its place.
+    var order: [String] = []
 
     private var isNested: Bool { !property.isList && property.values.isEmpty && property.range.length > property.key.count + 3 }
 
@@ -494,7 +180,7 @@ private struct PropertyValue: View {
     }
 
     private func set(_ values: [String]) {
-        session.setProperty(property.key, to: values, isList: type.isList)
+        session.setProperty(property.key, to: values, isList: type.isList, order: order)
     }
 
     /// Notes for a `[[link]]` being typed: those linked in this field in other notes first
@@ -617,7 +303,7 @@ private struct SuggestionChips: View {
     }
 
     var body: some View {
-        FlowLayout(spacing: 4) {
+        PropertyFlow(spacing: 4) {
             ForEach(Array(suggestions.enumerated()), id: \.element) { index, suggestion in
                 let isTabs = tabTakesOne && index == highlighted
                 Button { pick(suggestion) } label: {
@@ -638,66 +324,18 @@ private struct SuggestionChips: View {
     }
 }
 
-/// Suggestions for a field, floating just below it over the rows beneath, like a menu, rather
-/// than in the strip's layout: there, every keystroke that changed how many there were moved
-/// everything below up or down. The field reports where it is and the strip draws them: drawn
-/// by the field's row, outside the row, they showed but took no clicks (a row takes clicks only
-/// inside its own shape).
-private struct FloatingSuggestions: ViewModifier {
+/// Suggestions for a field, under it.
+private struct FieldSuggestions: ViewModifier {
     let suggestions: [String]
     var highlighted: Int = 0
     let pick: (String) -> Void
 
     func body(content: Content) -> some View {
-        content
-            .preference(key: ShowsSuggestions.self, value: !suggestions.isEmpty)
-            .anchorPreference(key: FloatingSuggestionsKey.self, value: .bounds) { bounds in
-                suggestions.isEmpty ? nil : FloatingField(field: bounds, suggestions: suggestions, highlighted: highlighted, pick: pick)
-            }
-    }
-}
-
-/// The field with suggestions showing, if any: where it is, and what to suggest.
-private struct FloatingSuggestionsKey: PreferenceKey {
-    static var defaultValue: FloatingField? { nil }
-    static func reduce(value: inout FloatingField?, nextValue: () -> FloatingField?) { value = value ?? nextValue() }
-}
-
-private struct FloatingField {
-    let field: Anchor<CGRect>
-    let suggestions: [String]
-    let highlighted: Int
-    let pick: (String) -> Void
-}
-
-/// The suggestions, in a panel as wide as the field, just below it, its chips lined up with
-/// what's typed.
-private struct FloatingSuggestionsPanel: View {
-    let floating: FloatingField
-
-    var body: some View {
-        GeometryReader { proxy in
-            let field = proxy[floating.field]
-            SuggestionChips(suggestions: floating.suggestions, highlighted: floating.highlighted, pick: floating.pick)
-                .padding(5)
-                .background {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color(nsColor: .textBackgroundColor))
-                        .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor))
-                }
-                .frame(width: field.width + 5, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .offset(x: field.minX - 5, y: field.maxY + 4)
+        VStack(alignment: .leading, spacing: 8) {
+            content
+            SuggestionChips(suggestions: suggestions, highlighted: highlighted, pick: pick)
         }
     }
-}
-
-/// Whether a field in a row has suggestions floating below it.
-private struct ShowsSuggestions: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
 /// Which suggestion the keys take: the first, until ↑ or ↓ moves on from it. Return takes
@@ -785,6 +423,7 @@ private struct TextValue: View {
     /// through every note's title.
     @State private var suggested: [String] = []
     @State private var highlight = SuggestionHighlight()
+    @Environment(\.dismiss) private var dismiss
 
     private var displayed: String { property.values.joined(separator: ", ") }
 
@@ -859,7 +498,7 @@ private struct TextValue: View {
     private var field: some View {
         plainField
             .modifier(SuggestionKeys(suggestions: suggested, highlight: $highlight, pick: pick))
-            .modifier(FloatingSuggestions(suggestions: highlight.shown(suggested), highlighted: highlight.index, pick: pick))
+            .modifier(FieldSuggestions(suggestions: highlight.shown(suggested), highlighted: highlight.index, pick: pick))
             .onChange(of: text) { _ in
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
                 suggest()
@@ -874,14 +513,21 @@ private struct TextValue: View {
             .textFieldStyle(.plain)
             .modifier(PropertyPlaceholder(text: "Empty", isShown: text.isEmpty))
             .focused($isFocused)
-            .onSubmit(commit)
+            .onSubmit {
+                commit()
+                dismiss()
+            }
             .onChange(of: isFocused) { focused in
                 if !focused {
                     isEditing = false
                     commit()
                 }
             }
-            .onAppear { text = displayed }
+            .onAppear {
+                text = displayed
+                DispatchQueue.main.async { isFocused = true }
+            }
+            .onDisappear { commit() }
             .onChange(of: property) { _ in
                 if !isFocused { text = displayed }
             }
@@ -981,11 +627,12 @@ private struct TokenEditor: View {
     /// through every note's title.
     @State private var matches: [String] = []
     @State private var highlight = SuggestionHighlight()
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         // The field fills the rest of its line, so a click anywhere beside the tokens goes
         // into it, not only one on what's typed (it was no wider than that).
-        FlowLayout(spacing: 4, fillsLast: true) {
+        PropertyFlow(spacing: 4, fillsLast: true) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 Token(text: item, isTag: isTags, link: isTags ? nil : link(item)) {
                     commit(items.enumerated().filter { $0.offset != index }.map(\.element))
@@ -995,7 +642,7 @@ private struct TokenEditor: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         // Matching tags from the vault while typing one, or notes while typing a link.
-        .modifier(FloatingSuggestions(suggestions: highlight.shown(matches), highlighted: highlight.index, pick: pick))
+        .modifier(FieldSuggestions(suggestions: highlight.shown(matches), highlighted: highlight.index, pick: pick))
     }
 
     private func match() {
@@ -1029,7 +676,13 @@ private struct TokenEditor: View {
             // changes while an item is added (it went shorter while typing, then back).
             .frame(height: Token.height)
             .focused($isFocused)
-            .onSubmit { add() }
+            // In a chip's popover: ready to type in, Return with nothing typed is done, and
+            // closing it keeps what was typed.
+            .onAppear { DispatchQueue.main.async { isFocused = true } }
+            .onDisappear { add() }
+            .onSubmit {
+                if draft.trimmingCharacters(in: .whitespaces).isEmpty { dismiss() } else { add() }
+            }
             .onChange(of: draft) { text in
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
                 if text.contains(",") { add() }
@@ -1066,7 +719,8 @@ private struct TokenEditor: View {
     private func add() {
         let typed = draft.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .map { isTags && $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }
+            // (Tags have no spaces: "service design" is service-design.)
+            .map { isTags ? TopicTree.cleaned($0) : $0 }
             .filter { !$0.isEmpty }
         draft = ""
         let new = typed.filter { item in !items.contains { $0.caseInsensitiveCompare(item) == .orderedSame } }
@@ -1093,7 +747,7 @@ private struct Token: View {
             if let link {
                 link.text
             } else {
-                Text(text)
+                Text(isTag ? "#" + text : text)
                     .lineLimit(1)
             }
             Button(action: remove) {
@@ -1110,13 +764,13 @@ private struct Token: View {
         .padding(.leading, Self.textInset)
         .padding(.trailing, 5)
         .frame(height: Self.height)
-        .background(Capsule().fill(isTag ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.07)))
+        .background(Capsule().fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)))
         .onHover { isHovering = $0 }
     }
 }
 
 /// Lays its views out in rows, left to right, wrapping when a row is full.
-private struct FlowLayout: Layout {
+struct PropertyFlow: Layout {
     var spacing: CGFloat = 4
     /// The last view takes the rest of its row.
     var fillsLast = false
@@ -1181,56 +835,6 @@ private struct FlowLayout: Layout {
             rows[rows.count - 1] = row
         }
         return rows
-    }
-}
-
-/// While a property is selected, takes the keyboard: ⌫ or ⌦ deletes it, Escape (or clicking
-/// elsewhere) lets it go. Every other key, and Select All, Cut, Copy and Paste, stop here: the
-/// strip is inside the note's text view, so anything passed on went to the note's text (a
-/// letter typed over its selection, ⌘A selecting all of it).
-private struct PropertyKeys: NSViewRepresentable {
-    let delete: () -> Void
-    let deselect: () -> Void
-
-    func makeNSView(context: Context) -> KeyView { KeyView() }
-
-    func updateNSView(_ view: KeyView, context: Context) {
-        view.delete = delete
-        view.deselect = deselect
-    }
-
-    final class KeyView: NSView {
-        var delete: () -> Void = {}
-        var deselect: () -> Void = {}
-
-        override var acceptsFirstResponder: Bool { true }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let window else { return }
-                window.makeFirstResponder(self)
-            }
-        }
-
-        override func keyDown(with event: NSEvent) {
-            switch event.keyCode {
-            case 51, 117: delete() // ⌫, ⌦
-            case 53: deselect() // Escape
-            default: break
-            }
-        }
-
-        override func selectAll(_ sender: Any?) {}
-        @objc func cut(_ sender: Any?) {}
-        @objc func copy(_ sender: Any?) {}
-        @objc func paste(_ sender: Any?) {}
-        @objc func delete(_ sender: Any?) { delete() }
-
-        override func resignFirstResponder() -> Bool {
-            DispatchQueue.main.async { [weak self] in self?.deselect() }
-            return true
-        }
     }
 }
 

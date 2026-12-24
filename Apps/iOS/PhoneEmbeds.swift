@@ -198,15 +198,16 @@ struct PhoneListView: View {
     static func canFold(count: Int, limit: Int) -> Bool { limit > embedLimit && count > embedLimit }
 
     static func height(count: Int, limit: Int, hasDetails: Bool, unfolds: Bool = false, edits: Bool = false, makesNotes: Bool = false) -> CGFloat {
-        let rows = min(count, limit)
-        let buttons = count > limit || unfolds && canFold(count: count, limit: limit)
+        let rows = rowsShown(of: count, limit: limit)
+        let buttons = count > rows || unfolds && canFold(count: count, limit: limit)
         return (edits ? summaryHeight : 0) + countHeight + CGFloat(rows) * (hasDetails ? detailedRowHeight : rowHeight)
             + (makesNotes ? rowHeight : 0) + (buttons ? moreHeight : 0)
     }
 
     var body: some View {
         let ids = embeds.noteIDs(matching: list.query)
-        let shown = Array((ids ?? []).prefix(limit)).compactMap { embeds.store?.note($0) }
+        let fitting = rowsShown(of: ids?.count ?? 0, limit: limit)
+        let shown = Array((ids ?? []).prefix(fitting)).compactMap { embeds.store?.note($0) }
         VStack(alignment: .leading, spacing: 0) {
             if let edit { summaryLine(edit) }
             Text(ids.map { $0.count == 1 ? "1 note" : "\($0.count) notes" } ?? " ")
@@ -245,9 +246,9 @@ struct PhoneListView: View {
                 .overlay(alignment: .top) { if !shown.isEmpty { Divider() } }
             }
             if let ids, let unfold {
-                if ids.count > limit || Self.canFold(count: ids.count, limit: limit) {
+                if ids.count > fitting || Self.canFold(count: ids.count, limit: limit) {
                     HStack(spacing: 20) {
-                        if ids.count > limit {
+                        if ids.count > fitting {
                             Button(limit == Self.embedLimit ? "Show all \(ids.count)" : "Show more") {
                                 unfold(limit == Self.embedLimit ? Self.unfoldStep : limit + Self.unfoldStep)
                             }
@@ -259,7 +260,7 @@ struct PhoneListView: View {
                     .font(.subheadline)
                     .frame(height: Self.moreHeight, alignment: .leading)
                 }
-            } else if let ids, ids.count > limit {
+            } else if let ids, ids.count > fitting {
                 Button("Show all \(ids.count)") { open(nil) }
                     .font(.subheadline)
                     .frame(height: Self.moreHeight, alignment: .leading)

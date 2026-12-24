@@ -8,15 +8,30 @@ import SwiftUI
 @MainActor
 enum AppIcon {
     static func applyChosen() {
+        #if DEBUG
+        // A debug build is a plain orange square in the Dock and the app switcher, whatever's
+        // chosen, so it can't be mistaken for the release build running beside it.
+        NSApplication.shared.applicationIconImage = debugIcon
+        #else
         let name = AppIconOptions.chosen
         // The app's own icon is left to the system, which draws it for light and dark.
         NSApplication.shared.applicationIconImage = name == AppIconOptions.standard ? nil : NSImage(named: name)
+        #endif
     }
 
     static func choose(_ name: String) {
         AppIconOptions.choose(name)
         applyChosen()
     }
+
+    #if DEBUG
+    /// A solid orange rounded square, the size and shape of a Mac app icon on its grid.
+    private static let debugIcon = NSImage(size: NSSize(width: 1024, height: 1024), flipped: false) { _ in
+        NSColor.systemOrange.setFill()
+        NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 185, yRadius: 185).fill()
+        return true
+    }
+    #endif
 
     static func image(_ name: String) -> NSImage {
         NSImage(named: name) ?? NSImage(named: NSImage.applicationIconName) ?? NSImage()

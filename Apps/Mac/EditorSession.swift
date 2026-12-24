@@ -13,7 +13,7 @@ extension Notification.Name {
     /// Asks note `userInfo["noteID"]` to apply the filled-in template `userInfo["text"]`
     /// (see `Templates.merge`).
     static let pointApplyTemplate = Notification.Name("PointApplyTemplate")
-    /// Asks note `userInfo["note"]` to select and show `userInfo["range"]` (see `EditorSession.reveal`).
+    /// Asks note `userInfo["note"]` to show the place waiting for it (see `EditorSession.reveal`).
     static let pointRevealRange = Notification.Name("PointRevealRange")
 }
 
@@ -138,6 +138,12 @@ final class EditorSession: NSObject, ObservableObject {
     private let drafts: NoteDrafts?
     /// What's folded in each note, so this one opens folded as it was left.
     private let folds: FoldMemory?
+    /// Where the note's kept as it was before changes here.
+    private let versions: VersionKeeper?
+    /// The note's undo in this pane, from when it last showed.
+    private let history: NoteHistory?
+    /// When the note last changed here, since it opened.
+    private var lastChange: Date?
 
     /// The open sessions, so the vault can have a note's edits saved before it moves the note,
     /// and stop them writing to it after.
@@ -147,10 +153,19 @@ final class EditorSession: NSObject, ObservableObject {
     var debugTextView: MarkdownTextView? { textView }
     #endif
 
-    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil) {
+    /// What a note with no file yet starts with (a topic's page): its file is made on the first
+    /// save of anything more, and `onWritten` told.
+    private var starter: String?
+    private let onWritten: ((Note) -> Void)?
+
+    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil, versions: VersionKeeper? = nil, history: NoteHistory? = nil, starter: String? = nil, onWritten: ((Note) -> Void)? = nil) {
         self.note = note
+        self.starter = starter
+        self.onWritten = onWritten
         self.drafts = drafts
         self.folds = folds
+        self.versions = versions
+        self.history = history
         super.init()
         Self.live.add(self)
         let center = NotificationCenter.default
@@ -176,6 +191,7 @@ final class EditorSession: NSObject, ObservableObject {
             message = nil
             isLoaded = true
             textView?.load(text)
+            takeUpUndo()
             restoreFolds()
             WebImageNotes.shared.note(note.id, in: text)
             applyPendingReveal()
@@ -189,7 +205,18 @@ final class EditorSession: NSObject, ObservableObject {
         }
     }
 
+    /// The note shown again carries on with its undo.
+    private func takeUpUndo() {
+        guard isLoaded, let textView, let history else { return }
+        textView.keepUndo(in: history)
+        history.onLoss = { [weak self] text in
+            guard let self else { return }
+            versions?.keep(text, for: note.id)
+        }
+    }
+
     private func read() async throws -> String {
+        if let starter { return starter }
         let note = note
         return try await Task.detached { try NoteReader.read(note) }.value
     }
@@ -199,6 +226,7 @@ final class EditorSession: NSObject, ObservableObject {
     func attach(_ textView: MarkdownTextView, takesFocus: Bool = true) {
         self.textView = textView
         textView.load(initialText)
+        takeUpUndo()
         restoreFolds()
         textView.onFoldsChange = { [weak self] in self?.keepFolds() }
         if isLoaded { applyPendingReveal() }
@@ -228,16 +256,24 @@ final class EditorSession: NSObject, ObservableObject {
 
     // MARK: Showing a place in the note
 
+    /// A place to show: known, or found in the note's text once it's there (a search's match).
+    enum Place {
+        case range(NSRange)
+        case match(SearchPlace)
+    }
+
     /// Places to show in notes about to open, by note: taken as each one's text view arrives.
-    private static var pendingReveals: [Note.ID: NSRange] = [:]
+    private static var pendingReveals: [Note.ID: Place] = [:]
 
     /// Whether a place is waiting to be shown in note `id` as it opens.
     static func hasPendingReveal(in id: Note.ID) -> Bool { pendingReveals[id] != nil }
 
     /// Opens at `range` in note `id`: at once if it's open, or as soon as it opens.
-    static func reveal(_ range: NSRange, in id: Note.ID) {
-        pendingReveals[id] = range
-        NotificationCenter.default.post(name: .pointRevealRange, object: nil, userInfo: ["note": id, "range": NSValue(range: range)])
+    static func reveal(_ range: NSRange, in id: Note.ID) { reveal(.range(range), in: id) }
+
+    static func reveal(_ place: Place, in id: Note.ID) {
+        pendingReveals[id] = place
+        NotificationCenter.default.post(name: .pointRevealRange, object: nil, userInfo: ["note": id])
     }
 
     /// The property holding a place just shown (a link in the frontmatter), highlighted for
@@ -246,24 +282,32 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// Once the note's text is in its view (loading puts the cursor back at the top).
     private func applyPendingReveal() {
-        guard textView != nil, let range = Self.pendingReveals.removeValue(forKey: note.id) else { return }
-        show(range)
+        guard textView != nil, let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
+        show(place)
     }
 
     @objc private func revealFromNotification(_ notification: Notification) {
         guard notification.userInfo?["note"] as? Note.ID == note.id, isLoaded, textView != nil,
-              let range = (notification.userInfo?["range"] as? NSValue)?.rangeValue else { return }
-        Self.pendingReveals[note.id] = nil
-        show(range)
+              let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
+        show(place)
+    }
+
+    private func show(_ place: Place) {
+        switch place {
+        case .range(let range): show(range)
+        case .match(let match):
+            guard let textView, let range = match.range(in: textView.string, from: textView.bodyStart) else { return }
+            show(range, selects: false)
+        }
     }
 
     /// Shows and highlights a place, once the note is on screen and still: it's hidden until
     /// its header has its height, which then moves the text, and a highlight on a hidden view,
     /// or one that scrolls, doesn't show. A place in hidden frontmatter highlights its property.
-    private func show(_ range: NSRange, tries: Int = 30) {
+    private func show(_ range: NSRange, selects: Bool = true, tries: Int = 30) {
         guard let textView else { return }
         guard textView.window != nil, textView.alphaValue == 1 || tries == 0 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.show(range, tries: tries - 1) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.show(range, selects: selects, tries: tries - 1) }
             return
         }
         if range.location < textView.bodyStart {
@@ -276,7 +320,7 @@ final class EditorSession: NSObject, ObservableObject {
             return
         }
         // After the header's own animation (the properties opening or closing).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { textView.reveal(range) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { textView.reveal(range, selects: selects) }
     }
 
     // MARK: Saving
@@ -293,7 +337,9 @@ final class EditorSession: NSObject, ObservableObject {
 
     private func textDidChange() {
         if let textView, textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
+        keepAsItWas()
         refreshFrontmatter()
+        stampUpdated()
         if countsWords { recountWords(after: 0.3) }
         pendingSave?.cancel()
         pendingSave = Task { [weak self] in
@@ -304,6 +350,48 @@ final class EditorSession: NSObject, ObservableObject {
             self?.save()
         }
     }
+
+    /// The first change since the note opened, or after a while without any (it may be open for
+    /// days), keeps the note as it was, to put back when undo can't.
+    private func keepAsItWas() {
+        let now = Date()
+        defer { lastChange = now }
+        guard lastChange.map({ now.timeIntervalSince($0) > 30 * 60 }) ?? true, starter == nil, let onDisk else { return }
+        versions?.keep(onDisk, for: note.id)
+    }
+
+    /// Puts an earlier version back, as an edit, which undo takes back too; the note as it is
+    /// now is kept as a version itself.
+    func restore(_ version: NoteVersions.Version) {
+        guard !isReleased, let textView, textView.string != version.text else { return }
+        versions?.keep(textView.string, for: note.id)
+        textView.readerSetText(version.text)
+        save()
+    }
+
+    /// Brings the note's `updated` date up to now, if it has one, as its text is first edited.
+    /// Written with the edit that caused it, so one undo takes back both.
+    private func stampUpdated() {
+        guard !isStamping, let textView, let onDisk, UpdatedStamp.isStale(frontmatter), !textView.hasMarkedText(),
+              let undo = textView.undoManager, !undo.isUndoing, !undo.isRedoing,
+              let edit = UpdatedStamp.edit(textView.string, saved: onDisk) else { return }
+        // The editor may be about to set the cursor from where the text was: a date of another
+        // length (an empty one filled in) waits until it has.
+        guard (edit.1 as NSString).length == edit.0.length else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let textView = self.textView, let onDisk = self.onDisk, !self.isReleased, !textView.hasMarkedText(),
+                      let edit = UpdatedStamp.edit(textView.string, saved: onDisk) else { return }
+                self.isStamping = true
+                textView.history.joiningLastStep { textView.applyEdit(replacing: edit.0, with: edit.1) }
+                self.isStamping = false
+            }
+            return
+        }
+        isStamping = true
+        textView.applyEdit(replacing: edit.0, with: edit.1)
+        isStamping = false
+    }
+    private var isStamping = false
 
     /// Folds the note as it was left (see `FoldMemory`).
     private func restoreFolds() {
@@ -354,6 +442,16 @@ final class EditorSession: NSObject, ObservableObject {
         guard text != onDisk else { return true }
         if conflict != nil, !leaving { return false }
         do {
+            if starter != nil {
+                try FileManager.default.createDirectory(at: note.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try NoteWriter.recreate(text, at: note.url)
+                starter = nil
+                self.onDisk = text
+                saveProblem = nil
+                drafts?.remove(for: note.id)
+                onWritten?(note)
+                return true
+            }
             switch try NoteWriter.write(text, to: note.url, expecting: onDisk, ifChanged: leaving ? .saveCopy : .report) {
             case .saved, .savedAsConflictCopy:
                 self.onDisk = text
@@ -440,9 +538,8 @@ final class EditorSession: NSObject, ObservableObject {
     func restoreDraft() {
         guard let draft = recoveredDraft, let textView else { return }
         recoveredDraft = nil
-        textView.load(draft.text)
-        restoreFolds()
-        textDidChange()
+        versions?.keep(textView.string, for: note.id)
+        textView.readerSetText(draft.text)
         save()
     }
 
@@ -506,6 +603,7 @@ final class EditorSession: NSObject, ObservableObject {
 
     func useTheirs() {
         guard case .changedElsewhere(let theirs) = conflict else { return }
+        if let textView { versions?.keep(textView.string, for: note.id) }
         textView?.reload(theirs)
         onDisk = theirs
         conflict = nil
@@ -592,8 +690,26 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     /// Sets a property, as an undoable edit to the note's text.
-    func setProperty(_ key: String, to values: [String], isList: Bool) {
+    /// One the note lacks goes where `order`, its type's properties, has it, or last.
+    func setProperty(_ key: String, to values: [String], isList: Bool, order: [String] = []) {
         guard let textView else { return }
+        if let frontmatter, !order.isEmpty, !frontmatter.properties.contains(where: { $0.key == key }) {
+            // Emptied before it was ever filled in: nothing to write.
+            guard !values.isEmpty else { return }
+            if let place = PropertyChips.place(for: key, in: frontmatter, order: order), place < frontmatter.properties.count {
+                let ns = textView.string as NSString
+                let added = frontmatter.edit(setting: key, to: values, isList: isList)
+                let text = ns.replacingCharacters(in: added.0, with: added.1)
+                if let after = Frontmatter.parse(text), let moved = after.edit(moving: key, to: place, in: text) {
+                    // Both at once, as one edit of the whole block.
+                    let whole = (text as NSString).replacingCharacters(in: moved.0, with: moved.1)
+                    if let block = Frontmatter.parse(whole) {
+                        textView.applyEdit(replacing: frontmatter.range, with: (whole as NSString).substring(with: block.range))
+                        return
+                    }
+                }
+            }
+        }
         let edit = frontmatter?.edit(setting: key, to: values, isList: isList)
             ?? Frontmatter.edit(adding: key, values: values, isList: isList)
         textView.applyEdit(replacing: edit.0, with: edit.1)
@@ -619,7 +735,8 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// Writes a changed list into the note's properties, as one undoable edit: only the
     /// properties that changed, by their names as the note spells them. A list with nothing
-    /// left to choose by keeps an empty `list-where`, so it stays a list (of every note).
+    /// left to choose by (no picked notes either) keeps an empty `list-where`, so it stays a
+    /// list (of every note).
     func writeList(_ changed: ListDefinition) {
         guard changed != ListDefinition(frontmatter: frontmatter) else { return }
         setProperties(changed.propertyChanges(over: frontmatter))
@@ -644,18 +761,6 @@ final class EditorSession: NSObject, ObservableObject {
         let existing = frontmatter?.properties.first { $0.key == "tags" }?.values ?? []
         guard !existing.contains(where: { $0.lowercased() == tag.lowercased() }) else { return }
         setProperty("tags", to: existing + [tag], isList: true)
-    }
-
-    /// Moves a property to a new place among the others (an index before the move).
-    func moveProperty(_ key: String, to destination: Int) {
-        guard let textView, let edit = frontmatter?.edit(moving: key, to: destination, in: textView.string) else { return }
-        textView.applyEdit(replacing: edit.0, with: edit.1)
-    }
-
-    /// Renames a property, changing only its name in the note.
-    func renameProperty(_ key: String, to newKey: String) {
-        guard let textView, let edit = frontmatter?.edit(renaming: key, to: newKey, in: textView.string) else { return }
-        textView.applyEdit(replacing: edit.0, with: edit.1)
     }
 
     func removeProperty(_ key: String) {

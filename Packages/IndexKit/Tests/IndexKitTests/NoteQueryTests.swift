@@ -172,10 +172,30 @@ struct NoteQueryTests {
         let data = try JSONEncoder().encode(query)
         #expect(try JSONDecoder().decode(NoteQuery.self, from: data) == query)
     }
+
+    @Test func pickedNotesRoundTripAndOldQueriesStillRead() throws {
+        let picked = NoteQuery([.any([])], sort: [], picked: ["[[Week]]"])
+        #expect(try JSONDecoder().decode(NoteQuery.self, from: JSONEncoder().encode(picked)) == picked)
+        // Saved before there were picked notes.
+        let old = #"{"filters":[],"sort":[{"key":{"field":{"_0":"title"}},"descending":false}]}"#
+        #expect(try JSONDecoder().decode(NoteQuery.self, from: Data(old.utf8)) == NoteQuery([], sort: [NoteQuery.Sort(.title)]))
+        // Not written when there are none, so a query without them saves as it did.
+        #expect(!String(decoding: try JSONEncoder().encode(NoteQuery()), as: UTF8.self).contains("picked"))
+    }
 }
 
 /// The filter field's words and terms (`FilterText`), read and then asked of an index.
 struct FilterTextTests {
+    @Test func valuesOfOnePropertyAreEitherAndDifferentPropertiesBoth() {
+        let text = FilterText("status:draft status:idea topics:design -status:dropped #a tag:b published>2020", isProperty: { ["status", "topics", "published"].contains($0) })
+        #expect(text.filters.count == 5)
+        guard case .any(let statuses) = text.filters[0], case .any(let tags) = text.filters[3] else {
+            Issue.record("expected either-or for status and tags: \(text.filters)"); return
+        }
+        #expect(statuses.count == 2 && tags.count == 2)
+        if case .not = text.filters[2] {} else { Issue.record("expected the negated status on its own") }
+    }
+
     let properties: Set<String> = ["status", "rating", "published", "people", "topics"]
     func read(_ text: String, now: Date = Date()) -> FilterText {
         FilterText(text, now: now) { properties.contains($0.lowercased()) }
@@ -191,6 +211,51 @@ struct FilterTextTests {
         #expect(read("Re: plans").words == "Re: plans")
         #expect(read("10:30 standup").words == "10:30 standup")
         #expect(read("\"org design\"").words == "org design")
+    }
+
+    @Test func plainWordsAreLookedForInTheTextToo() {
+        #expect(read("service design").text == .text("service design"))
+        #expect(read("\"org design\" #work").text == .text("\"org design\""))
+        #expect(read("#work").text == nil)
+        // A letter on its own starts a word in nearly every note.
+        #expect(read("a").text == nil)
+        #expect(read("service design").isInTitle("Design of services"))
+        #expect(read("cafe").isInTitle("Café notes"))
+        #expect(!read("service design").isInTitle("Design of things"))
+    }
+
+    @Test func wordsStackAsTerms() {
+        #expect(FilterText.term(words: "  TPP ") == "TPP")
+        #expect(FilterText.term(words: "service  design") == "service design")
+        #expect(FilterText.term(words: "10:30 standup") == "\"10:30 standup\"")
+        #expect(FilterText.term(words: "\"org des") == "\"org des\"")
+        #expect(FilterText.term(words: " - ") == nil)
+        // Kept with what's typed next, every word is wanted.
+        #expect(read("TPP service design").text == .text("TPP service design"))
+        #expect(FilterText.label(of: "service design") == "service design")
+        #expect(FilterText.label(of: "\"10:30 standup\"") == "\"10:30 standup\"")
+        // Left out: several words, together.
+        #expect(FilterText.toggled("TPP") == "-TPP")
+        #expect(FilterText.toggled("service design") == "-\"service design\"")
+        #expect(FilterText.label(of: "-\"service design\"") == "Not service design")
+        #expect(read("-TPP care").filters == [.not(.text("TPP"))])
+        #expect(read("-TPP care").words == "care")
+        #expect(read("Plans - draft").words == "Plans - draft")
+    }
+
+    @Test func suggestsForTheLastWordsTogether() {
+        func phrases(_ text: String) -> [String] { FilterText.phrases(endingIn: text).map(\.phrase) }
+        #expect(phrases("service design") == ["service design", "design"])
+        #expect(phrases("line ") == ["line"])
+        #expect(phrases("#work service des") == ["service des", "des"])
+        #expect(phrases("service #wo") == [])
+        #expect(phrases("") == [])
+        #expect(FilterText.phrases(endingIn: "about line man").map(\.words) == [3, 2, 1])
+        #expect(FilterText.rank("AI", typed: "ai") == 0)
+        #expect(FilterText.rank("Service design", typed: "service des") == 1)
+        #expect(FilterText.rank("NHS service design", typed: "service") == 2)
+        #expect(FilterText.rank("Line management", typed: "management line") == 4)
+        #expect(FilterText.rank("Line management", typed: "management land") == nil)
     }
 
     @Test func readsTerms() {

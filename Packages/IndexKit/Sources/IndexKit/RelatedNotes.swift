@@ -116,16 +116,16 @@ public struct RelatedNotes: Sendable, Equatable {
         links = LinkGroups(remainingLinks, type: chosen)
     }
 
-    /// A tier's heading. By topics: "On Org design", "On all 3 topics", "On 2 of 3 topics". By
+    /// A tier's heading. By topics: "On Org design", "With all 3 tags", "With 2 of 3 tags". By
     /// people: "Earlier meetings with Sam Lee", "…with all 3", "…with 2 of 3".
     static func heading(sharing count: Int, of total: Int, recall: Recall?) -> String {
         guard let recall else { return "" }
         let which: String
         if total == 1 { which = recall.names[0] }
-        else if count == total { which = "all \(total)" + (recall.basis == .topics ? " topics" : "") }
-        else { which = "\(count) of \(total)" + (recall.basis == .topics ? " topics" : "") }
+        else if count == total { which = "all \(total)" + (recall.basis == .topics ? " tags" : "") }
+        else { which = "\(count) of \(total)" + (recall.basis == .topics ? " tags" : "") }
         switch recall.basis {
-        case .topics: return "On " + which
+        case .topics: return (total == 1 ? "On " : "With ") + which
         case .people: return "Earlier \(NoteKinds.plural(recall.type ?? "note").lowercased()) with " + which
         }
     }
@@ -138,9 +138,10 @@ public struct RelatedNotes: Sendable, Equatable {
     /// meetings · last on 9 September", "23 notes on Org design"). Without, the links and what
     /// kinds they are: "12 links (articles by this person, mentions, and meetings with this
     /// person)". Nil with nothing to show.
-    public func readout(ownType: String?, unlinkedMentions: Int, now: Date = Date()) -> String? {
+    /// Without `showsLastDay`, no "last on": when last time is said otherwise.
+    public func readout(ownType: String?, unlinkedMentions: Int, showsLastDay: Bool = true, now: Date = Date()) -> String? {
         if let recall, sharedTotal > 0 {
-            let lastDay = recall.basis == .people ? newestSharedDay : nil
+            let lastDay = recall.basis == .people && showsLastDay ? newestSharedDay : nil
             return recall.summary(count: sharedTotal + sharedBeyondLimit, lastDay: lastDay, now: now)
         }
         let all = LinkGroups(links.groups.flatMap(\.backlinks))

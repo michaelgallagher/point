@@ -267,7 +267,7 @@ struct ListFilters: View {
             }
         }
         ForEach(Array(list.tags.enumerated()), id: \.offset) { index, tag in
-            ChipLabel(text: "Tagged #\(tag)", systemImage: "number", open: { sheet = .edit }) {
+            ChipLabel(text: "Tagged #\(tag)", systemImage: "tag", open: { sheet = .edit }) {
                 var changed = list; changed.tags.remove(at: index); write(changed)
             }
         }
@@ -295,7 +295,7 @@ struct ListFilters: View {
                     }
                 }
                 ForEach(Array(list.tags.enumerated()), id: \.offset) { index, tag in
-                    ChipLabel(text: "Tagged #\(tag)", systemImage: "number", open: { sheet = .edit }) {
+                    ChipLabel(text: "Tagged #\(tag)", systemImage: "tag", open: { sheet = .edit }) {
                         var changed = list; changed.tags.remove(at: index); write(changed)
                     }
                 }
@@ -637,7 +637,7 @@ struct ListEmbed: View {
 
     /// How tall it is for a list finding `count` notes.
     static func height(count: Int, hasColumns: Bool) -> CGFloat {
-        ListResults.height(showing: min(count, rows), of: count) + 4
+        ListResults.height(showing: rowsShown(of: count, limit: rows), of: count) + 4
     }
 }
 
@@ -725,7 +725,7 @@ struct ListBlockEmbed: View {
     /// How tall it is for a list finding `count` notes, showing up to `rows` of them, under
     /// filters `filters` tall.
     static func height(count: Int, rows: Int, filters: CGFloat) -> CGFloat {
-        let shown = min(count, rows)
+        let shown = rowsShown(of: count, limit: rows)
         let buttons = count > shown || canFold(count: count, rows: rows)
         return filters + filtersGap + ListResults.countHeight + (shown > 0 ? ListResults.tableHeight(rows: shown) : 0)
             + (buttons ? ListResults.moreHeight : 0) + 4 + insetY * 2
@@ -765,11 +765,14 @@ struct ListResults: View {
     var pageHeadingSize: CGFloat? = nil
     /// A list note's: how far its heading row is held down as the note scrolls.
     var stick: ListStick? = nil
+    /// Its columns' first widths, where they're not the usual ones.
+    var firstWidths: [String: CGFloat] = [:]
     /// The shown rows' property values, from the index, as of these rows and columns.
     @State private var values: [Note.ID: [String: [String]]] = [:]
     @State private var tableHeight: CGFloat = ListTable.headerHeight
 
     var body: some View {
+        let limit = rowsShown(of: ids.count, limit: limit)
         let shown = Array(ids.prefix(limit)).compactMap { store.notesByID[$0] }
         VStack(alignment: .leading, spacing: 0) {
             if showsCount { Self.countLine(ids.count) }
@@ -791,7 +794,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick, firstWidths: firstWidths)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))

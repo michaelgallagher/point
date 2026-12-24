@@ -70,7 +70,7 @@ public struct LinkResolver: Sendable {
 
     /// A note Point named, whose title (from `title:`) isn't its file name.
     static func isTitledApart(_ note: Note) -> Bool {
-        NoteNames.isDated(note.name) && note.title.lowercased() != note.name.lowercased()
+        NoteNames.isPointNamed(note.name, title: note.title) && note.title.lowercased() != note.name.lowercased()
     }
 
     /// Whether a title is shared by more than one note, so links need a path to be clear.

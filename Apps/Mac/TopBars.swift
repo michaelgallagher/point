@@ -110,18 +110,21 @@ struct SidebarTopBar: View {
 /// side's bar: the list scrolls up beneath it and blurs (see `BarEdgeScrollView`). Its empty
 /// space drags the window.
 struct NoteListTopBar: View {
+    /// The name's room from the column's edge; the filters under it line up with it.
+    static let titleInset: CGFloat = 24
+
     @EnvironmentObject private var model: VaultModel
     @ObservedObject var filterTools: FilterToolsState
     @ObservedObject var listCount: ListCountState
 
     /// How the notes are sorted: not in the trash, nor Recent (in the order opened).
-    private var showsSort: Bool { model.place != .trash && model.place != .recent }
+    private var showsSort: Bool { model.place != .trash && model.place != .recent && !model.listsArrangedTags }
     var body: some View {
         HStack(spacing: TopBar.buttonSpacing) {
             // The name, and under it how many notes there are (how many the filter leaves, while
             // anything filters).
             VStack(alignment: .leading, spacing: 1) {
-                Text(model.place == .allNotes ? (model.root?.lastPathComponent ?? "Notes") : model.title(for: model.place))
+                Text(model.title(for: model.place == .allNotes ? .inbox : model.place))
                     .font(.headline)
                     .lineLimit(1)
                 Text(model.listCountLabel(shown: listCount.shown))
@@ -133,12 +136,14 @@ struct NoteListTopBar: View {
             Spacer(minLength: 0)
             if model.place == .trash { EmptyTrashButton() }
             if showsSort { SortButton() }
-            if model.place != .trash {
-                // Shows or hides the filter tools under the bar; coloured while anything
+            if model.listsArrangedTags { FoldTagsButton() }
+            // (Tags always have their search field, and nothing else to filter by.)
+            if model.place != .trash, !model.listsArrangedTags {
+                // Shows or hides the filters under the bar; coloured while anything
                 // filters the list, so it shows even with the tools away.
                 let filtering = model.isFiltering || model.showsOnlyUnread
                 BarIcon(symbol: "line.3.horizontal.decrease", label: "Filter",
-                        help: filterTools.isShown ? "Hide filter" : "Filter these notes (⇧⌘F)",
+                        help: filterTools.isShown ? "Hide filters" : "Show filters",
                         tint: filtering ? .accentColor : nil, isSelected: filterTools.isShown) {
                     model.setFilterTools(shown: !filterTools.isShown)
                 }
@@ -147,7 +152,7 @@ struct NoteListTopBar: View {
         }
         // In line with the list's text: its date headings, and its notes when not grouped
         // (the source list's row inset, then the row's own padding).
-        .padding(.leading, 24)
+        .padding(.leading, Self.titleInset)
         // The filter button just left of the sidebar button.
         .padding(.trailing, TopBar.sidebarButtonInset + TopBar.sidebarButtonWidth)
         .frame(height: model.topBarHeight)
@@ -160,14 +165,24 @@ extension VaultModel {
     /// how many there are. While anything filters the notes, how many it leaves of them all
     /// ("12 of 340 notes"), `shown` being how many the list shows.
     func listCountLabel(shown: Int?) -> String {
-        let count = noteCount(of: place)
+        // A saved filter as saved: just what it finds.
+        let isAsSaved = place.isSaved && !savedFilterChanged
+        let count = isAsSaved ? shown ?? noteCount(of: place) : place.isSaved || place == .allNotes ? filterScope.count : noteCount(of: place)
+        if place == .tags, store.arrangesTags {
+            let tags = store.topicTree.names.count + store.unplacedTopics.count
+            return tags == 1 ? "1 tag" : "\(tags.formatted()) tags"
+        }
+        if place == store.peoplePlace, !isFiltering, !showsOnlyUnread {
+            let people = store.personNames.count
+            return people == 1 ? "1 person" : "\(people.formatted()) people"
+        }
         let noun = switch place {
         case .trash: count == 1 ? "item" : "items"
         case .types: count == 1 ? "type" : "types"
         case .tags: count == 1 ? "tag" : "tags"
         default: count == 1 ? "note" : "notes"
         }
-        if let shown, isFiltering || showsOnlyUnread, place != .types, place != .tags {
+        if let shown, !isAsSaved, isFiltering || showsOnlyUnread, place != .types, place != .tags {
             return "\(shown.formatted()) of \(count.formatted()) \(noun)"
         }
         return "\(count.formatted()) \(noun)"
@@ -226,7 +241,7 @@ struct PaneTabBar: View {
                 if let noteID = pane.tab.noteID, model.note(noteID) != nil {
                     ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
                 }
-                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                if model.canShow(pane.tab.noteID ?? "") || isLastSide || !showsArrows {
                     PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
                 }
             }
@@ -477,6 +492,7 @@ struct PaneTabs: View {
     /// note is in. None for a blank tab.
     static func tooltip(title: String, noteID: Note.ID?) -> String {
         guard let noteID else { return "" }
+        if let subject = Subject(pageID: noteID) { return title + "\n" + subject.kind }
         let folder = (noteID as NSString).deletingLastPathComponent
         return folder.isEmpty ? title : "\(title)\n\(folder)"
     }
@@ -500,7 +516,7 @@ struct PaneTabs: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? "New tab" }
+            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? Subject(pageID: $0.noteID)?.title ?? "New tab" }
             let layout = TabLayout(titles: titles)
             let shown = min(layout.rowWidth, geometry.size.width)
             let _ = scroll.measure(shown: shown, rowWidth: layout.rowWidth)
@@ -1008,6 +1024,11 @@ private struct PaneMenuButton: View {
         // Items are enabled as set here (Save Web Images to Vault isn't always).
         menu.autoenablesItems = false
         if includesHistory {
+            // The sidebar button goes with the arrows, but only while the sidebar's hidden.
+            if paneIndex == 0, model.hidesSidebarButtonForWidth {
+                menu.addItem(BlockMenuItem(model.showsNoteList ? "Hide Note List" : "Show Note List") { model.toggleNoteList() })
+                menu.addItem(.separator())
+            }
             let back = BlockMenuItem("Back") { model.travel(back: true, inPane: paneIndex) }
             back.isEnabled = model.canTravel(back: true, inPane: paneIndex)
             back.keyEquivalent = "["
@@ -1032,9 +1053,19 @@ private struct PaneMenuButton: View {
             let markdown = BlockMenuItem("Show Markdown") { model.toggleMarkdown(inPane: pane.id) }
             markdown.state = model.showsMarkdown(inPane: pane.id) ? .on : .off
             menu.addItem(markdown)
+            menu.addItem(BlockMenuItem("Earlier Versions…") { model.showVersions(of: note) })
             menu.addItem(BlockMenuItem("Reveal in Finder") { model.showInFinder(note) })
             menu.addItem(.separator())
             menu.addItem(BlockMenuItem("Delete File") { model.moveToTrash(note) })
+        }
+        if let note = model.shownNote(pane.tab.noteID), model.store.subject(of: note) != nil, !model.showsMarkdown(inPane: pane.id) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            let isDescribed = EditorSession.editing(note.id).flatMap { DescriptionField.property(of: $0.frontmatter) } != nil
+            menu.addItem(BlockMenuItem(isDescribed ? "Edit Description" : "Add Description") { model.describing = note.id })
+        }
+        if let tag = model.shownTag(pane.tab.noteID) {
+            if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+            model.tagMenuItems(tag, isOpen: true).forEach(menu.addItem)
         }
         // Last, when the split button has no room.
         if includesSplit {
@@ -1093,6 +1124,11 @@ struct FilterMenuButton: View {
 
     static func menu(for model: VaultModel) -> NSMenu {
         let menu = NSMenu()
+        addFilters(to: menu, for: model)
+        return menu
+    }
+
+    static func addFilters(to menu: NSMenu, for model: VaultModel) {
         func item(_ title: String, term: String, count: Int? = nil) -> NSMenuItem {
             let item = BlockMenuItem(title) { model.toggleFilterToken(term) }
             item.state = model.hasFilterToken(term) ? .on : model.hasFilterToken(FilterText.toggled(term)) ? .mixed : .off
@@ -1113,7 +1149,7 @@ struct FilterMenuButton: View {
         }
         if model.tracksReading(model.place) {
             let unread = BlockMenuItem("Only Unread") { model.toggleOnlyUnread() }
-            unread.state = model.showsOnlyUnread ? .on : .off
+            unread.state = model.showsOnlyUnread || model.hasFilterToken("is:unread") ? .on : .off
             menu.addItem(unread)
             menu.addItem(.separator())
         }
@@ -1131,7 +1167,7 @@ struct FilterMenuButton: View {
                 // Values worth picking: some given by more than one note. (Dates and prose
                 // differ note by note.)
                 if property.values.contains(where: { $0.count > 1 }) {
-                    items += property.values.prefix(Self.listed).map { item($0.value, term: FilterText.term(property: name, value: $0.value), count: $0.count) }
+                    items += property.values.prefix(Self.listed).map { item($0.value, term: FilterText.term(property: name, is: $0.value), count: $0.count) }
                     items.append(.separator())
                 }
                 items.append(item("Has Any Value", term: "has:" + name))
@@ -1139,13 +1175,12 @@ struct FilterMenuButton: View {
                 menu.addItem(submenu(property.name.prefix(1).uppercased() + property.name.dropFirst(), items))
             }
         }
-        if model.isFiltering || model.showsOnlyUnread {
+        if model.canClearFilters {
             menu.addItem(.separator())
-            menu.addItem(BlockMenuItem(model.appliedFilterCount > 1 ? "Clear Filters" : "Clear Filter") {
+            menu.addItem(BlockMenuItem(model.place.isSaved ? "Reset to Saved" : model.appliedFilterCount > 1 ? "Clear Filters" : "Clear Filter") {
                 model.clearAllFilters()
             })
         }
-        return menu
     }
 
     var body: some View {
@@ -1907,20 +1942,20 @@ struct TabDropArea: NSViewRepresentable {
 
 /// Where on a side's page a dragged tab would go.
 enum PaneDropZone {
-    /// One half of an unsplit window: a new side, there.
+    /// One half of an unsplit window (left or right, or in a narrow one top or bottom): a new side, there.
     case leading, trailing
     /// The other side of a split: into its tabs.
     case whole
 
-    /// Where a tab dropped at `x` on a side's page `width` wide would go, if anywhere.
-    @MainActor init?(tab id: VaultModel.NoteTab.ID, overPane paneIndex: Int, x: CGFloat, width: CGFloat, in model: VaultModel) {
+    /// Where a tab dropped at `point` on a side's page of `size` would go, if anywhere.
+    @MainActor init?(tab id: VaultModel.NoteTab.ID, overPane paneIndex: Int, at point: CGPoint, in size: CGSize, model: VaultModel) {
         guard let source = model.location(ofTab: id) else { return nil }
         if model.isSplit {
             guard source.pane != paneIndex else { return nil }
             self = .whole
         } else {
             guard model.canSplit(withTab: id) else { return nil }
-            self = x < width / 2 ? .leading : .trailing
+            self = (model.stacksSplit ? point.y < size.height / 2 : point.x < size.width / 2) ? .leading : .trailing
         }
     }
 
@@ -1937,11 +1972,14 @@ enum PaneDropZone {
 /// Shades the part of a page a dragged tab would go to.
 struct PaneDropHighlight: View {
     let zone: PaneDropZone?
+    /// Whether a split's sides go one above the other.
+    let isStacked: Bool
 
     var body: some View {
         GeometryReader { geometry in
             if let zone {
-                let half = geometry.size.width / 2
+                let half = isStacked ? geometry.size.height / 2 : geometry.size.width / 2
+                let isWhole = zone == .whole, offset = zone == .trailing ? half : 0
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.accentColor.opacity(0.12))
                     .overlay {
@@ -1949,8 +1987,8 @@ struct PaneDropHighlight: View {
                             .strokeBorder(Color.accentColor.opacity(0.5), lineWidth: 2)
                     }
                     .padding(6)
-                    .frame(width: zone == .whole ? geometry.size.width : half)
-                    .offset(x: zone == .trailing ? half : 0)
+                    .frame(width: isWhole || isStacked ? geometry.size.width : half, height: isWhole || !isStacked ? geometry.size.height : half)
+                    .offset(x: isStacked ? 0 : offset, y: isStacked ? offset : 0)
             }
         }
         .allowsHitTesting(false)

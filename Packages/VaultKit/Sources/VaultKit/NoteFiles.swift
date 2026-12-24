@@ -49,12 +49,19 @@ public enum NoteFiles {
         return candidate
     }
 
-    /// `folder/2026-11-06-name.md`, or `…-name-2.md` and so on if that's taken: numbered with a
-    /// hyphen, so it stays a name Point made. Compared without regard to case.
-    public static func availableDatedURL(for name: String, in folder: URL, excluding existing: URL? = nil) -> URL {
+    /// `folder/a-name.md`, or `a-name-2.md` and so on if that's taken: numbered with a hyphen, so
+    /// it stays a name Point made. Compared without regard to case. `taken` are the names
+    /// (lowercase, without `.md`) of notes anywhere in the vault: a link names a note without its
+    /// folder, so `[[housing]]` mustn't mean two.
+    public static func availableNamedURL(for name: String, in folder: URL, excluding existing: URL? = nil, taken: Set<String> = []) -> URL {
+        let own = existing?.deletingPathExtension().lastPathComponent.lowercased()
+        func isTaken(_ url: URL) -> Bool {
+            let name = url.deletingPathExtension().lastPathComponent.lowercased()
+            return name != own && taken.contains(name)
+        }
         var candidate = folder.appendingPathComponent("\(name).md")
         var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path), candidate.standardizedFileURL != existing?.standardizedFileURL {
+        while isTaken(candidate) || (FileManager.default.fileExists(atPath: candidate.path) && candidate.standardizedFileURL != existing?.standardizedFileURL) {
             candidate = folder.appendingPathComponent("\(name)-\(number).md")
             number += 1
         }
@@ -62,10 +69,11 @@ public enum NoteFiles {
     }
 
     /// Creates a note Point names, for `title` (nil: untitled, to be named later), with its
-    /// `title:` set in its text, and returns its URL.
-    public static func createDated(title: String?, text: String = "", in folder: URL, created: Date = Date()) throws -> URL {
-        let name = title.map { NoteNames.name(for: $0, created: created) } ?? NoteNames.untitledName(created: created)
-        let url = availableDatedURL(for: name, in: folder)
+    /// `title:` set in its text, and returns its URL. `taken`: see `availableNamedURL`.
+    public static func createNamed(title: String?, text: String = "", in folder: URL, created: Date = Date(),
+                                   typeProperty: String = "type", taken: Set<String> = []) throws -> URL {
+        let name = title.map { NoteNames.name(for: $0, text: text, typeProperty: typeProperty, created: created) } ?? NoteNames.untitledName(created: created)
+        let url = availableNamedURL(for: name, in: folder, taken: taken)
         let body = title.map { NoteNames.settingTitle($0, in: text) } ?? text
         try Data(body.utf8).write(to: url, options: .withoutOverwriting)
         return url

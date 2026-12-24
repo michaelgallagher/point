@@ -4,6 +4,8 @@ import VaultKit
 extension Notification.Name {
     /// Asks the window to show the Add Property sheet for the open note.
     static let pointAddProperty = Notification.Name("PointAddProperty")
+    /// Shows all of a note's properties, or its chips again: `userInfo` has "pane".
+    static let pointToggleProperties = Notification.Name("PointToggleProperties")
     /// Asks the open note to set a property: `userInfo` has "key", "values" and "isList".
     static let pointSetProperty = Notification.Name("PointSetProperty")
     /// Writes a list's properties: `noteID`, and `list`, a `ListDefinition`.

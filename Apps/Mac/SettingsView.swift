@@ -154,6 +154,22 @@ struct SettingsView: View {
         }
     }
 
+    /// The folders that can fold their older notes away, as paths ("" is All notes).
+    private var foldingFolders: [String] {
+        let top = store.folderTree.subfolders(of: "")
+        let set = store.sidebar.folders.filter { $0.value.older != nil }.map(\.key)
+        return [""] + Set(top + set.filter { !$0.isEmpty && store.folderTree.noteCounts[$0] != nil })
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private func older(_ path: String) -> Binding<String?> {
+        Binding { store.sidebar.folders[path]?.older } set: { value in
+            store.changeSidebar("Couldn’t change the folder") { $0.setLook(of: path) { $0.older = value } }
+        }
+    }
+
+    @State private var confirmsClearVersions = false
+
     private var sidebarPage: some View {
         Form {
             Section {
@@ -165,15 +181,11 @@ struct SettingsView: View {
                     Text("Comfortable").tag(VaultModel.SidebarDensity.comfortable)
                     Text("Compact").tag(VaultModel.SidebarDensity.compact)
                 }
-                Picker("Folders and tags", selection: $store.treeLayout) {
-                    Text("Folders above tags").tag(VaultModel.TreeLayout.stacked)
-                    Text("One at a time").tag(VaultModel.TreeLayout.toggle)
-                }
-                .disabled(store.browsingStyle != .twoColumns)
             }
 
-            // In the order they're in the sidebar: Bookmarks, the types chosen, Lists, Tags.
+            // In the order they're in the sidebar, after Inbox.
             Section("Shown in the sidebar") {
+                Toggle(isOn: $store.showsAllNotesInSidebar) { Label("All notes", systemImage: store.sidebar.icon(of: .everything) ?? SidebarPlace.everything.symbol) }
                 Toggle(isOn: $store.showsRecentInSidebar) { Label("Recent", systemImage: SidebarPlace.recent.symbol) }
                 Toggle(isOn: $store.showsBookmarksInSidebar) { Label("Bookmarks", systemImage: SidebarPlace.bookmarks.symbol) }
                 ForEach(store.kinds.kinds) { kind in
@@ -182,26 +194,17 @@ struct SettingsView: View {
                     }
                 }
                 Toggle(isOn: $store.showsListsInSidebar) { Label("Lists", systemImage: SidebarPlace.lists.symbol) }
-                Toggle(isOn: $store.showsTagsInSidebar) { Label("Tags", systemImage: SidebarPlace.tags.symbol) }
                 Toggle(isOn: $store.showsTemplatesInSidebar) { Label("Templates", systemImage: VaultStore.SpecialFolder.templates.symbol) }
                 Toggle(isOn: $store.showsAttachmentsInSidebar) { Label("Attachments", systemImage: VaultStore.SpecialFolder.attachments.symbol) }
+                Toggle(isOn: $store.showsTagsInSidebar) { Label("Tags", systemImage: SidebarPlace.tags.symbol) }
+                Toggle(isOn: $store.showsFoldersInSidebar) { Label("Folders", systemImage: SidebarPlace.folder("").symbol) }
             }
 
             Section("Showing and hiding") {
                 Toggle("Hide when the window is narrow", isOn: $store.autoHidesSidebar)
-                LabeledContent("Narrower than") {
-                    HStack(spacing: 6) {
-                        TextField("Width", value: $store.sidebarAutoHideWidth, format: .number)
-                            .labelsHidden()
-                            .frame(width: 56)
-                            .multilineTextAlignment(.trailing)
-                        Stepper("Width", value: $store.sidebarAutoHideWidth, in: 600...2400, step: 20)
-                            .labelsHidden()
-                        Text("points")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!store.autoHidesSidebar)
+                Text("In a medium-width window, the sidebar is one column.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Sorting") {
@@ -233,6 +236,22 @@ struct SettingsView: View {
                 Toggle("Show tags", isOn: $store.showsTagsInList)
             }
 
+            // A folder's older notes, out of the way until asked for: each top-level folder, and
+            // any other that has a setting (from its right-click menu).
+            Section("Fold away older notes") {
+                ForEach(foldingFolders, id: \.self) { path in
+                    Picker(selection: older(path)) {
+                        ForEach(SidebarSettings.FolderLook.olderChoices, id: \.title) { Text($0.title).tag($0.value) }
+                        // One written in the file by hand.
+                        if let own = store.sidebar.folders[path]?.older, !SidebarSettings.FolderLook.olderChoices.contains(where: { $0.value == own }) {
+                            Text("After \(own)").tag(String?.some(own))
+                        }
+                    } label: {
+                        Label(path.isEmpty ? "All notes" : path, systemImage: store.sidebar.folders[path]?.icon ?? (path.isEmpty ? SidebarPlace.everything : .folder(path)).symbol)
+                    }
+                }
+            }
+
             Section("Trash") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
@@ -251,6 +270,22 @@ struct SettingsView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section("Earlier versions") {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Notes are kept as they were before you changed them, on this Mac and not in your vault. A note deleted for good takes its versions with it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Clear…") { confirmsClearVersions = true }
+                }
+                .confirmationDialog("Clear earlier versions?", isPresented: $confirmsClearVersions) {
+                    Button("Clear", role: .destructive) { store.versions?.removeAll() }
+                } message: {
+                    Text("Every note’s earlier versions are deleted from this Mac. Your notes aren’t changed.")
                 }
             }
         }
@@ -291,6 +326,12 @@ struct SettingsView: View {
                 }
             }
             TypographySettings(typography: $store.typography)
+            Section("Headings") {
+                Toggle("Leave out the date", isOn: $store.leavesDateOutOfHeadings)
+                Text("When a note’s name starts with its date and the line below shows it. The name itself doesn’t change.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Section("Related notes") {
                 Picker("Location", selection: $linksPlacement) {
                     ForEach(LinksPlacement.allCases) { Text($0.title).tag($0) }

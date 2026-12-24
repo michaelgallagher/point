@@ -4,6 +4,29 @@ import Testing
 @testable import VaultKit
 
 struct ListDefinitionTests {
+    @Test func readsHowACollectionGroupsAndHowFarBackItGoes() throws {
+        let text = "---\nlist-where:\n  - topics is [[Work]]\nlist-group: people\nlist-recent: 6 months\nlist-sort: date created descending\n---\n"
+        let list = try #require(ListDefinition(frontmatter: Frontmatter.parse(text)))
+        #expect(list.group == "people")
+        #expect(list.recent == .days(180))
+        #expect(list.olderBy == .created)
+        let now = Date(timeIntervalSince1970: 1_000_000_000)
+        #expect(list.recent.cutoff(from: now) == now.addingTimeInterval(-180 * 86_400))
+        #expect(ListDefinition.Recent(parsing: "all") == .all)
+        #expect(ListDefinition.Recent.all.cutoff(from: now) == nil)
+        #expect(ListDefinition.Recent(parsing: "2 weeks") == .days(14))
+        #expect(ListDefinition.Recent(parsing: "1 year") == .days(365))
+        #expect(ListDefinition.Recent(parsing: "soon") == nil)
+        // Unset: none folded, unless what shows it says otherwise (Inbox, 3 months).
+        let plain = try #require(ListDefinition(frontmatter: Frontmatter.parse("---\nlist-where:\n  - type is Book\n---\n")))
+        #expect(plain.recent == .standard && plain.group == nil && plain.olderBy == .modified)
+        #expect(plain.recent.cutoff(from: now) == nil)
+        #expect(plain.recent.cutoff(from: now, standard: 90) == now.addingTimeInterval(-90 * 86_400))
+        // Written back as it's read.
+        #expect(ListDefinition.Recent.days(90).written == "3 months" && ListDefinition.Recent.days(14).written == "2 weeks")
+        #expect(ListDefinition.Recent.days(365).written == "1 year" && ListDefinition.Recent.all.written == "all")
+    }
+
     @Test func readsConditionsWrittenInWords() {
         let cases: [(String, ListCondition?)] = [
             ("format is Book", ListCondition("format", .is, "Book")),
@@ -56,6 +79,65 @@ struct ListDefinitionTests {
         // Written back as it reads.
         #expect(list.properties.map(\.key) == ["list-from", "list-tags", "list-where", "list-sort", "list-show"])
         #expect(list.properties[3].values == ["published descending"])
+    }
+
+    @Test func readsNotesPickedByHand() throws {
+        let text = "---\nlist-notes:\n  - \"[[Rent review]]\"\n  - \"[[Work/Plans|plans]]\"\n---\n"
+        let list = try #require(ListDefinition(frontmatter: Frontmatter.parse(text)))
+        #expect(list.notes == ["[[Rent review]]", "[[Work/Plans|plans]]"])
+        #expect(!list.hasQuery)
+        #expect(list.properties.map(\.key) == ["list-notes"])
+        // Picked notes alone list just those, not every note.
+        #expect(list.query.filters == [.any([])])
+        #expect(list.query.picked == list.notes)
+        // An empty `list-where` isn't added to keep it a list: its picked notes do that.
+        #expect(list.propertyChanges(over: Frontmatter.parse(text)).isEmpty)
+        // Shown in the properties view, as links, unlike a list's other properties.
+        #expect(!ListDefinition.isShownAsList("list-notes"))
+        #expect(ListDefinition.isShownAsList("list-where"))
+        // In a block too.
+        #expect(ListDefinition(block: "notes:\n  - \"[[Rent review]]\"\n")?.notes == ["[[Rent review]]"])
+        #expect(NoteQuery.pickedPath("[[Work/Plans|plans]]") == "Work/Plans")
+        #expect(NoteQuery.pickedPath("[[Rent review#Next time]]") == "Rent review")
+        #expect(NoteQuery.pickedPath("Rent review.md") == "Rent review")
+    }
+
+    @Test func listsPickedNotesFirstThenItsQuery() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Picked-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = [
+            "Housing/Rent.md": "---\ntopics: Housing\n---\n",
+            "Housing/Repairs.md": "---\ntopics: Housing\n---\n",
+            "Work/Plans.md": "",
+            "Home/Plans.md": "",
+            "Week.md": "",
+            "Weekly 100%.md": "",
+            "Unpicked.md": "",
+        ]
+        for (path, text) in files {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        let index = try SearchIndex(url: nil)
+        _ = try await index.update(notes: try VaultScanner.scan(root))
+        // Just the picked ones, in their order, whatever the sort; a name in any case, once.
+        let now = ListDefinition(sort: [NoteQuery.Sort(.title)], notes: ["[[week]]", "[[Work/Plans]]", "[[Rent]]", "[[Week]]", "[[Gone]]"])
+        #expect(try await index.notes(matching: now.query) == ["Week.md", "Work/Plans.md", "Housing/Rent.md"])
+        // A name alone is the note of that name in any folder; `%` and `_` are taken literally.
+        #expect(try await index.notes(matching: ListDefinition(sort: [NoteQuery.Sort(.folder)], notes: ["Plans"]).query) == ["Home/Plans.md", "Work/Plans.md"])
+        #expect(try await index.notes(matching: ListDefinition(notes: ["Weekly 100%"]).query) == ["Weekly 100%.md"])
+        #expect(try await index.notes(matching: ListDefinition(notes: ["Week%"]).query).isEmpty)
+        // With a query: picked first, then what it finds, in its sort, each note once.
+        let housing = ListDefinition(conditions: [ListCondition("topics", .is, "Housing")], sort: [NoteQuery.Sort(.title)],
+                                     notes: ["[[Repairs]]", "[[Week]]"])
+        #expect(try await index.notes(matching: housing.query) == ["Housing/Repairs.md", "Week.md", "Housing/Rent.md"])
+        #expect(try await index.count(matching: housing.query) == 3)
+        // Found as a list note.
+        let listRoot = root.appendingPathComponent("Now.md")
+        try Data("---\nlist-notes: [\"[[Week]]\"]\n---\n".utf8).write(to: listRoot)
+        _ = try await index.update(notes: try VaultScanner.scan(root))
+        #expect(try await index.listNotes() == ["Now.md"])
     }
 
     @Test func findsItsNotesInTheIndex() async throws {

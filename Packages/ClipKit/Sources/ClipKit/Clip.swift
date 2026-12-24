@@ -302,8 +302,8 @@ public struct ClipRequest: Equatable, Sendable {
 /// article under it.
 public enum ClipNote {
     /// The note's text. Of the template's properties, `title`, `author`, `published`, `format`,
-    /// `source` and `saved` are filled in (any missing are added, but `published` only if
-    /// known), and the type property is set to `kind` unless the template sets it. With no
+    /// `source` and `created`, the day it was clipped, are filled in (any missing are added, but
+    /// `published` only if known; a template with `saved` has the day there instead), and the type property is set to `kind` unless the template sets it. With no
     /// template, those properties alone. The selection, if any, is quoted above the article,
     /// then the template's own text, then the marker (`ReaderNotes.marker`) between them and
     /// the article; with no article, there's a link to the page.
@@ -336,7 +336,8 @@ public enum ClipNote {
         set("published", clip.published.map { [$0] } ?? [], onlyIfKnown: true)
         set("format", [clip.format])
         set("source", [clip.url.absoluteString])
-        set("saved", [day(saved, calendar: calendar)])
+        let hasSaved = Frontmatter.parse(text)?.properties.contains { $0.key.caseInsensitiveCompare("saved") == .orderedSame } ?? false
+        set(hasSaved ? "saved" : "created", [day(saved, calendar: calendar)])
 
         let frontmatterEnd = Frontmatter.parse(text).map { NSMaxRange($0.range) } ?? 0
         let ns = text as NSString

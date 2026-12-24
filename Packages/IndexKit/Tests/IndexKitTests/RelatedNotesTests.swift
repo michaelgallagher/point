@@ -4,10 +4,10 @@ import Testing
 @testable import VaultKit
 
 struct RelatedNotesTests {
-    private let post = "---\ntype: Post\ntopics:\n  - \"[[Org design]]\"\n  - \"[[Service design]]\"\n  - \"[[Policy]]\"\n---\n"
+    private let post = "---\ntype: Post\ntags:\n  - \"[[Org design]]\"\n  - \"[[Service design]]\"\n  - \"[[Policy]]\"\n---\n"
 
     private func topics(_ names: [String], type: String? = nil, date: String? = nil) -> [String: [String]] {
-        var row: [String: [String]] = ["topics": names.map { "[[\($0)]]" }]
+        var row: [String: [String]] = ["tags": names.map { "[[\($0)]]" }]
         if let type { row["type"] = [type] }
         if let date { row["date"] = [date] }
         return row
@@ -33,7 +33,7 @@ struct RelatedNotesTests {
         let result = try related(values, order: ["this.md", "c.md", "a.md", "b.md", "d.md"])
         #expect(result.tiers.map(\.sharedCount) == [3, 2, 1])
         #expect(result.tiers.map { $0.notes.map(\.noteID) } == [["b.md"], ["c.md", "d.md"], ["a.md"]])
-        #expect(result.tiers.map(\.heading) == ["On all 3 topics", "On 2 of 3 topics", "On 1 of 3 topics"])
+        #expect(result.tiers.map(\.heading) == ["With all 3 tags", "With 2 of 3 tags", "With 1 of 3 tags"])
         #expect(result.sharedTotal == 4)
     }
 

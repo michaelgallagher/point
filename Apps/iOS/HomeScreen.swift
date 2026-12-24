@@ -168,30 +168,7 @@ struct HomeScreen: View {
     /// The blue New note, making a note with `create`; a long press offers the kinds, and
     /// clipping a copied link.
     private func add(_ create: @escaping () -> Void) -> PageTool {
-        .add(create, more: AnyView(kindsMenu))
-    }
-
-    /// New note's long press: a note of each kind, and of each of a kind's templates; then
-    /// Clip copied link.
-    @ViewBuilder private var kindsMenu: some View {
-        kindButtons
-        Divider()
-        Button("Clip copied link", systemImage: "scissors") { store.clipCopiedLink() }
-    }
-
-    @ViewBuilder private var kindButtons: some View {
-        ForEach(store.kinds.offered) { kind in
-            let templates = store.templates(of: kind)
-            if templates.count > 1 {
-                Menu(kind.name, systemImage: kind.shownSymbol) {
-                    ForEach(templates, id: \.url) { template in
-                        Button(template.label) { createNote(kind: kind, template: template.url) }
-                    }
-                }
-            } else {
-                Button(kind.name, systemImage: kind.shownSymbol) { createNote(kind: kind) }
-            }
-        }
+        .add(create, more: AnyView(KindsMenu(store: store) { createNote(kind: $0, template: $1) }))
     }
 
     private func newFolderButton(in parent: String) -> some View {
@@ -472,7 +449,7 @@ private struct HomePanel: View {
     private func details(_ tile: Tile) -> (String, String, Int, Route) {
         switch tile {
         case .place(.folders): ("Folders", "folder", store.subfolders(of: "").count, .folders)
-        case .place(.tags): ("Tags", symbol("number.sign.circle", or: "number.circle"), store.tags.count, .tags)
+        case .place(.tags): ("Tags", "tag", store.tags.count, .tags)
         case .place(.bookmarks): ("Bookmarks", "bookmark", store.bookmarks.count, .bookmarks)
         case .place(.types): ("Types", "square.grid.2x2", store.kinds.kinds.count, .types)
         case .place(.lists): ("Lists", "list.bullet.rectangle.portrait", store.listNoteIDs.count, .lists)
@@ -678,14 +655,14 @@ struct TagsScreen: View {
                 NavigationLink(value: Route.tag(entry.tag)) {
                     let depth = entry.tag.split(separator: "/").count - 1
                     PlaceRow(title: depth > 0 ? String(entry.tag.split(separator: "/").last ?? "") : entry.tag,
-                             symbol: symbol("number.sign.circle", or: "number.circle"), count: entry.count)
+                             symbol: "tag", count: entry.count)
                         .padding(.leading, CGFloat(depth) * 20)
                 }
                 .favouriteMenu(.tag(entry.tag))
             }
         }
         .pageTitle("Tags")
-        .overlay { if tags.isEmpty { ContentUnavailableView("No tags", systemImage: "number") } }
+        .overlay { if tags.isEmpty { ContentUnavailableView("No tags", systemImage: "tag") } }
     }
 }
 
@@ -957,6 +934,31 @@ extension View {
     }
 }
 
+/// New note's long press: a note of each kind, and of each of a kind's templates; then Clip
+/// copied link. Watches the store itself: the bar keeps the menu it was given as its page came
+/// in, which at launch is before the vault's kinds are read.
+private struct KindsMenu: View {
+    @ObservedObject var store: PhoneStore
+    let create: (NoteKinds.Kind, URL?) -> Void
+
+    var body: some View {
+        ForEach(store.kinds.offered) { kind in
+            let templates = store.templates(of: kind)
+            if templates.count > 1 {
+                Menu(kind.name, systemImage: kind.shownSymbol) {
+                    ForEach(templates, id: \.url) { template in
+                        Button(template.label) { create(kind, template.url) }
+                    }
+                }
+            } else {
+                Button(kind.name, systemImage: kind.shownSymbol) { create(kind, nil) }
+            }
+        }
+        Divider()
+        Button("Clip copied link", systemImage: "scissors") { store.clipCopiedLink() }
+    }
+}
+
 /// Where a note or a folder can move to: the top level, or any folder but the one it's in (and,
 /// for a folder, not itself or anything inside it).
 struct FolderPicker: View {
@@ -1194,7 +1196,7 @@ private struct FavouritesSection: View {
         switch favourite {
         case .folder(let folder):
             (folder.isEmpty ? "Vault root" : (folder as NSString).lastPathComponent, folder.isEmpty ? "tray" : "folder")
-        case .tag(let tag): (tag, symbol("number.sign.circle", or: "number.circle"))
+        case .tag(let tag): (tag, "tag")
         }
     }
 

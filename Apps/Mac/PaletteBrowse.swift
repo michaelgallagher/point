@@ -76,10 +76,12 @@ enum PaletteBrowse {
         case .allNotes:
             if filter.isEmpty {
                 places("Pinned", model.pins)
+                places("Filters", store.savedFilters(under: nil))
                 places("Types", store.shownSidebarKinds.map { .kind(store.kinds.property, $0.name) })
                 places("Folders", store.specialFolders.map { .folder($0.path) } + model.subplaces(of: .allNotes))
                 if store.showsTagsInSidebar { places("Tags", model.subplaces(of: .tags)) }
             } else {
+                places("Filters", ranked(store.sidebar.filters.map { .saved($0.id) }, by: filter, model: model))
                 places("Types", ranked(store.shownSidebarKinds.map { .kind(store.kinds.property, $0.name) }, by: filter, model: model))
                 let folders = store.specialFolders.map { SidebarPlace.folder($0.path) }
                     + store.sortedFolders(Array(model.folderTree.noteCounts.keys)).map(SidebarPlace.folder)
@@ -92,6 +94,7 @@ enum PaletteBrowse {
             if filter.isEmpty {
                 places("Folders", model.subplaces(of: place))
             } else {
+                places("Filters", ranked(store.savedFilters(under: path), by: filter, model: model))
                 let inside = store.sortedFolders(model.folderTree.noteCounts.keys.filter { $0.hasPrefix(path + "/") })
                 places("Folders", ranked(inside.map(SidebarPlace.folder), by: filter, model: model))
             }

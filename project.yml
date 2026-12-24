@@ -87,6 +87,9 @@ targets:
     sources:
       - path: Apps/iOS
         excludes: [Info.plist]
+      # What both apps share (the rest of the folder is the Mac's icons).
+      - Apps/Shared/Rows.swift
+      - Apps/Shared/RespectsReduceMotion.swift
       # The app icon, the Mac's (Icon Composer: light, dark and tinted).
       - path: Resources/AppIcon.icon
         type: file

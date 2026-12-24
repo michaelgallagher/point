@@ -9,13 +9,12 @@ import VaultKit
 struct NoteEditor: View {
     @EnvironmentObject private var model: VaultModel
     @Environment(\.topBarCover) private var topBarCover
+    @Environment(\.isBelowOtherSide) private var isBelowOtherSide
     @StateObject private var session: EditorSession
     @ObservedObject private var connections: Connections
     @ObservedObject private var reader = Reader.shared
     /// For whether a clip's been read (Mark read, at its end).
     @ObservedObject private var store: VaultStore
-    @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
-    @AppStorage(LinksPlacement.stripHeightKey) private var slideUpHeight = LinksPlacement.defaultStripHeight
     /// View › Show Word Count, kept by the store.
     @AppStorage("showsWordCount") private var showsWordCount = false
     /// The pane it's in, where links clicked in it open.
@@ -28,21 +27,17 @@ struct NoteEditor: View {
         self.paneID = paneID
         self.tabID = tabID
         self.offersTemplates = offersTemplates
-        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory))
+        _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory,
+                                                             versions: model.store.versions, history: model.store.undoHistories.history(for: note.id, in: paneID, of: model),
+                                                             starter: model.store.unwrittenText(note.id), onWritten: { [weak store = model.store] in store?.wrote($0) }))
         connections = model.connections(for: note)
         store = model.store
     }
 
     var body: some View {
         page
-            // In the bottom corner, unless the related notes slide up over it.
             .overlay {
-                WordCountLabel(tally: slidesUp ? nil : session.wordTally, alignment: .bottomTrailing)
-            }
-            // The related notes sliding up over the note's bottom (at the side, the panel is
-            // beside the pane: see `PaneView`). The readout under the properties opens them.
-            .overlay {
-                if linksPlacement == .bottom { RelatedSlideUp(connections: connections, paneID: paneID) }
+                WordCountLabel(tally: session.wordTally, alignment: .bottomTrailing)
             }
             // At the end of a clip not yet read (or waiting in the clippings folder): marking it
             // read, where reading ends.
@@ -66,12 +61,6 @@ struct NoteEditor: View {
             // Closed with edits that couldn't be saved: they're kept, and offered next time.
             if !session.save(leaving: true) { model.store.reportUnsaved(session.note) }
         }
-    }
-
-    /// Whether the related notes are sliding up over the note's bottom.
-    private var slidesUp: Bool {
-        linksPlacement == .bottom && model.isLinksPanelOpen(paneID)
-            && !(connections.isLoaded && connections.related.isEmpty && connections.mentions.isEmpty)
     }
 
     /// Whether the note shows for reading (a clip, not switched to editing).
@@ -108,9 +97,8 @@ struct NoteEditor: View {
                            showsMarkdown: model.showsMarkdown(inPane: paneID), showsInvisibles: model.store.showsInvisibles, textScale: model.textScale, typography: model.store.typography,
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
                            hidesNotes: isReading && reader.showsNotes,
-                           barBelowTitleBar: max(topBarCover - model.topBarHeight, 0),
-                           bottomSpace: slidesUp ? CGFloat(slideUpHeight) + LinksPlacement.inset
-                               : LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
+                           barBelowTitleBar: isBelowOtherSide ? topBarCover : max(topBarCover - model.topBarHeight, 0),
+                           bottomSpace: LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
             } else {
                 Color.clear
             }
@@ -127,6 +115,17 @@ private struct NoteHeader: View {
     @ObservedObject private var reader = Reader.shared
     let paneID: VaultModel.NotePane.ID
     let offersTemplates: Bool
+    /// Counts up as Tab leaves the title, for the chips to take the keyboard.
+    @State private var chipEntries = 0
+    private var showsChips: Bool {
+        isBare || shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID)
+    }
+
+    /// Has no properties to show, so it's offered some. (Not an empty note, which is offered
+    /// templates, nor a list, whose own are shown as the list.)
+    private var isBare: Bool {
+        shownFrontmatter == nil && !model.showsMarkdown(inPane: paneID) && !session.isEmpty && ListDefinition(frontmatter: session.frontmatter) == nil
+    }
 
     /// Read, the header is the title and a byline (authors, site, date, minutes), in the
     /// reader's face: the properties are for editing.
@@ -136,9 +135,12 @@ private struct NoteHeader: View {
         if isReading { readingHeader } else { writingHeader }
     }
 
+    /// Whether the line above the title shows: the note's folders.
+    private var showsPath: Bool { session.note.id.contains("/") }
+
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if session.note.id.contains("/") {
+            if showsPath {
                 PanePath(model: model, note: session.note)
                     .frame(height: 22)
                     .padding(.leading, -PanePath.padding)
@@ -150,7 +152,7 @@ private struct NoteHeader: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
-        .padding(.top, session.note.id.contains("/") ? 10 : 24)
+        .padding(.top, showsPath ? 10 : 24)
         .padding(.bottom, 22)
         .padding(.leading, 5)
         .frame(maxWidth: reader.settings.width, alignment: .leading)
@@ -158,36 +160,59 @@ private struct NoteHeader: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// The note's day, if the line under the title shows it, for the title to leave it out
+    /// (see `VaultStore.leavesDateOutOfHeadings`).
+    private var dayBelow: String? {
+        guard model.store.leavesDateOutOfHeadings, !model.showsMarkdown(inPane: paneID) else { return nil }
+        return shownFrontmatter?.properties.first { $0.key.lowercased() == "date" }?.values.first
+    }
+
     private var writingHeader: some View {
-        VStack(spacing: 0) {
+        let subject = model.store.subject(of: session.note)
+        return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
                 // with the title's, its hover shading reaching out to the left).
-                if session.note.id.contains("/") {
+                if showsPath {
                     PanePath(model: model, note: session.note)
                         .frame(height: 22)
                         .padding(.leading, -PanePath.padding)
                 }
                 // Its file name, which can be edited here to rename the note.
-                TitleField(note: session.note, model: model, toText: { session.focusText() })
+                TitleField(note: session.note, model: model, toText: { session.focusText() }, dayBelow: dayBelow,
+                           toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
+                if !model.showsMarkdown(inPane: paneID), model.describing == session.note.id || DescriptionField.property(of: session.frontmatter) != nil {
+                    DescriptionField(session: session, model: model)
+                        .padding(.top, 1)
+                }
             }
-            .padding(.top, session.note.id.contains("/") ? 10 : 16)
-            .padding(.bottom, shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
+            .padding(.top, showsPath ? 10 : 16)
+            // (In Markdown mode the text is next, with its own room above it.)
+            .padding(.bottom, model.showsMarkdown(inPane: paneID) ? 0 : !isBare && shownFrontmatter == nil ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
             .padding(.horizontal, 28)
             .frame(maxWidth: .infinity)
             // In Markdown mode the properties are in the text, as written, so not shown twice.
             if let frontmatter = shownFrontmatter, !model.showsMarkdown(inPane: paneID) {
-                PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID,
-                                isExpanded: model.store.propertiesOpen[session.note.id] ?? UserDefaults.standard.bool(forKey: "propertiesExpanded"))
+                PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID, entries: chipEntries)
+            }
+            if isBare {
+                PropertyChipsRow(frontmatter: session.frontmatter ?? .none, session: session, entries: chipEntries, isBare: true)
+                    .font(.body)
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
+                    .padding(.leading, 5)
+                    .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .frame(maxWidth: .infinity)
             }
             if let list = ListDefinition(frontmatter: session.frontmatter) {
                 ListPanel(list: list, session: session, model: model, store: model.store, paneID: paneID)
             }
             if shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) {
                 BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
-                RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true)
+                if subject == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true) }
             }
             if offersTemplates, session.isEmpty {
                 TemplateChoices(session: session)
@@ -202,13 +227,15 @@ extension NoteHeader {
     /// (None at all, if that's its only one.)
     var shownFrontmatter: Frontmatter? {
         guard let frontmatter = session.frontmatter else { return nil }
-        // A list's own properties are shown as the list, under them.
+        // A list's own properties are shown as the list, under them, but its picked notes.
         let isList = ListDefinition(frontmatter: frontmatter) != nil
-        guard NoteNames.isDated(session.note.name) || isList else { return frontmatter }
+        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
+        let isPointNamed = title != nil && NoteNames.isPointNamed(session.note.name, title: title)
+        guard isPointNamed || isList else { return frontmatter }
         var shown = frontmatter
         shown.properties.removeAll { property in
-            (NoteNames.isDated(session.note.name) && property.key.lowercased() == "title")
-                || (isList && ListDefinition.isListKey(property.key))
+            (isPointNamed && property.key.lowercased() == "title")
+                || (isList && ListDefinition.isShownAsList(property.key))
         }
         return shown.properties.isEmpty ? nil : shown
     }
@@ -221,11 +248,21 @@ private struct TitleField: View {
     let note: Note
     @ObservedObject var model: VaultModel
     let toText: () -> Void
+    /// The day shown below it: a title that starts with it shows without it, until it's edited.
+    var dayBelow: String?
+    /// Where Tab goes: the properties, or the text.
+    var toNext: (() -> Void)?
     /// Reading: the title's size before text scaling, and its face.
     var size: Double?
     var isSerif = false
     @State private var draft = ""
+    /// Whether what's in the field is the whole title, or an edit of it, not the title as shown.
+    @State private var isWhole = false
     @FocusState private var isEditing: Bool
+
+    private var shown: String { NoteNames.title(note.title, withoutDay: dayBelow) ?? note.title }
+
+    private func rest() { (draft, isWhole) = (shown, false) }
 
     var body: some View {
         TextField("Title", text: $draft, axis: .vertical)
@@ -239,33 +276,46 @@ private struct TitleField: View {
                 commit()
                 toText()
             }
+            .onKeyPress(keys: [.tab]) { press in
+                guard press.modifiers.isEmpty else { return .ignored }
+                commit()
+                (toNext ?? toText)()
+                return .handled
+            }
             .onExitCommand {
-                draft = note.title
+                rest()
                 isEditing = false
             }
             .onChange(of: isEditing) { editing in
-                if !editing { commit() }
+                if !editing {
+                    commit()
+                } else if !isWhole {
+                    if draft == shown { draft = note.title }
+                    isWhole = true
+                }
             }
             .onAppear {
-                draft = note.title
+                rest()
                 guard model.namingNoteID == note.id else { return }
                 model.namingNoteID = nil
                 draft = ""
                 DispatchQueue.main.async { isEditing = true }
             }
-            .onChange(of: note.title) { title in
-                if !isEditing { draft = title }
+            .onChange(of: shown) { _ in
+                if !isEditing { rest() }
             }
             .help("Rename")
     }
 
     private func commit() {
+        // (As shown, without its day, it's not a new name.)
+        guard isWhole else { return rest() }
         // A title on several lines (pasted, say) is one line of a file name. A note Point named
         // can have any title: its name is made from it.
-        let title = NoteNames.isDated(note.name) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        let title = NoteNames.isPointNamed(note.name, title: note.title) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(draft)
         guard !title.isEmpty, title != note.title else {
-            draft = note.title
+            if isEditing { draft = note.title } else { rest() }
             return
         }
         model.rename(note, to: title)
@@ -495,9 +545,10 @@ private struct EditorView: NSViewRepresentable {
     /// How far the top bars reach below the title bar, which the window insets the text from
     /// by itself.
     let barBelowTitleBar: CGFloat
-    /// The room below the text: for the word count, or the related notes sliding up, so the
-    /// note's end can scroll clear of them.
+    /// The room below the text, for the word count.
     let bottomSpace: CGFloat
+    /// The room kept clear at the text's right for the margin laid over it.
+    @Environment(\.marginReserve) private var marginReserve
 
     func makeNSView(context: Context) -> NSScrollView {
         let (scrollView, textView) = MarkdownTextView.makeScrollable()
@@ -507,6 +558,7 @@ private struct EditorView: NSViewRepresentable {
         textView.readingDivider = ReaderNotes.marker
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        textView.trailingReserve = marginReserve
         // The keyboard stays in the list after picking a note there, and with two sides it
         // stays with the side being worked on (an editor on the other side, rebuilt when the
         // window splits, mustn't take it).
@@ -566,6 +618,7 @@ private struct EditorView: NSViewRepresentable {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak textView] in textView?.alphaValue = 1 }
         header.sizingOptions = [] // The editor sizes it: the full width, at the height it reports.
         textView.headerView = header
+        updateSubject(of: textView)
         let noteID = session.note.id
         textView.onOpenLink = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID) }
         textView.onOpenLinkInNewTab = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID, as: .newTab) }
@@ -721,11 +774,47 @@ private struct EditorView: NSViewRepresentable {
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        updateSubject(of: textView)
+        if textView.trailingReserve != marginReserve {
+            // The margin coming or going: the text is laid out where it'll be, once, and slides
+            // there from where it was.
+            let before = textView.textContainerOrigin.x
+            textView.trailingReserve = marginReserve
+            let moved = before - textView.textContainerOrigin.x
+            if abs(moved) > 1, textView.window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                // (An editor only just made drops this, and its text is simply in place.)
+                textView.layer?.add(SidebarSplitController.slide(from: moved), forKey: "margin")
+            }
+            Trace.mark("margin room \(Int(marginReserve)), text slides from \(Int(moved)), layer \(textView.layer != nil)")
+        }
         // A note added, renamed or removed can change which links lead anywhere.
         if context.coordinator.notesGeneration != model.store.notesGeneration {
             context.coordinator.notesGeneration = model.store.notesGeneration
             textView.restyleAll()
         }
+    }
+
+    /// Below a person's own text, their notes; and where the text would be, while
+    /// there's none, what it's for.
+    private func updateSubject(of textView: MarkdownTextView) {
+        guard !isReading, model.store.subject(of: session.note) != nil else {
+            if textView.footerView != nil { (textView.footerView, textView.footerHeight) = (nil, 0) }
+            return
+        }
+                guard textView.footerView == nil else { return }
+        // Once the note itself is showing, so a long list doesn't hold it up.
+        guard textView.headerHeight > 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak textView] in
+                if let textView, textView.window != nil { updateSubject(of: textView) }
+            }
+            return
+        }
+        let list = InNoteHostingView(rootView: SubjectNotesHost(model: model, note: session.note, paneID: paneID) { [weak textView] height in
+            textView?.footerHeight = height
+        })
+        list.sizingOptions = []
+        textView.footerView = list
+        Trace.mark("notes listed below \(session.note.title)")
     }
 
     /// For reading (the reader's type, face and width, and no typing) or for writing.

@@ -103,6 +103,8 @@ final class SidebarSplitController: NSSplitViewController {
     /// The sidebar button, in place of the split view's own toggle, so it shows and hides the
     /// sidebar as ⌘S does.
     var onToggle: (() -> Void)?
+    /// The notes' width now, sidebar aside.
+    var notesWidth: CGFloat { isViewLoaded ? detailHost.view.bounds.width : 0 }
     /// The narrowest each side of a split of the notes can be (see `VaultModel`).
     var notesSplitMinimums: (() -> (main: CGFloat, side: CGFloat))?
     /// The sidebar hidden (true) or shown by dragging its divider.
@@ -119,7 +121,8 @@ final class SidebarSplitController: NSSplitViewController {
     /// The width the sidebar will show at, whenever it changes (the window's minimum follows it).
     var sidebarWidthChanged: ((CGFloat) -> Void)?
     private var reportedWidth: CGFloat?
-    private static let duration: TimeInterval = 0.25
+    /// (With Reduce Motion on, as good as at once: what waits for its end still gets it.)
+    static var duration: TimeInterval { Motion.isReduced ? 0.01 : 0.25 }
 
     /// While a resize or collapse is animating (the window's resize notifications are then
     /// this's own).
@@ -159,6 +162,8 @@ final class SidebarSplitController: NSSplitViewController {
         applyWidths()
         NotificationCenter.default.addObserver(self, selector: #selector(splitViewResized(_:)),
                                                name: NSSplitView.didResizeSubviewsNotification, object: splitView)
+        NotificationCenter.default.addObserver(self, selector: #selector(windowEndedLiveResize(_:)),
+                                               name: NSWindow.didEndLiveResizeNotification, object: nil)
         // A drag of the divider ends with the mouse's release.
         mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
             self?.widthAtDragStart = nil
@@ -259,6 +264,29 @@ final class SidebarSplitController: NSSplitViewController {
         sidebarItem.maximumThickness = widths.max
         if sidebarItem.isCollapsed { rest() } else { splitView.setPosition(savedWidth, ofDividerAt: 0) }
         reportWidth()
+        // Changed as the window is resized by hand (its width class changing the layout), the
+        // split view's own layout for the resize can undo the new position, leaving two
+        // columns at one column's width: so again once that pass is over, and when the
+        // resize ends.
+        DispatchQueue.main.async { [weak self] in self?.settleWidth() }
+        widthToSettle = true
+    }
+
+    /// Whether the sidebar's width was just changed for a new layout, and may need setting again
+    /// at the end of a resize of the window by hand (see `applyWidths`).
+    private var widthToSettle = false
+
+    /// Puts the shown sidebar at its width for the layout in use, if it isn't.
+    private func settleWidth() {
+        guard isViewLoaded, !isResizing, !sidebarItem.isCollapsed, let shown = shownWidth else { return }
+        if shown != savedWidth { splitView.setPosition(savedWidth, ofDividerAt: 0) }
+        if !(view.window?.inLiveResize ?? false) { widthToSettle = false }
+    }
+
+    @objc private func windowEndedLiveResize(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === view.window else { return }
+        if widthToSettle { settleWidth() }
+        widthToSettle = false
     }
 
     private func reportWidth() {
@@ -301,7 +329,10 @@ final class SidebarSplitController: NSSplitViewController {
         placeSidebarButton()
         placeDividerGrip()
         guard !isResizing else { return }
-        let isDragging = NSEvent.pressedMouseButtons & 1 != 0
+        // The divider being dragged: the mouse down, but not on the window's edge (resizing the
+        // window, the split view's widths aren't chosen, and a layout change on the way was
+        // kept as if they were).
+        let isDragging = NSEvent.pressedMouseButtons & 1 != 0 && !(view.window?.inLiveResize ?? false)
         if isDragging, widthAtDragStart == nil, !sidebarItem.isCollapsed { widthAtDragStart = savedWidth }
         // Hidden or shown by dragging the divider, not by this: the contents rest at the
         // sidebar's size while hidden, and fill it again once it's dragged open (they stayed at
@@ -680,13 +711,18 @@ final class ResizeGrip: NSView {
     /// Only shows the pointer, leaving the clicks to the views beneath (a split view, which
     /// runs its own drag).
     var passesClicksThrough = false
+    /// Over a divider between two views one above the other, dragged up and down.
+    var isAcross = false { didSet { if isAcross != oldValue { window?.invalidateCursorRects(for: self) } } }
+    private var pointer: NSCursor { isAcross ? .resizeUpDown : .resizeLeftRight }
+    /// Along the way it drags, growing to the right or down.
+    private func place(_ event: NSEvent) -> CGFloat { isAcross ? -event.locationInWindow.y : event.locationInWindow.x }
     /// The drag: how far the pointer has moved from the press, and whether it's the press
     /// (zero) or a move.
     var onDrag: ((_ distance: CGFloat, _ isStart: Bool) -> Void)?
     private var start: CGFloat = 0
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .resizeLeftRight)
+        addCursorRect(bounds, cursor: pointer)
     }
 
     override func updateTrackingAreas() {
@@ -699,35 +735,38 @@ final class ResizeGrip: NSView {
         passesClicksThrough ? nil : super.hitTest(point)
     }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseEntered(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
-    override func mouseMoved(with event: NSEvent) { NSCursor.resizeLeftRight.set() }
+    override func cursorUpdate(with event: NSEvent) { pointer.set() }
+    override func mouseEntered(with event: NSEvent) { pointer.set() }
+    override func mouseMoved(with event: NSEvent) { pointer.set() }
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        start = event.locationInWindow.x
+        start = place(event)
         onDrag?(0, true)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        NSCursor.resizeLeftRight.set()
-        onDrag?(event.locationInWindow.x - start, false)
+        pointer.set()
+        onDrag?(place(event) - start, false)
     }
 }
 
 /// A `ResizeGrip` in SwiftUI.
 struct ResizeGripView: NSViewRepresentable {
+    var isAcross = false
     let onDrag: (_ distance: CGFloat, _ isStart: Bool) -> Void
 
     func makeNSView(context: Context) -> ResizeGrip {
         let grip = ResizeGrip()
         grip.onDrag = onDrag
+        grip.isAcross = isAcross
         return grip
     }
 
     func updateNSView(_ grip: ResizeGrip, context: Context) {
         grip.onDrag = onDrag
+        grip.isAcross = isAcross
     }
 }
 
@@ -864,9 +903,12 @@ final class SidebarContainer: NSViewController {
 /// The sidebar button: a round glass button, as the system's was.
 struct SidebarButton: View {
     let action: () -> Void
+    /// Watched, to name the shortcut as it is now.
+    @ObservedObject private var shortcuts = ShortcutStore.shared
 
     var body: some View {
-        BarButton("Sidebar", systemImage: "sidebar.left", help: "Show or hide the sidebar (⌘S)", fontSize: TopBar.sidebarIconFontSize, action: action)
+        BarButton("Sidebar", systemImage: "sidebar.left",
+                  help: "Show or hide the sidebar" + (shortcuts.label(for: .toggleNoteList).map { " (\($0))" } ?? ""), fontSize: TopBar.sidebarIconFontSize, action: action)
             .ignoresSafeArea() // Placed exactly, in the title bar.
     }
 }

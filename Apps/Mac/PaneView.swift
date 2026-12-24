@@ -9,12 +9,15 @@ import VaultKit
 struct PaneView: View {
     @EnvironmentObject private var model: VaultModel
     let paneID: VaultModel.NotePane.ID
+    /// Below the split's other side, so its bar isn't in the window's title bar.
+    var isBelow = false
     /// Where a tab dragged over the page would go.
     @State private var dropZone: PaneDropZone?
     /// This side's width, so the links panel leaves the note room.
     @State private var paneWidth: CGFloat = 0
 
     @AppStorage(LinksPlacement.key) private var linksPlacement = LinksPlacement.defaultValue
+    @ObservedObject private var widths = Widths.shared
     /// For your notes beside a clip being read.
     @ObservedObject private var reader = Reader.shared
     /// The note being read here, once loaded: its notes panel edits it.
@@ -26,17 +29,18 @@ struct PaneView: View {
     var body: some View {
         if let index = model.paneIndex(paneID) {
             let pane = model.panes[index]
-            let linksNote = linksPanelNote(pane)
-            // With the links panel open, this side is narrower, its bar and all, so the
-            // note is laid out at its width from the start, even moving from note to note.
+            let marginFits = self.marginFits(pane)
+            let marginNote = marginFits && model.showsMargin(inPane: paneID) ? model.note(pane.tab.noteID) : nil
+            // The margin is part of the page, under the side's top bar with the note; your
+            // notes beside a clip are a panel beside it, making the side narrower, bar and all.
             HStack(spacing: 0) {
                 if #available(macOS 26, *) {
-                    page(pane, index: index, underBar: TopBar.cover(for: pane, in: model))
+                    pageWithMargin(pane, index: index, underBar: TopBar.cover(for: pane, in: model), marginNote: marginNote, marginFits: marginFits)
                         .overlay(alignment: .top) { PaneTabBar(pane: pane, paneIndex: index) }
                 } else {
                     VStack(spacing: 0) {
                         PaneTabBar(pane: pane, paneIndex: index)
-                        page(pane, index: index, underBar: 0)
+                        pageWithMargin(pane, index: index, underBar: 0, marginNote: marginNote, marginFits: marginFits)
                     }
                 }
                 // Your notes, while reading: as the related notes, beside the side.
@@ -44,12 +48,19 @@ struct PaneView: View {
                     ReaderNotesSidePanel(session: readerNotes?.session, roomBeside: paneWidth)
                         .transition(.move(edge: .trailing))
                 }
-                if let linksNote {
-                    LinksSidePanel(connections: model.connections(for: linksNote), paneID: paneID, roomBeside: paneWidth)
-                        .transition(.move(edge: .trailing))
-                }
             }
             .onPreferenceChange(ReaderNotesSessionKey.self) { readerNotes = $0 }
+            // Whether the margin has room beside the text, for what shows and hides it; and
+            // once it has, or another note's here, it's no longer over the note.
+            // (By side too: merging a split puts a new one in this view, with the same room.)
+            .onChange(of: MarginRoomKey(pane: paneID, fits: marginFits), initial: true) { old, new in
+                if old.pane != new.pane { model.sidesWithMarginRoom.remove(old.pane) }
+                if new.fits { model.sidesWithMarginRoom.insert(new.pane) } else { model.sidesWithMarginRoom.remove(new.pane) }
+                if new.fits, model.marginOverNote == new.pane { model.marginOverNote = nil }
+            }
+            .onChange(of: [pane.tab.id.uuidString, pane.tab.noteID ?? ""]) {
+                if model.marginOverNote == paneID { model.marginOverNote = nil }
+            }
             .onAppear { if let shows = readerNotesDecision(pane) { showsReaderNotes = shows } }
             .onChange(of: readerNotesDecision(pane)) { if let shows = $0 { showsReaderNotes = shows } }
             .clipped()
@@ -61,19 +72,48 @@ struct PaneView: View {
                     }
                     .onChange(of: geometry.size.width) { paneWidth = $0 }
                     .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
+                    // Another side in the same place, as when the last session's tabs come back.
+                    .onChange(of: paneID) { model.paneFrames[$0] = geometry.frame(in: .global) }
             })
-            .animation(LinksSidePanel.animation, value: linksNote != nil)
-            .animation(LinksSidePanel.animation, value: showsReaderNotes)
+            .animation(SidePanel.animation, value: showsReaderNotes)
             #if DEBUG
             .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
             #endif
         }
     }
 
-    /// The note whose links show beside this side, if the panel's open: only for a note.
-    private func linksPanelNote(_ pane: VaultModel.NotePane) -> Note? {
-        guard linksPlacement == .side, model.isLinksPanelOpen(paneID) else { return nil }
-        return model.note(pane.tab.noteID)
+    /// A side, and whether the margin has room in it.
+    private struct MarginRoomKey: Equatable {
+        let pane: VaultModel.NotePane.ID
+        let fits: Bool
+    }
+
+    /// Whether this side has room for the note's margin beside its text, no narrower than
+    /// `Widths.narrowestText`: only for a note, and not while your notes on a clip show beside it.
+    private func marginFits(_ pane: VaultModel.NotePane) -> Bool {
+        linksPlacement == .margin && !showsReaderNotes && paneWidth > 0
+            && widths.marginFits(in: paneWidth) && model.note(pane.tab.noteID) != nil
+    }
+
+    /// The page, with the note's margin over its right if it shows (see `RelatedMargin`). The
+    /// editor is told: to keep its text clear of it, the text and margin centred together; and
+    /// whether the margin fits, so the readout under its properties shows or hides the margin
+    /// rather than opening the list over the note.
+    private func pageWithMargin(_ pane: VaultModel.NotePane, index: Int, underBar: CGFloat, marginNote: Note?, marginFits: Bool) -> some View {
+        let connections = marginNote.map { model.connections(for: $0) }
+        return MarginRoom(content: connections?.marginContent ?? .none) { hasContent in
+            let reserve = connections != nil && hasContent ? RelatedMargin.reserve : 0
+            // The room either side of the text and margin together, as the editor works it out;
+            // the same while the margin fades out, so it goes from where it was.
+            let side = max(RelatedMargin.minimumSide, ((paneWidth - RelatedMargin.reserve - CGFloat(model.store.textColumnWidth)) / 2).rounded())
+            page(pane, index: index, underBar: underBar)
+                .environment(\.marginFits, marginFits)
+                .environment(\.marginReserve, reserve)
+                .overlay { MarginPanel(connections: connections, paneID: paneID, edgeInset: side) }
+                .overlay {
+                    MarginOverNote(connections: linksPlacement == .off || marginFits ? nil : model.note(pane.tab.noteID).map(model.connections(for:)), paneID: paneID)
+                }
+        }
     }
 
     /// Whether your notes show beside the note: while it's read, unless they're hidden. Nil for
@@ -93,10 +133,14 @@ struct PaneView: View {
                 // top bar laid over the page went with the note, and was made afresh (its tabs'
                 // scrolling and all) every time the note changed.
                 ZStack {
-                    if let note = model.note(pane.tab.noteID) {
+                    if let note = model.shownNote(pane.tab.noteID) {
                         NoteEditor(note: note, model: model, paneID: paneID, tabID: pane.tab.id, offersTemplates: note.id == model.freshNoteID)
                             .environment(\.topBarCover, underBar)
+                            .environment(\.isBelowOtherSide, isBelow)
                             .id(paneID.uuidString + note.id)
+                    } else if let tag = model.shownTag(pane.tab.noteID) {
+                        TagPage(model: model, store: model.store, tag: tag, paneID: paneID, underBar: underBar)
+                            .id(paneID.uuidString + tag.lowercased())
                     } else if let image = model.store.image(pane.tab.noteID) {
                         ImageViewer(image: image)
                             .padding(.top, underBar)
@@ -110,13 +154,13 @@ struct PaneView: View {
                 }
                 // A tab dragged onto one half of the page splits the window; onto the other
                 // side's page, it moves there.
-                .overlay { PaneDropHighlight(zone: dropZone) }
+                .overlay { PaneDropHighlight(zone: dropZone, isStacked: model.stacksSplit) }
                 .background(TabDropArea { id, point, size in
-                    dropZone = id.flatMap { PaneDropZone(tab: $0, overPane: index, x: point.x, width: size.width, in: model) }
+                    dropZone = id.flatMap { PaneDropZone(tab: $0, overPane: index, at: point, in: size, model: model) }
                     return dropZone != nil
                 } drop: { id, point, size in
                     dropZone = nil
-                    guard let zone = PaneDropZone(tab: id, overPane: index, x: point.x, width: size.width, in: model) else { return false }
+                    guard let zone = PaneDropZone(tab: id, overPane: index, at: point, in: size, model: model) else { return false }
                     zone.drop(id, onPane: index, in: model)
                     return true
                 })
@@ -126,12 +170,20 @@ struct PaneView: View {
 extension EnvironmentValues {
     /// How much of a note's page the see-through top bars cover.
     @Entry var topBarCover: CGFloat = 0
+    /// Whether the note is in a split's lower side, away from the window's title bar.
+    @Entry var isBelowOtherSide = false
+    /// Whether the note's side has room for its margin (see `RelatedMargin`).
+    @Entry var marginFits = false
+    /// The room the note's text keeps clear at its right for the margin.
+    @Entry var marginReserve: CGFloat = 0
 }
 
 /// The right side of a split, in a view of its own (so a layer of its own), which slides in
 /// as the split opens: from the window's edge, or from where its note was.
 struct SlidingSide<Content: View>: NSViewRepresentable {
     let slideOffset: CGFloat?
+    /// Below the other side, not beside it.
+    let isStacked: Bool
     let content: Content
 
     func makeNSView(context: Context) -> SideHostingView {
@@ -141,19 +193,22 @@ struct SlidingSide<Content: View>: NSViewRepresentable {
         if #available(macOS 13.3, *) { view.safeAreaRegions = [] }
         view.wantsLayer = true
         view.slideOffset = slideOffset
+        view.isStacked = isStacked
         return view
     }
 
     func updateNSView(_ view: SideHostingView, context: Context) {
         view.rootView = AnyView(content)
+        view.isStacked = isStacked
     }
 }
 
 /// Starts its slide once it has its size, before it's first drawn. Draws the dividing line
-/// at its leading edge, so the line slides in with it: a layer above everything in it (drawn
+/// at its leading edge (its top, below the other side), so the line slides in with it: a layer above everything in it (drawn
 /// by SwiftUI, the line went under the note's editor).
 final class SideHostingView: NSHostingView<AnyView> {
     var slideOffset: CGFloat?
+    var isStacked = false { didSet { if isStacked != oldValue { needsLayout = true } } }
     private let line: CALayer = {
         let line = CALayer()
         line.zPosition = 1000
@@ -177,7 +232,8 @@ final class SideHostingView: NSHostingView<AnyView> {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        line.frame = NSRect(x: 0, y: 0, width: 1, height: bounds.height)
+        let top = layer?.isGeometryFlipped == true || isFlipped ? 0 : bounds.height - 1
+        line.frame = isStacked ? NSRect(x: 0, y: top, width: bounds.width, height: 1) : NSRect(x: 0, y: 0, width: 1, height: bounds.height)
         CATransaction.commit()
         guard let offset = slideOffset, bounds.width > 0, let layer else { return }
         slideOffset = nil
@@ -185,13 +241,16 @@ final class SideHostingView: NSHostingView<AnyView> {
     }
 }
 
-/// Two views side by side with a divider to drag between them. Unlike HSplitView, it
+/// Two views side by side with a divider to drag between them, or one above the other where
+/// they'd be too narrow (`stacks`). Unlike HSplitView, it
 /// takes only the width it's offered, so it never squeezes the sidebar.
 struct SideBySide<Main: View, Side: View>: View {
     let main: Main
-    let side: Side
+    private let side: (_ isStacked: Bool) -> Side
     /// How much of the width the left side gets.
     @AppStorage private var fraction: Double
+    /// And of the height, the top one.
+    @AppStorage private var heightFraction: Double
     /// The narrowest each side can be.
     private let minimumWidths: (main: CGFloat, side: CGFloat)
     /// False for the left side alone, filling the width: the same view as when there are two,
@@ -200,16 +259,22 @@ struct SideBySide<Main: View, Side: View>: View {
     /// The side draws the dividing line at its leading edge (so the line moves with it, as the
     /// notes' right side slides in); here there's only the grip to drag.
     private let sideDrawsDivider: Bool
+    /// Whether they go one above the other, in a width.
+    private let stacks: (CGFloat) -> Bool
+    /// The least height of each, one above the other.
+    private static var minimumHeights: (main: CGFloat, side: CGFloat) { (150, 150) }
     /// The left side's width when the divider was picked up.
     @State private var dragStart: CGFloat = 0
 
     /// Kept as a fraction of the width under `key` (`fraction` until dragged), so each side
     /// keeps its share as the whole grows or shrinks.
     init(key: String = "sideBySideFraction", fraction: Double = 0.5, minimumWidths: (main: CGFloat, side: CGFloat) = (240, 240),
-         showsSide: Bool = true, sideDrawsDivider: Bool = false, @ViewBuilder main: () -> Main, @ViewBuilder side: () -> Side) {
+         showsSide: Bool = true, sideDrawsDivider: Bool = false, stacks: @escaping (CGFloat) -> Bool = { _ in false }, @ViewBuilder main: () -> Main, @ViewBuilder side: @escaping (_ isStacked: Bool) -> Side) {
         self.main = main()
-        self.side = side()
+        self.side = side
         _fraction = AppStorage(wrappedValue: fraction, key)
+        _heightFraction = AppStorage(wrappedValue: 0.5, key + "Stacked")
+        self.stacks = stacks
         self.minimumWidths = minimumWidths
         self.showsSide = showsSide
         self.sideDrawsDivider = sideDrawsDivider
@@ -217,32 +282,37 @@ struct SideBySide<Main: View, Side: View>: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let width = geometry.size.width
-            let mainWidth = showsSide ? clamp(width * fraction, in: width) : width
-            HStack(spacing: 0) {
+            let isStacked = stacks(geometry.size.width)
+            // Along the way they're laid out: across, or down.
+            let length = isStacked ? geometry.size.height : geometry.size.width
+            let minimums = isStacked ? Self.minimumHeights : minimumWidths
+            let mainLength = showsSide ? Self.clamp(length * (isStacked ? heightFraction : fraction), in: length, minimumWidths: minimums) : length
+            // One layout for both, so the views stay as they are as it changes from one to the other.
+            let layout = isStacked ? AnyLayout(VStackLayout(spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))
+            layout {
                 main
-                    .frame(width: mainWidth)
+                    .frame(width: isStacked ? geometry.size.width : mainLength, height: isStacked ? mainLength : geometry.size.height)
                 if showsSide {
                     // The line (unless the side draws it, so it moves with the side).
                     Divider()
                         .opacity(sideDrawsDivider ? 0 : 1)
-                        .frame(width: sideDrawsDivider ? 0 : nil)
-                    side
-                        .frame(maxWidth: .infinity)
+                        .frame(width: sideDrawsDivider ? 0 : nil, height: sideDrawsDivider ? 0 : nil)
+                    side(isStacked)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             // The grip, over the line and either side of it, above everything (an AppKit view,
             // so the editors either side don't take the pointer, as they did from a SwiftUI one).
             .overlay(alignment: .topLeading) {
                 if showsSide {
-                    ResizeGripView { distance, isStart in
-                        if isStart { dragStart = mainWidth }
-                        guard width > 0 else { return }
-                        fraction = clamp(dragStart + distance, in: width) / width
+                    ResizeGripView(isAcross: isStacked) { distance, isStart in
+                        if isStart { dragStart = mainLength }
+                        guard length > 0 else { return }
+                        let share = Self.clamp(dragStart + distance, in: length, minimumWidths: minimums) / length
+                        if isStacked { heightFraction = share } else { fraction = share }
                     }
-                    .frame(width: ResizeGrip.width)
-                    .frame(maxHeight: .infinity)
-                    .offset(x: mainWidth - ResizeGrip.width / 2)
+                    .frame(width: isStacked ? geometry.size.width : ResizeGrip.width, height: isStacked ? ResizeGrip.width : geometry.size.height)
+                    .offset(x: isStacked ? 0 : mainLength - ResizeGrip.width / 2, y: isStacked ? mainLength - ResizeGrip.width / 2 : 0)
                 }
             }
         }
@@ -252,10 +322,6 @@ struct SideBySide<Main: View, Side: View>: View {
     static func mainWidth(in width: CGFloat, minimumWidths: (main: CGFloat, side: CGFloat)) -> CGFloat {
         let fraction = UserDefaults.standard.object(forKey: "sideBySideFraction") as? Double ?? 0.5
         return clamp(width * fraction, in: width, minimumWidths: minimumWidths)
-    }
-
-    private func clamp(_ x: CGFloat, in width: CGFloat) -> CGFloat {
-        Self.clamp(x, in: width, minimumWidths: minimumWidths)
     }
 
     private static func clamp(_ x: CGFloat, in width: CGFloat, minimumWidths: (main: CGFloat, side: CGFloat)) -> CGFloat {

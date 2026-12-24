@@ -8,9 +8,14 @@ public enum Clipping {
     /// The names a kind for clips may have.
     public static let kindNames = ["Media", "Clipping", "Clippings", "Clip", "Web clip", "Article"]
     /// Where clips go when the vault has no kind for them.
-    public static let defaultFolder = "Clippings"
-    /// Where a clip is filed once it's read.
+    public static let defaultFolder = "Sources"
+    /// Where a clip is filed once it's read, in a vault whose new clips go somewhere else.
     public static let readFolder = "Sources"
+    /// Whether a clip in `folder` is waiting to be filed once read: it's where new clips go
+    /// (`clippings`), and that isn't already where read ones are kept.
+    public static func isWaiting(in folder: String, clippings: String) -> Bool {
+        folder == clippings && clippings.caseInsensitiveCompare(readFolder) != .orderedSame
+    }
     /// The property saying when a clip was read.
     public static let readProperty = "read"
 
