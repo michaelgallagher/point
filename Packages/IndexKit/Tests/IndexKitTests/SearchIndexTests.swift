@@ -189,6 +189,45 @@ struct SearchTests {
     /// From the review of 27 October: a note that couldn't be read (for a moment, as while
     /// iCloud writes it) was indexed as empty with its new date, and dropped out of search
     /// until it next changed. It keeps what was indexed, and is tried again.
+    /// As a script that changes many notes but keeps their edited dates does.
+    @Test func aNoteChangedWithItsDatePutBackIsReadAgain() async throws {
+        var vault = try await Fixture(files)
+        defer { vault.cleanUp() }
+        let url = vault.root.appendingPathComponent("Garden.md")
+        let date = try #require(FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date)
+        try Data("---\ntags: [allotment]\n---\nPlanted peas.".utf8).write(to: url)
+        try FileManager.default.setAttributes([.modificationDate: vault.notes.first { $0.id == "Garden.md" }?.modified ?? date], ofItemAtPath: url.path)
+        vault.notes = try VaultScanner.scan(vault.root)
+        #expect(try await vault.index.update(notes: vault.notes) == 1)
+        #expect(try await vault.titles("#allotment") == ["Garden"])
+        // And only then.
+        #expect(try await vault.index.update(notes: VaultScanner.scan(vault.root)) == 0)
+        // The scan that looks only at what's changed finds the same size.
+        for note in vault.notes {
+            let quick = try #require(VaultScanner.note(id: note.id, at: note.url))
+            #expect(quick.size == note.size && note.size != nil)
+            #expect(abs(quick.modified.timeIntervalSince(note.modified)) < 0.001)
+        }
+    }
+
+    @Test func anIndexWithoutSizesIsReadAgainButKeepsWhatsNotHere() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("IndexKit-\(UUID().uuidString).sqlite")
+        let vault = try await Fixture(files, indexURL: file)
+        defer { vault.cleanUp(); try? FileManager.default.removeItem(at: file) }
+        do {
+            let db = try Database(url: file)
+            try db.execute("ALTER TABLE notes DROP COLUMN size; UPDATE meta SET value = '8' WHERE key = 'version'")
+        }
+        let upgraded = try SearchIndex(url: file)
+        // One of them is only in iCloud now: found by its text all the same.
+        let notes = vault.notes.map { note in
+            note.id == "Recipes.md" ? Note(id: note.id, url: note.url, title: note.title, modified: note.modified, created: note.created, isDownloaded: false) : note
+        }
+        #expect(try await upgraded.update(notes: notes) == files.count - 1)
+        #expect(try await upgraded.search("chocolate").map(\.title) == ["Recipes"])
+        #expect(try await upgraded.update(notes: notes) == 0)
+    }
+
     @Test func aNoteThatCantBeReadKeepsItsEntryAndIsTriedAgain() async throws {
         var vault = try await Fixture(files)
         defer { vault.cleanUp() }

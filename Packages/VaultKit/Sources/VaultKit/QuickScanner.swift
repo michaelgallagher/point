@@ -128,7 +128,8 @@ extension VaultScanner {
         let created = info.st_birthtimespec.tv_sec > 0 ? date(info.st_birthtimespec) : modified
         return Note(id: id, url: url,
                     title: NoteNames.shownTitle(name: String(url.lastPathComponent.dropLast(3)), url: url, isDownloaded: isDownloaded),
-                    modified: modified, created: created, isDownloaded: isDownloaded)
+                    modified: modified, created: created, isDownloaded: isDownloaded,
+                    size: isDownloaded ? Int(info.st_size) : nil)
     }
 
     private static func date(_ time: timespec) -> Date {

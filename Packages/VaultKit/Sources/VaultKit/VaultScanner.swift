@@ -5,10 +5,10 @@ public enum VaultScanner {
     #if os(iOS)
     // On iOS a note iCloud hasn't downloaded keeps its own name (no `.icloud` placeholder), so
     // only its download status tells.
-    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey, .creationDateKey,
+    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey,
                                                     .ubiquitousItemDownloadingStatusKey]
     #else
-    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey, .creationDateKey]
+    private static let keys: Set<URLResourceKey> = [.isDirectoryKey, .contentModificationDateKey, .creationDateKey, .fileSizeKey]
     #endif
 
     /// Scans `root` recursively. Folders whose names start with a dot (`.obsidian`, `.trash`,
@@ -80,7 +80,8 @@ public enum VaultScanner {
                 title: NoteNames.shownTitle(name: String(fileName.dropLast(3)), url: fileURL, isDownloaded: isDownloaded),
                 modified: modified,
                 created: values?.creationDate ?? modified,
-                isDownloaded: isDownloaded
+                isDownloaded: isDownloaded,
+                size: isDownloaded ? values?.fileSize : nil
             ))
         }
         return Scan(notes: notes, folders: folders, images: images)

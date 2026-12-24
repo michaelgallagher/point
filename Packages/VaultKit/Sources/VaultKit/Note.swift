@@ -16,8 +16,11 @@ public struct Note: Identifiable, Hashable, Sendable {
     public let created: Date
     /// False when iCloud has evicted the file and only a placeholder is on disk.
     public let isDownloaded: Bool
+    /// Its file's size when it was found, if it was: a file changed by something that puts its
+    /// date back is still seen to have changed.
+    public let size: Int?
 
-    public init(id: String, url: URL, title: String, modified: Date, created: Date, isDownloaded: Bool) {
+    public init(id: String, url: URL, title: String, modified: Date, created: Date, isDownloaded: Bool, size: Int? = nil) {
         self.id = id
         self.url = url
         self.title = title
@@ -26,6 +29,7 @@ public struct Note: Identifiable, Hashable, Sendable {
         self.modified = modified
         self.created = created
         self.isDownloaded = isDownloaded
+        self.size = size
     }
 }
 
