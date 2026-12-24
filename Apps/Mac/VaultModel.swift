@@ -246,14 +246,12 @@ final class VaultModel: ObservableObject {
         listSelection = []
         guard !trashed.isEmpty else { return }
         // One undo for all of them, from the notice or ⌘Z, whichever comes first.
-        let token = TrashUndoToken()
-        let undoManager = NSApp.keyWindow?.undoManager
-        let undo = { [weak self, weak undoManager] in
-            undoManager?.removeAllActions(withTarget: token)
-            self?.putBack(trashed)
+        let undo = { [weak self] in
+            guard let self else { return }
+            putBack(trashed)
         }
-        undoManager?.registerUndo(withTarget: token) { _ in undo() }
-        undoManager?.setActionName("Move to Trash")
+        undoableTrash = (undo, edits)
+        closedTab = nil
         store.undoTrash = undo
         let text = trashed.count == 1 ? "Moved “\(trashed[0].title)” to the trash"
             : "Moved \(trashed.count) notes to the trash"
@@ -269,13 +267,13 @@ final class VaultModel: ObservableObject {
         let tabs: [NoteTab.ID]
     }
 
-    /// What an undo of one move to the trash is registered with, to take it back off the undo
-    /// stack once the notice's Undo has been used instead.
-    private final class TrashUndoToken {}
+    /// Puts back the last notes moved to the trash; and the edits made here by then.
+    private var undoableTrash: (undo: () -> Void, edits: Int)?
 
     /// Puts notes back from the trash, each into the tabs it showed in if they're still blank.
     private func putBack(_ trashed: [TrashedNote]) {
         store.undoTrash = nil
+        undoableTrash = nil
         if store.vaultChangeNotice?.undoesTrash == true { store.vaultChangeNotice = nil }
         Task {
             let ids = await store.putBack(trashed: trashed.map(\.name))
@@ -964,6 +962,47 @@ final class VaultModel: ObservableObject {
         return true
     }
 
+    /// ⌘Z: a field being typed in undoes its own typing. Otherwise, the last thing done here is
+    /// undone: a tab closed, notes moved to the trash, or typing in the note being worked on;
+    /// and once that note has nothing more to undo, notes moved to the trash before it. False if
+    /// there's nothing.
+    func undo() -> Bool {
+        if reopenClosedTab() { return true }
+        if let field = Self.fieldWithOwnUndo, field.undoManager?.canUndo == true { return false }
+        if let undoableTrash, undoableTrash.edits == edits {
+            undoableTrash.undo()
+            return true
+        }
+        if let history = historyInUse, history.canUndo, let view = history.view {
+            view.undo(nil)
+            return true
+        }
+        guard let undoableTrash else { return false }
+        undoableTrash.undo()
+        return true
+    }
+
+    /// ⇧⌘Z, for the note being worked on.
+    func redo() -> Bool {
+        if let field = Self.fieldWithOwnUndo, field.undoManager?.canRedo == true { return false }
+        guard let history = historyInUse, history.canRedo, let view = history.view else { return false }
+        view.redo(nil)
+        return true
+    }
+
+    /// The text field, or other text that isn't a note, being typed in.
+    private static var fieldWithOwnUndo: NSTextView? {
+        guard let text = NSApp.keyWindow?.firstResponder as? NSTextView, !(text.undoManager is NoteHistory) else { return nil }
+        return text
+    }
+
+    /// The undo of the note with the keyboard, or else the one on the side being worked on.
+    private var historyInUse: NoteHistory? {
+        if let history = NSApp.keyWindow?.firstResponder?.undoManager as? NoteHistory { return history }
+        guard panes.indices.contains(activePane), let note = panes[activePane].tab.noteID else { return nil }
+        return store.undoHistories.showing(note, in: panes[activePane].id)
+    }
+
     /// Closes one side of a split, with its tabs.
     func closePane(_ pane: Int) {
         guard isSplit, panes.indices.contains(pane) else { return }
@@ -1417,6 +1456,14 @@ final class VaultModel: ObservableObject {
     @Published var tagging: Note?
     /// Whether the New Note from Template sheet is showing.
     @Published var isCreatingFromTemplate = false
+    /// The note whose earlier versions are showing.
+    @Published var showingVersions: Note?
+
+    /// Shows a note's earlier versions, over the note itself.
+    func showVersions(of note: Note) {
+        if EditorSession.editing(note.id) == nil { selection = note.id }
+        showingVersions = note
+    }
 
     /// A new note of a kind, from one of its templates (its first, if not given), in the
     /// kind's folder (the vault root, if it has none), with `type` set to the kind.

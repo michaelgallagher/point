@@ -138,6 +138,12 @@ final class EditorSession: NSObject, ObservableObject {
     private let drafts: NoteDrafts?
     /// What's folded in each note, so this one opens folded as it was left.
     private let folds: FoldMemory?
+    /// Where the note's kept as it was before changes here.
+    private let versions: VersionKeeper?
+    /// The note's undo in this pane, from when it last showed.
+    private let history: NoteHistory?
+    /// When the note last changed here, since it opened.
+    private var lastChange: Date?
 
     /// The open sessions, so the vault can have a note's edits saved before it moves the note,
     /// and stop them writing to it after.
@@ -152,12 +158,14 @@ final class EditorSession: NSObject, ObservableObject {
     private var starter: String?
     private let onWritten: ((Note) -> Void)?
 
-    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil, starter: String? = nil, onWritten: ((Note) -> Void)? = nil) {
+    init(note: Note, drafts: NoteDrafts? = nil, folds: FoldMemory? = nil, versions: VersionKeeper? = nil, history: NoteHistory? = nil, starter: String? = nil, onWritten: ((Note) -> Void)? = nil) {
         self.note = note
         self.starter = starter
         self.onWritten = onWritten
         self.drafts = drafts
         self.folds = folds
+        self.versions = versions
+        self.history = history
         super.init()
         Self.live.add(self)
         let center = NotificationCenter.default
@@ -183,6 +191,7 @@ final class EditorSession: NSObject, ObservableObject {
             message = nil
             isLoaded = true
             textView?.load(text)
+            takeUpUndo()
             restoreFolds()
             WebImageNotes.shared.note(note.id, in: text)
             applyPendingReveal()
@@ -193,6 +202,16 @@ final class EditorSession: NSObject, ObservableObject {
             message = "Downloading from iCloud…" // The watcher reports the file when it arrives.
         } catch {
             message = error.localizedDescription
+        }
+    }
+
+    /// The note shown again carries on with its undo.
+    private func takeUpUndo() {
+        guard isLoaded, let textView, let history else { return }
+        textView.keepUndo(in: history)
+        history.onLoss = { [weak self] text in
+            guard let self else { return }
+            versions?.keep(text, for: note.id)
         }
     }
 
@@ -207,6 +226,7 @@ final class EditorSession: NSObject, ObservableObject {
     func attach(_ textView: MarkdownTextView, takesFocus: Bool = true) {
         self.textView = textView
         textView.load(initialText)
+        takeUpUndo()
         restoreFolds()
         textView.onFoldsChange = { [weak self] in self?.keepFolds() }
         if isLoaded { applyPendingReveal() }
@@ -301,6 +321,7 @@ final class EditorSession: NSObject, ObservableObject {
 
     private func textDidChange() {
         if let textView, textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
+        keepAsItWas()
         refreshFrontmatter()
         stampUpdated()
         if countsWords { recountWords(after: 0.3) }
@@ -314,7 +335,24 @@ final class EditorSession: NSObject, ObservableObject {
         }
     }
 
-    /// Folds the note as it was left (see `FoldMemory`).
+    /// The first change since the note opened, or after a while without any (it may be open for
+    /// days), keeps the note as it was, to put back when undo can't.
+    private func keepAsItWas() {
+        let now = Date()
+        defer { lastChange = now }
+        guard lastChange.map({ now.timeIntervalSince($0) > 30 * 60 }) ?? true, starter == nil, let onDisk else { return }
+        versions?.keep(onDisk, for: note.id)
+    }
+
+    /// Puts an earlier version back, as an edit, which undo takes back too; the note as it is
+    /// now is kept as a version itself.
+    func restore(_ version: NoteVersions.Version) {
+        guard !isReleased, let textView, textView.string != version.text else { return }
+        versions?.keep(textView.string, for: note.id)
+        textView.readerSetText(version.text)
+        save()
+    }
+
     /// Brings the note's `updated` date up to now, if it has one, as its text is first edited.
     /// Written with the edit that caused it, so one undo takes back both.
     private func stampUpdated() {
@@ -328,7 +366,7 @@ final class EditorSession: NSObject, ObservableObject {
                 guard let self, let textView = self.textView, let onDisk = self.onDisk, !self.isReleased, !textView.hasMarkedText(),
                       let edit = UpdatedStamp.edit(textView.string, saved: onDisk) else { return }
                 self.isStamping = true
-                textView.applyEdit(replacing: edit.0, with: edit.1)
+                textView.history.joiningLastStep { textView.applyEdit(replacing: edit.0, with: edit.1) }
                 self.isStamping = false
             }
             return
@@ -339,6 +377,7 @@ final class EditorSession: NSObject, ObservableObject {
     }
     private var isStamping = false
 
+    /// Folds the note as it was left (see `FoldMemory`).
     private func restoreFolds() {
         guard let textView, let marks = folds?.marks(for: note.id), !marks.isEmpty else { return }
         textView.restoreFolds(marks)
@@ -483,9 +522,8 @@ final class EditorSession: NSObject, ObservableObject {
     func restoreDraft() {
         guard let draft = recoveredDraft, let textView else { return }
         recoveredDraft = nil
-        textView.load(draft.text)
-        restoreFolds()
-        textDidChange()
+        versions?.keep(textView.string, for: note.id)
+        textView.readerSetText(draft.text)
         save()
     }
 
@@ -549,6 +587,7 @@ final class EditorSession: NSObject, ObservableObject {
 
     func useTheirs() {
         guard case .changedElsewhere(let theirs) = conflict else { return }
+        if let textView { versions?.keep(textView.string, for: note.id) }
         textView?.reload(theirs)
         onDisk = theirs
         conflict = nil

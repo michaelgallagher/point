@@ -100,6 +100,7 @@ struct PaletteAction {
             }))
         }
         actions += [
+            PaletteAction(name: "Earlier Versions…", symbol: "clock.arrow.circlepath", perform: .run { model.showVersions(of: note) }),
             PaletteAction(name: "Show in Finder", symbol: "finder", perform: .run { model.showInFinder(note) }),
             PaletteAction(name: "Move to Trash", symbol: "trash", perform: .run { model.moveToTrash(note) }),
         ]

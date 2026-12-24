@@ -28,6 +28,7 @@ struct NoteEditor: View {
         self.tabID = tabID
         self.offersTemplates = offersTemplates
         _session = StateObject(wrappedValue: EditorSession(note: note, drafts: model.store.drafts, folds: model.store.foldMemory,
+                                                             versions: model.store.versions, history: model.store.undoHistories.history(for: note.id, in: paneID, of: model),
                                                              starter: model.store.unwrittenText(note.id), onWritten: { [weak store = model.store] in store?.wrote($0) }))
         connections = model.connections(for: note)
         store = model.store

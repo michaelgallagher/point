@@ -168,6 +168,8 @@ struct SettingsView: View {
         }
     }
 
+    @State private var confirmsClearVersions = false
+
     private var sidebarPage: some View {
         Form {
             Section {
@@ -268,6 +270,22 @@ struct SettingsView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Section("Earlier versions") {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Notes are kept as they were before you changed them, on this Mac and not in your vault. A note deleted for good takes its versions with it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Clear…") { confirmsClearVersions = true }
+                }
+                .confirmationDialog("Clear earlier versions?", isPresented: $confirmsClearVersions) {
+                    Button("Clear", role: .destructive) { store.versions?.removeAll() }
+                } message: {
+                    Text("Every note’s earlier versions are deleted from this Mac. Your notes aren’t changed.")
                 }
             }
         }

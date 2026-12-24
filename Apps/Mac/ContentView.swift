@@ -198,6 +198,9 @@ struct ContentView: View {
         .sheet(item: $model.tagging) { note in
             AddTagSheet(note: note)
         }
+        .sheet(item: $model.showingVersions) { note in
+            EarlierVersionsSheet(note: note)
+        }
         .sheet(isPresented: $isAddingProperty) {
             AddPropertySheet()
         }

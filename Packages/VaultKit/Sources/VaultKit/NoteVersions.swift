@@ -73,6 +73,17 @@ public struct NoteVersions: Sendable {
         }
     }
 
+    /// The version's first line that isn't the note's now, as it'd come back; or what's
+    /// missing from its end.
+    public static func difference(of version: String, from now: String) -> String {
+        let old = version.components(separatedBy: "\n"), new = now.components(separatedBy: "\n")
+        for (index, line) in old.enumerated() where index >= new.count || new[index] != line {
+            let shown = line.trimmingCharacters(in: .whitespaces)
+            return shown.isEmpty ? "A blank line" : shown
+        }
+        return old.count < new.count ? "Shorter: ends before what was added" : "The same as now"
+    }
+
     /// Forgets every note's versions (Settings › Clear earlier versions).
     public func removeAll() {
         try? FileManager.default.removeItem(at: folder)

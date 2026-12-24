@@ -1053,6 +1053,7 @@ private struct PaneMenuButton: View {
             let markdown = BlockMenuItem("Show Markdown") { model.toggleMarkdown(inPane: pane.id) }
             markdown.state = model.showsMarkdown(inPane: pane.id) ? .on : .off
             menu.addItem(markdown)
+            menu.addItem(BlockMenuItem("Earlier Versions…") { model.showVersions(of: note) })
             menu.addItem(BlockMenuItem("Reveal in Finder") { model.showInFinder(note) })
             menu.addItem(.separator())
             menu.addItem(BlockMenuItem("Delete File") { model.moveToTrash(note) })

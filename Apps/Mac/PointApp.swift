@@ -146,16 +146,18 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
-        // Undo reopens a tab when closing it was the last thing done; otherwise it undoes as
-        // usual, in whatever has the keyboard.
+        // Undoes the last thing done in the window (see `VaultModel.undo`), or as usual, in
+        // whatever has the keyboard.
         CommandGroup(replacing: .undoRedo) {
             Button((model?.canReopenClosedTab ?? false) ? "Undo Close Tab" : "Undo") {
-                if model?.reopenClosedTab() != true {
+                if model?.undo() != true {
                     NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
                 }
             }
             .keyboardShortcut("z")
-            Button("Redo") { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+            Button("Redo") {
+                if model?.redo() != true { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+            }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }
         CommandGroup(replacing: .newItem) {
@@ -228,6 +230,8 @@ struct AppCommands: Commands {
                 .disabled(model?.actedOn.isEmpty != false)
             Button("Add Tag…") { model?.tagging = model?.selectedNote }
                 .shortcut(.addTag, in: shortcuts)
+                .disabled(model?.selectedNote == nil)
+            Button("Earlier Versions…") { if let model, let note = model.selectedNote { model.showVersions(of: note) } }
                 .disabled(model?.selectedNote == nil)
             // Keeps the note's pictures from the web in the vault, when asked (never unasked).
             Button(webImages.saving.contains(model?.selectedNote?.id ?? "") ? "Saving Web Images…" : "Save Web Images to Vault") {

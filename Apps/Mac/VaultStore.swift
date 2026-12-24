@@ -364,6 +364,8 @@ final class VaultStore: ObservableObject {
         if untitled.remove(gone.id) != nil { untitled.insert(new.id) }
         searchHistory.renamed(from: gone.id, to: new.id)
         foldMemory?.renamed(from: gone.id, to: new.id)
+        undoHistories.renamed(from: gone.id, to: new.id)
+        versions?.move(from: gone.id, to: new.id)
         if pendingOpen?.id == gone.id { pendingOpen?.id = new.id }
         saveSearchHistory()
         NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": gone.id, "new": new.id])
@@ -625,6 +627,8 @@ final class VaultStore: ObservableObject {
         // What search has learned about it follows it too.
         searchHistory.renamed(from: note.id, to: newID)
         foldMemory?.renamed(from: note.id, to: newID)
+        undoHistories.renamed(from: note.id, to: newID)
+        versions?.move(from: note.id, to: newID)
         if pendingOpen?.id == note.id { pendingOpen?.id = newID }
         saveSearchHistory()
         // A bookmark follows its note.
@@ -769,6 +773,7 @@ final class VaultStore: ObservableObject {
             try VaultTrash.delete(item)
             if let root { VaultTrash.delete(trashRecords[item.name]?.images ?? [], vault: root) }
             refreshTrash()
+            pruneVersions()
         } catch {
             errorMessage = "Couldn't delete “\(item.title)”: \(error.localizedDescription)"
         }
@@ -788,6 +793,7 @@ final class VaultStore: ObservableObject {
             }
         }
         refreshTrash()
+        pruneVersions()
         if let firstError {
             Self.showProblem("Couldn’t delete \(failed.count == 1 ? "“\(failed[0])”" : "\(failed.count) notes") from the trash", firstError)
         }
@@ -1077,6 +1083,32 @@ final class VaultStore: ObservableObject {
     }
     private var foldMemoryStore: FoldMemory?
     private var foldMemoryKey: String?
+
+    /// Each note's undo, while Point is open.
+    let undoHistories = UndoHistories()
+
+    /// Notes of the vault open as they were before they changed here, to put back (File ›
+    /// Earlier Versions).
+    var versions: VersionKeeper? {
+        guard let root else { return nil }
+        let key = Self.vaultKey(root)
+        if versionsKey != key {
+            versionsStore = VersionKeeper(vaultKey: key)
+            versionsKey = key
+            hasPrunedVersions = false
+        }
+        return versionsStore
+    }
+    private var versionsStore: VersionKeeper?
+    private var versionsKey: String?
+    private var hasPrunedVersions = false
+
+    /// Versions of notes deleted for good go with them. (Not while the vault reads as empty.)
+    private func pruneVersions() {
+        guard let root, let versions, !notes.isEmpty else { return }
+        hasPrunedVersions = true
+        versions.keepOnly(Set(notes.map(\.id)), trashIn: root, records: trashRecords)
+    }
 
     /// Where edits that can't be saved are kept, outside the vault.
     var drafts: NoteDrafts? {
@@ -1806,6 +1838,8 @@ final class VaultStore: ObservableObject {
         searchHistory.keepOnly(Set(notes.map(\.id)))
         if searchHistory != before { saveSearchHistory() }
         foldMemory?.keepOnly(Set(notes.map(\.id)))
+        // Once a launch: notes deleted for good on the iPhone, or as the trash ran out.
+        if versions != nil, !hasPrunedVersions { pruneVersions() }
     }
 
     private func saveSearchHistory() {
