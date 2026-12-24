@@ -483,3 +483,51 @@ struct TopicChoiceRow: View {
         .help(place.isEmpty ? label : place + " › " + label)
     }
 }
+
+// MARK: Unfolding them all
+
+/// Unfolds every tag in the list, or, with any open, folds them all. (Not while searching, when
+/// they're a plain list.)
+struct FoldTagsButton: View {
+    @EnvironmentObject private var model: VaultModel
+    /// What's unfolded in the sidebar (see `SidebarTable.expandedFolders`): the tags among it.
+    @AppStorage("expandedSidebarFolders") private var expandedFolders = ""
+
+    var body: some View {
+        let tree = model.store.topicTree
+        if !model.isFiltering, tree.unfolds {
+            let isOpen = tree.isUnfolded(in: expandedFolders), label = isOpen ? "Fold all" : "Unfold all"
+            BarIcon(symbol: isOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical", label: label, help: label) {
+                expandedFolders = tree.unfolding(!isOpen, in: expandedFolders)
+            }
+        }
+    }
+}
+
+/// The tags' part of what's unfolded in the sidebar, which is kept as lines of keys (see
+/// `VaultModel.expansionKey(topic:above:)`), folders' among them.
+extension TopicTree {
+    private var top: [String] { children(of: nil) + stranded }
+
+    /// Whether any tag has others in it.
+    var unfolds: Bool { top.contains { !children(of: $0).isEmpty } }
+
+    /// Whether any at the top level is unfolded.
+    @MainActor func isUnfolded(in kept: String) -> Bool {
+        let keys = Set(kept.split(separator: "\n").map(String.init))
+        return top.contains { !children(of: $0).isEmpty && keys.contains(VaultModel.expansionKey(topic: $0, above: [])) }
+    }
+
+    /// What's kept, with every tag unfolded, or none.
+    @MainActor func unfolding(_ open: Bool, in kept: String) -> String {
+        var keys = Set(kept.split(separator: "\n").map(String.init).filter { !$0.hasPrefix(Subject.tagPrefix) })
+        func add(_ name: String, _ above: [String]) {
+            let inside = children(of: name)
+            guard !above.contains(name), !inside.isEmpty else { return }
+            keys.insert(VaultModel.expansionKey(topic: name, above: above))
+            inside.forEach { add($0, above + [name]) }
+        }
+        if open { top.forEach { add($0, []) } }
+        return keys.sorted().joined(separator: "\n")
+    }
+}

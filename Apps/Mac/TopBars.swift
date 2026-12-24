@@ -136,6 +136,7 @@ struct NoteListTopBar: View {
             Spacer(minLength: 0)
             if model.place == .trash { EmptyTrashButton() }
             if showsSort { SortButton() }
+            if model.listsArrangedTags { FoldTagsButton() }
             // (Tags always have their search field, and nothing else to filter by.)
             if model.place != .trash, !model.listsArrangedTags {
                 // Shows or hides the filters under the bar; coloured while anything

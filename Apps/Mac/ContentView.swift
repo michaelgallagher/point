@@ -510,6 +510,7 @@ private struct PlaceHeader: View {
                 .font(.headline)
                 .lineLimit(1)
             Spacer()
+            if model.listsArrangedTags { FoldTagsButton() }
             if model.place == .lists {
                 Button { model.createList() } label: { Image(systemName: "plus") }
                     .buttonStyle(.plain)
