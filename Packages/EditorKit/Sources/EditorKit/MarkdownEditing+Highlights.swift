@@ -298,7 +298,7 @@ extension MarkdownEditing {
         return text(in: segment, leavingOut: markers)
     }
 
-    private func text(in range: NSRange, leavingOut cuts: [NSRange]) -> String {
+    func text(in range: NSRange, leavingOut cuts: [NSRange]) -> String {
         var result = ""
         var at = range.location
         for cut in cuts.sorted(by: { $0.location < $1.location }) where cut.location >= at && NSMaxRange(cut) <= NSMaxRange(range) {

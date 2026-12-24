@@ -97,7 +97,9 @@ public struct MarkdownEditing {
     func toggleInline(_ marker: String, kind: MarkdownToken.Kind) -> MarkdownEdit? {
         // Across lines, or over a line's markers: each line's text styled on its own.
         if selectionNeedsStylingByLine { return togglingInlineByLine(marker, kind: kind) }
-        var selection = selection
+        // (Without the spaces at its ends, which a style can't start or end with.)
+        var selection = selection.length > 0 ? trimmingWhitespace(selection) : selection
+        guard selection.length > 0 || self.selection.length == 0 else { return nil }
         let cursor = NSRange(location: selection.location, length: 0)
 
         if selection.length == 0 {
@@ -145,12 +147,34 @@ public struct MarkdownEditing {
             }
         }
 
+        if let edit = absorbing(selection, marker, kind: kind) { return edit }
+
         // Spaces just inside the markers would stop the style from applying, so leave them out.
         selection = tokens.wideningToLinks(trimmingWhitespace(selection))
         guard selection.length > 0 else { return nil }
         let length = (marker as NSString).length
         return MarkdownEdit(range: selection, replacement: marker + text.substring(with: selection) + marker,
                             selection: NSRange(location: selection.location + length, length: selection.length))
+    }
+
+    /// A style put on a selection that has it in part already (`**one** two`): the parts join
+    /// into one run, their own markers going, rather than a pair of markers around another.
+    /// The same text stays selected. Nil when none of it has the style.
+    private func absorbing(_ selection: NSRange, _ marker: String, kind: MarkdownToken.Kind) -> MarkdownEdit? {
+        let styled = tokens.filter { $0.kind == kind && $0.syntax.count == 2 }
+        guard selection.length > 0, styled.contains(where: { NSIntersectionRange($0.range, selection).length > 0 }) else { return nil }
+        let here = MarkdownEditing(text: text as String, tokens: tokens, selection: selection)
+        guard let run = here.highlightSegments(kind: kind, markerCharacter: (marker as NSString).character(at: 0)).first else { return nil }
+        let cuts = styled.filter { NSIntersectionRange($0.range, run).length == $0.range.length }.flatMap(\.syntax)
+        let length = (marker as NSString).length
+        /// Where a place in the run is, once the markers in it have gone.
+        func moved(_ index: Int) -> Int {
+            let at = min(max(index, run.location), NSMaxRange(run))
+            return at + length - cuts.reduce(0) { $0 + min(max(at - $1.location, 0), $1.length) }
+        }
+        let start = moved(selection.location)
+        return MarkdownEdit(range: run, replacement: marker + text(in: run, leavingOut: cuts) + marker,
+                            selection: NSRange(location: start, length: moved(NSMaxRange(selection)) - start))
     }
 
     /// Text typed at the cursor, where the styles need it to go somewhere other than the
@@ -295,11 +319,15 @@ public struct MarkdownEditing {
         return MarkdownEdit(range: whole, replacement: rebuilt, selection: select)
     }
 
-    /// Makes the selected lines a heading of `level`, or body text (0, or the level they are).
+    /// Makes the selected lines a heading of `level`, or body text (0, or if they're all that
+    /// level already; blank lines don't count).
     public func setHeading(_ level: Int) -> MarkdownEdit? {
-        rewriteSelectedLines { line in
+        let lines = selectedLineRanges().map { parts(ofLineAt: $0) }
+        func isBlank(_ line: LineParts) -> Bool { line.headingLevel == nil && line.listMarker == nil && line.content.allSatisfy(\.isWhitespace) }
+        let isSame = lines.contains { $0.headingLevel == level } && lines.allSatisfy { $0.headingLevel == level || isBlank($0) }
+        return rewriteSelectedLines { line in
+            if lines.count > 1, isBlank(line) { return line }
             var line = line
-            let isSame = line.headingLevel == level
             line.indent = ""
             line.listMarker = nil
             line.marker = level == 0 || isSame ? "" : String(repeating: "#", count: level) + " "
@@ -307,8 +335,8 @@ public struct MarkdownEditing {
         }
     }
 
-    /// Quotes the lines the selection touches (`> ` before each), or unquotes them if they're
-    /// all quoted already.
+    /// Quotes the lines the selection touches (`> ` before each that isn't quoted), or unquotes
+    /// them if they all are.
     public func toggleBlockQuote() -> MarkdownEdit? {
         let lines = selectedLineRanges()
         guard let first = lines.first, let last = lines.last else { return nil }
@@ -316,7 +344,7 @@ public struct MarkdownEditing {
         let contents = lines.map { text.substring(with: $0) }
         let allQuoted = contents.allSatisfy { $0.hasPrefix(">") }
         let rebuilt = contents.map { line -> String in
-            guard allQuoted else { return "> " + line }
+            guard allQuoted else { return line.hasPrefix(">") ? line : "> " + line }
             return String(line.dropFirst(line.hasPrefix("> ") ? 2 : 1))
         }.joined(separator: "\n")
         let newLength = (rebuilt as NSString).length
@@ -365,7 +393,8 @@ public struct MarkdownEditing {
         }
         return rewriteSelectedLines { line in
             var line = line
-            line.marker = allAlready ? "" : (task ? "- [ ] " : "- ")
+            // (A line that's a task already keeps its tick.)
+            line.marker = allAlready ? "" : !task ? "- " : line.listMarker == .task(done: true) ? "- [x] " : "- [ ] "
             if allAlready { line.indent = "" }
             return line
         }
