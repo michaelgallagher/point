@@ -79,11 +79,14 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 
 **Each version shows:** the top level, a work folder, Tags, People, Sources, search, and going in and back out. At 240 and 320 points wide, light and dark.
 
+**Decided 24 December:** Tinted, but much paler than sketched. People is everyone named, authors included, so "what have I read by…" is one jump. Two columns stay as an option; their left column takes these colours later.
+
 **Then:**
-- [ ] Mike picks, and the choice is built behind the Debug switch.
-- [ ] **People, A to Z,** with a letter scrubber, built for this column. Agreed 24 December.
-- [ ] Decide who belongs in People. Everyone who's ever been an author is in it now, including organisations and a few names that aren't names. Suggested: people with a note or who are in `people` first, and authors only when asked for.
-- [ ] Decide whether two columns stay as an option.
+- [x] Built behind the Debug switch (Debug › One Column…), with the tint's strength and colour to set by eye. Not yet tried in a window.
+- [x] **People, A to Z,** with a letter scrubber. What's plainly no one's name (an organisation, a website) comes after Z under its own heading, not hidden: it can only be guessed.
+- [ ] Mike tries it, and picks the tint and how a selected row looks.
+- [ ] In the everyday app: a setting, or simply what one column looks like.
+- [ ] Later: the two-column view's left column in the same colours.
 
 **Done when:** it's Mike's everyday sidebar for a week without going back.
 
