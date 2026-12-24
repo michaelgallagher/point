@@ -1,6 +1,6 @@
 # Refining Point
 
-*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Nothing here is started. Part of [the plan](../PLAN.md).*
+*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Piece 1 is built, not yet tried by hand. Part of [the plan](../PLAN.md).*
 
 Brings together Mike's notes of 24 December on tags, properties and the sidebar; [the fixes from Unsung](unsung-fixes.md); and what was left over from [folders and filters](folders-and-filters.md).
 
@@ -26,20 +26,23 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 
 ## 1. Finish tags
 
+Built 24 December; ticked here once Mike has tried each by hand.
+
 **The list**
-- [ ] The arrow goes to the left of the name, as in the sidebar and in notes. (It was on the right so that names lined up without indenting. With indenting, there's no reason for it.)
+- [ ] The arrow is to the left of the name, as in the sidebar and in notes.
 - [ ] Every level steps in below its parent, including the first. The top level stays bold.
 - [ ] Counts always show, in quiet grey.
-- [ ] Dragging: a tag can already be dropped on another to nest it, but it hasn't been tried by hand. Add dropping at the top level, dropping from "Not placed yet", folded tags opening when held over, and a clear mark of where it will land. The order stays alphabetical.
-- [ ] Unfold all and Fold all: one button in the list's bar. (⌥-click on an arrow already unfolds everything inside.)
+- [ ] Dragging: onto a tag puts it in that one; between two, in whatever they're in; at the top level or below the last, at the top level (the whole list lights up). "Not placed yet" can be dragged from. A folded tag opens when held over. The order stays alphabetical.
+- [ ] Unfold all and Fold all: one button in the list's bar, in one column or two. With anything open, it folds.
 - [ ] A tag found by another name says which, such as "also Lettings".
 
 **A tag's page**
-- [ ] Descriptions are still there, under the title, but adding one is hidden in the "…" menu. Show a faint "Add a description" when the header is pointed at.
+- [ ] With no description, a faint "Add a description" shows under the title when the header is pointed at.
 
 **A note's properties**
-- [ ] **Take out the full list and its Done button.** *Proposed; needs Mike's yes.* The line and tags can already be edited, added to and cleared where they are. "…" would open a small pop-out with what the line leaves out (type, created, other names), closed by clicking away. Renaming and reordering properties would be done in Markdown mode.
-- [ ] Markdown mode: close the gap above the properties, about 60 points left for things that mode doesn't show.
+- [ ] The full list and its Done button are gone (agreed 24 December, to bring back if it's missed). "…" opens a small pop-out with what the line leaves out (type, created, other names); click one to edit it, click away to close. ⌥⌘P does the same. Changing a property's type is in its right-click menu. Renaming and reordering are done in Markdown mode.
+- [ ] Markdown mode: less space above the properties.
+- [ ] **Headings without their date,** a setting under Notes, off by default (agreed 24 December, as a trial). When a name starts with its date and the line below shows the same date, the heading leaves it out. The name, tabs and lists don't change, and clicking the heading to rename shows the whole name. If Mike doesn't like it, take out `leavesDateOutOfHeadings`, its switch and `dayBelow`.
 
 **Done when:** each has been tried by hand on the test copy, light and dark, in a narrow window.
 
@@ -86,8 +89,7 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 ## 5. Search that lands, and small fixes
 
 - [ ] A search result opens at the match. Mac and iPhone.
-- [ ] The small fixes in [Unsung fixes](unsung-fixes.md), part 5. ("Show All Properties" goes if piece 1 removes the list.)
-- [ ] Headings that repeat the date: see below.
+- [ ] The small fixes in [Unsung fixes](unsung-fixes.md), part 5. ("Show All Properties" is gone already.)
 - [ ] Accessibility below a note's text, which VoiceOver can't reach.
 
 ## 6. Tags on the iPhone
@@ -103,7 +105,5 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 - Removing the code kept for systems before macOS 26.
 
 ## For Mike to decide
-1. Can the full properties list go, with a small pop-out for what's left over? *(Before piece 1.)*
-2. When a meeting's heading starts with its date, and the line below says the date too, should the heading leave it out? *(Before piece 5.)*
-3. Should ⌘S go on hiding the sidebar? *(Before piece 5.)*
-4. Which of the five principles in [Unsung](unsung.md) belong in [decisions](decisions.md)?
+1. Should ⌘S go on hiding the sidebar? *(Before piece 5.)*
+2. Which of the five principles in [Unsung](unsung.md) belong in [decisions](decisions.md)?
