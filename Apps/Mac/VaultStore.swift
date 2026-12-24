@@ -1463,6 +1463,11 @@ final class VaultStore: ObservableObject {
     @Published var showsMargin = UserDefaults.standard.object(forKey: "showsMargin") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showsMargin, forKey: "showsMargin") }
     }
+    /// Whether a note's heading leaves out the day its name starts with, when the line under it
+    /// shows it. Being tried: to take it out, remove this, its switch in Settings and `dayBelow`.
+    @Published var leavesDateOutOfHeadings = UserDefaults.standard.bool(forKey: "leavesDateOutOfHeadings") {
+        didSet { UserDefaults.standard.set(leavesDateOutOfHeadings, forKey: "leavesDateOutOfHeadings") }
+    }
     /// Whether images on the web that notes show are loaded and shown.
     @Published var showsWebImages = UserDefaults.standard.object(forKey: "showsWebImages") as? Bool ?? true {
         didSet {

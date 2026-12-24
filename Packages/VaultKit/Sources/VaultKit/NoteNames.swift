@@ -41,6 +41,16 @@ public enum NoteNames {
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
+    /// A title without the day it starts with ("Sam Lee" for "2026-11-06 - Sam Lee"), when
+    /// that's the day its `date` property says too. Nil when it's to be left whole: no day
+    /// first, another day, or nothing after it.
+    public static func title(_ title: String, withoutDay date: String?) -> String? {
+        guard let date, let written = date.range(of: #"^\s*\d{4}-\d{2}-\d{2}(?!\d)"#, options: .regularExpression) else { return nil }
+        let day = date[written].trimmingCharacters(in: .whitespaces)
+        guard title.hasPrefix(day), let end = title.range(of: #"^.{10}(\s*[-–—:,]\s+|\s+)(?=[^\s\-–—:,])"#, options: .regularExpression) else { return nil }
+        return String(title[end.upperBound...])
+    }
+
     /// The types whose names have their day first.
     public static let datedTypes: Set<String> = ["meeting", "weekly note", "daily note"]
 

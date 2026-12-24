@@ -114,4 +114,19 @@ struct NoteNamesTests {
         #expect(LinkUpdater.rewrite(text, in: "x.md", renamed: old, newTitle: "2026-11-06-old", resolver: resolver, retitling: ("Old", "Older"))
                 == "See [[2026-11-06-old|Older]], [[2026-11-06-old|my label]] and [[2026-11-06-old#Part|Older]].")
     }
+
+    @Test func titleWithoutItsDay() {
+        #expect(NoteNames.title("2026-11-06 - Sam Lee", withoutDay: "2026-11-06") == "Sam Lee")
+        #expect(NoteNames.title("2026-11-06 Sam Lee - housing", withoutDay: "2026-11-06T09:30") == "Sam Lee - housing")
+        #expect(NoteNames.title("2026-11-06: Sam Lee", withoutDay: "2026-11-06") == "Sam Lee")
+        // Another day, no day, or no date to show instead: left whole.
+        #expect(NoteNames.title("2026-11-06 - Sam Lee", withoutDay: "2026-11-07") == nil)
+        #expect(NoteNames.title("Weeknote - 2026-11-06", withoutDay: "2026-11-06") == nil)
+        #expect(NoteNames.title("2026-11-06 - Sam Lee", withoutDay: nil) == nil)
+        #expect(NoteNames.title("2026-11-06 - Sam Lee", withoutDay: "") == nil)
+        // Nothing else to call it.
+        #expect(NoteNames.title("2026-11-06", withoutDay: "2026-11-06") == nil)
+        #expect(NoteNames.title("2026-11-06 - ", withoutDay: "2026-11-06") == nil)
+        #expect(NoteNames.title("2026-11-061 words", withoutDay: "2026-11-06") == nil)
+    }
 }

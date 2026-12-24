@@ -159,6 +159,13 @@ private struct NoteHeader: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// The note's day, if the line under the title shows it, for the title to leave it out
+    /// (see `VaultStore.leavesDateOutOfHeadings`).
+    private var dayBelow: String? {
+        guard model.store.leavesDateOutOfHeadings, !model.showsMarkdown(inPane: paneID) else { return nil }
+        return shownFrontmatter?.properties.first { $0.key.lowercased() == "date" }?.values.first
+    }
+
     private var writingHeader: some View {
         let subject = model.store.subject(of: session.note)
         return VStack(spacing: 0) {
@@ -171,7 +178,7 @@ private struct NoteHeader: View {
                         .padding(.leading, -PanePath.padding)
                 }
                 // Its file name, which can be edited here to rename the note.
-                TitleField(note: session.note, model: model, toText: { session.focusText() },
+                TitleField(note: session.note, model: model, toText: { session.focusText() }, dayBelow: dayBelow,
                            toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
                 if !model.showsMarkdown(inPane: paneID), model.describing == session.note.id || DescriptionField.property(of: session.frontmatter) != nil {
                     DescriptionField(session: session, model: model)
@@ -240,13 +247,21 @@ private struct TitleField: View {
     let note: Note
     @ObservedObject var model: VaultModel
     let toText: () -> Void
+    /// The day shown below it: a title that starts with it shows without it, until it's edited.
+    var dayBelow: String?
     /// Where Tab goes: the properties, or the text.
     var toNext: (() -> Void)?
     /// Reading: the title's size before text scaling, and its face.
     var size: Double?
     var isSerif = false
     @State private var draft = ""
+    /// Whether what's in the field is the whole title, or an edit of it, not the title as shown.
+    @State private var isWhole = false
     @FocusState private var isEditing: Bool
+
+    private var shown: String { NoteNames.title(note.title, withoutDay: dayBelow) ?? note.title }
+
+    private func rest() { (draft, isWhole) = (shown, false) }
 
     var body: some View {
         TextField("Title", text: $draft, axis: .vertical)
@@ -267,32 +282,39 @@ private struct TitleField: View {
                 return .handled
             }
             .onExitCommand {
-                draft = note.title
+                rest()
                 isEditing = false
             }
             .onChange(of: isEditing) { editing in
-                if !editing { commit() }
+                if !editing {
+                    commit()
+                } else if !isWhole {
+                    if draft == shown { draft = note.title }
+                    isWhole = true
+                }
             }
             .onAppear {
-                draft = note.title
+                rest()
                 guard model.namingNoteID == note.id else { return }
                 model.namingNoteID = nil
                 draft = ""
                 DispatchQueue.main.async { isEditing = true }
             }
-            .onChange(of: note.title) { title in
-                if !isEditing { draft = title }
+            .onChange(of: shown) { _ in
+                if !isEditing { rest() }
             }
             .help("Rename")
     }
 
     private func commit() {
+        // (As shown, without its day, it's not a new name.)
+        guard isWhole else { return rest() }
         // A title on several lines (pasted, say) is one line of a file name. A note Point named
         // can have any title: its name is made from it.
         let title = NoteNames.isPointNamed(note.name, title: note.title) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
             : NoteFiles.sanitizedTitle(draft)
         guard !title.isEmpty, title != note.title else {
-            draft = note.title
+            if isEditing { draft = note.title } else { rest() }
             return
         }
         model.rename(note, to: title)

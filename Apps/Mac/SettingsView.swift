@@ -308,6 +308,12 @@ struct SettingsView: View {
                 }
             }
             TypographySettings(typography: $store.typography)
+            Section("Headings") {
+                Toggle("Leave out the date", isOn: $store.leavesDateOutOfHeadings)
+                Text("When a note’s name starts with its date and the line below shows it. The name itself doesn’t change.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             Section("Related notes") {
                 Picker("Location", selection: $linksPlacement) {
                     ForEach(LinksPlacement.allCases) { Text($0.title).tag($0) }
