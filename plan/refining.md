@@ -49,8 +49,8 @@ Built 24 December; ticked here once Mike has tried each by hand.
 ## 2. Change over
 
 - [x] Write the step that puts the rehearsed result in the vault, and try it on a copy.
-- [ ] Rehearse on that day's vault; Mike approves; snapshot; change; check. (One command, for Mike to run.)
-- [ ] New Mac and iPhone builds the same day, as Point now reads `tags` only. (Both built 24 December.)
+- [x] Rehearse on that day's vault; Mike approves; snapshot; change; check. (One command, for Mike to run.)
+- [x] New Mac and iPhone builds the same day, as Point now reads `tags` only. (Done 24 December, and both installed.)
 - [ ] Upload the three updated Claude skills. (The clipper needs no change: it never wrote topics.)
 - [ ] After two or three days of use, merge into `main`.
 
@@ -59,9 +59,10 @@ The exact changes and steps are kept privately, with the scripts.
 ## 3. Nothing you wrote is lost
 
 From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
-- [ ] Making a checklist keeps ticks; bold and the other styles don't nest their markers. Mac and iPhone.
-- [ ] Undo for each note, kept while the app is open, and separate for each side of a split.
-- [ ] Earlier versions on the Mac, as the iPhone has.
+- [x] Making a checklist keeps ticks; bold and the other styles don't nest their markers. Mac and iPhone.
+- [x] Undo for each note, kept while the app is open, and separate for each side of a split.
+- [x] Earlier versions on the Mac, as the iPhone has. In File and the "…" menu. One is also kept before a lot of text is replaced, and when typing after an undo ends the chance to redo a lot.
+- [ ] Mike tries all three by hand.
 
 **Done when:** the tests in that plan pass, and typing, switching away and back, then ⌘Z works.
 
