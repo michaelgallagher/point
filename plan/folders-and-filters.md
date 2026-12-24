@@ -117,3 +117,16 @@ A note on Service maps has only that topic. That it's also on Design comes from 
 - **Moving a topic takes its notes with it**, so every change to the tree says what it did, with an Undo, and nesting one that's already somewhere asks first. (On 23 December a topic with hundreds of notes ended up inside a small one, most likely by a click in the list of suggestions.)
 - **A new topic**, in a note's Topics chip, is a step of its own that asks what it's part of. (In the full list of properties one can still be typed; it's then not in the tree until it's placed.)
 - To come: the iPhone; a vault with no Topics folder, which has nowhere to show the tree; pages with no note, as results in the palette.
+
+## Topics become tags (decided 24 December 2026, not started)
+
+Replaces "a topic's page is its note" and the jobs given to `topics` and tags above. Details for the real vault are kept privately.
+
+- **Tags say what a note is about,** or what's to be done with it (under a top-level tag, such as Actions). **Wiki links connect** one note to another. Type says what a note is, and folder where it's kept.
+- **The `topics` property becomes `tags`,** as `service-design`, with no spaces. Point shows "Service design": names, aliases, descriptions and the tree are kept in `.point`, not in the notes, so moving a tag changes no notes. Tags nested with a slash, in someone else's vault, can be read as nested.
+- **A tag's page is generated:** where it is, its description, the tags nested in it, and its notes. Nothing is written on it. It needs no folder, so Tags replaces Topics in the sidebar.
+- **A link opens the note with that name; if there's none, the tag's page.** The link stays a link in the file: as a `#tag` it would tag the note with everything it mentions.
+- **People and projects stay notes.** A project can have a tag too, and its page shows the project's note first.
+- **The header:** tags are chips; every other property is in a line of text, in the same order as the editing list. (Sketches of 24 December. The first version divided "facts" from "choices", which nobody else could have worked out.)
+- **Order:** sketch the tag page and header; have Point read both `topics` and `tags`; change a test copy and check it; use it for some days; then the live vault, the Mac and the iPhone on one day.
+- Open: how a link that opens a tag looks.
