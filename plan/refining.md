@@ -94,5 +94,5 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 - Removing the code kept for systems before macOS 26.
 
 ## For Mike to decide
-1. Should ⌘S go on hiding the sidebar? *(Before piece 5.)*
+1. ~~Should ⌘S go on hiding the sidebar?~~ Yes, it stays (24 December).
 2. Which of the five principles in [Unsung](unsung.md) belong in [decisions](decisions.md)?
