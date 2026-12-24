@@ -57,7 +57,8 @@ public struct Mention: Sendable, Identifiable, Equatable {
 /// The vault's search index: full-text search that forgives typos and partial words,
 /// plus tags and links, kept in a SQLite file outside the vault.
 public actor SearchIndex {
-    static let schemaVersion = "8" // 8: typed property values, kinds of link, folders and dates, for queries.
+    // 8: typed property values, kinds of link, folders and dates, for queries. 9: files' sizes.
+    static let schemaVersion = "9"
 
     let db: Database
     /// Notes the last update couldn't read: kept as they were last indexed (or by title only,
@@ -76,7 +77,11 @@ public actor SearchIndex {
         try db.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
         try db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
         let version = try db.query("SELECT value FROM meta WHERE key = 'version'").first?.first as? String
-        if version != Self.schemaVersion {
+        if version == "8" {
+            // Added in place, not from scratch, so a note iCloud has taken off the device keeps
+            // what's known of it. No size matches, so every note that's here is read again.
+            try db.execute("ALTER TABLE notes ADD COLUMN size INTEGER NOT NULL DEFAULT -1")
+        } else if version != Self.schemaVersion {
             try db.execute("""
                 DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS grams;
                 DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS links;
@@ -85,7 +90,7 @@ public actor SearchIndex {
                 """)
         }
         try db.execute("""
-            CREATE TABLE IF NOT EXISTS notes(row INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, title TEXT NOT NULL, modified REAL NOT NULL, body TEXT NOT NULL, properties TEXT NOT NULL, folder TEXT NOT NULL, created REAL NOT NULL, edited REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS notes(row INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, title TEXT NOT NULL, modified REAL NOT NULL, body TEXT NOT NULL, properties TEXT NOT NULL, folder TEXT NOT NULL, created REAL NOT NULL, edited REAL NOT NULL, size INTEGER NOT NULL DEFAULT -1);
             CREATE INDEX IF NOT EXISTS notes_folder ON notes(folder);
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'porter unicode61 remove_diacritics 2');
             CREATE VIRTUAL TABLE IF NOT EXISTS grams USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'trigram');
@@ -125,9 +130,9 @@ public actor SearchIndex {
     /// dropped out of search until it next changed.
     @discardableResult
     public func update(notes: [Note]) throws -> Int {
-        var stored: [Note.ID: (row: Int, modified: Double)] = [:]
-        for row in try db.query("SELECT id, row, modified FROM notes") {
-            stored[row[0] as! String] = (row[1] as! Int, row[2] as! Double)
+        var stored: [Note.ID: (row: Int, modified: Double, size: Int)] = [:]
+        for row in try db.query("SELECT id, row, modified, size FROM notes") {
+            stored[row[0] as! String] = (row[1] as! Int, row[2] as! Double, row[3] as! Int)
         }
         let current = Set(notes.map(\.id))
         let removed = stored.filter { !current.contains($0.key) }.map(\.value.row)
@@ -137,7 +142,9 @@ public actor SearchIndex {
         // indexed by title only, with no date, so it's indexed fully once downloaded.
         let changed = notes.filter { note in
             guard let known = stored[note.id] else { return true }
-            return note.isDownloaded ? known.modified != note.modified.timeIntervalSince1970 : false
+            guard note.isDownloaded else { return false }
+            // (By size too: a script can change a file and put its date back.)
+            return known.modified != note.modified.timeIntervalSince1970 || note.size.map { $0 != known.size } == true
         }
 
         if !removed.isEmpty {
@@ -191,8 +198,9 @@ public actor SearchIndex {
         let frontmatter = text.flatMap(Frontmatter.parse)
         let properties = frontmatter?.body ?? ""
         let folder = (note.id as NSString).deletingLastPathComponent
-        try db.query("INSERT INTO notes(id, title, modified, body, properties, folder, created, edited) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                     [note.id, note.title, modified, body, properties, folder, note.created.timeIntervalSince1970, note.modified.timeIntervalSince1970])
+        try db.query("INSERT INTO notes(id, title, modified, body, properties, folder, created, edited, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     [note.id, note.title, modified, body, properties, folder, note.created.timeIntervalSince1970, note.modified.timeIntervalSince1970,
+                      text == nil ? -1 : note.size ?? -1])
         let row = db.lastInsertedRow
         for table in Self.textTables {
             try db.query("INSERT INTO \(table)(rowid, title, body, properties) VALUES (?, ?, ?, ?)", [row, note.title, body, properties])
