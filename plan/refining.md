@@ -11,7 +11,7 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 | 1 | Finish tags | `folders-and-filters` | Better to change over to something that feels finished |
 | 2 | Change over the real vault, then merge | `folders-and-filters`, into `main` | Everything after starts from what's in daily use |
 | 3 | Nothing you wrote is lost | `nothing-lost` | The only bugs here that lose work |
-| 4 | One column | `one-column` | The biggest change to how Point feels; needs sketches first |
+| 4 | One column | `one-column` | **Shelved 24 December.** An experiment, not to be merged |
 | 5 | Search that lands, and small fixes | `small-fixes` | Independent, and quick to judge |
 | 6 | Tags on the iPhone | `iphone-tags` | After the Mac's design has settled |
 
@@ -66,7 +66,11 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 
 **Done when:** the tests in that plan pass, and typing, switching away and back, then ⌘Z works.
 
-## 4. One column
+## 4. One column (shelved)
+
+**An experiment, shelved by Mike on 24 December 2026.** Folders and notes want to be radically different widths: a list of folders is happy narrow, a list of notes' titles isn't. One column has to be one width, so it's wrong for one or the other, and that breaks the idea.
+
+Don't merge this branch. What follows is how it stood.
 
 **Why now.** Folders are few and hardly overlap, so notes are rarely dragged between them, which was the main reason to see two columns at once.
 
