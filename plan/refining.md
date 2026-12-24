@@ -11,7 +11,7 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 | 1 | Finish tags | `folders-and-filters` | Better to change over to something that feels finished |
 | 2 | Change over the real vault, then merge | `folders-and-filters`, into `main` | Everything after starts from what's in daily use |
 | 3 | Nothing you wrote is lost | `nothing-lost` | The only bugs here that lose work |
-| 4 | One column | `one-column` | The biggest change to how Point feels; needs sketches first |
+| 4 | One column | `one-column` | **Shelved 24 December.** An experiment, not to be merged |
 | 5 | Search that lands, and small fixes | `small-fixes` | Independent, and quick to judge |
 | 6 | Tags on the iPhone | `iphone-tags` | After the Mac's design has settled |
 
@@ -66,26 +66,13 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 
 **Done when:** the tests in that plan pass, and typing, switching away and back, then ⌘Z works.
 
-## 4. One column
+## 4. One column (shelved)
 
-**Why now.** Folders are few and hardly overlap, so notes are rarely dragged between them, which was the main reason to see two columns at once.
+**An experiment, shelved by Mike on 24 December 2026.** Folders and notes want to be radically different widths: a list of folders is happy narrow, a list of notes' titles isn't. One column has to be one width, so it's wrong for one or the other, and that breaks the idea.
 
-**What's wrong with today's:** grey background, black and grey text, and little else. The headings, filters, dividers and lists each start at a different left edge, and almost everything is the same size.
+The branch `one-column` keeps what was built, unmerged: a pale tint, one left edge, larger titles, and People from A to Z with letters down the side. The one-column sidebar stays as it was, for narrow windows.
 
-**To sketch first,** at real size with invented notes, in three versions:
-- **Plain:** the page's own white, larger type, and the folder's name as a proper title. Colour only from icons and what's selected.
-- **Tinted:** a soft tone of its own rather than the system grey.
-- **Cards:** each note a card with its title and a line of its text.
-
-**Each version shows:** the top level, a work folder, Tags, People, Sources, search, and going in and back out. At 240 and 320 points wide, light and dark.
-
-**Then:**
-- [ ] Mike picks, and the choice is built behind the Debug switch.
-- [ ] **People, A to Z,** with a letter scrubber, built for this column. Agreed 24 December.
-- [ ] Decide who belongs in People. Everyone who's ever been an author is in it now, including organisations and a few names that aren't names. Suggested: people with a note or who are in `people` first, and authors only when asked for.
-- [ ] Decide whether two columns stay as an option.
-
-**Done when:** it's Mike's everyday sidebar for a week without going back.
+**Worth keeping in mind for two columns:** the tint and the coloured icons, and People as everyone named, authors included, to answer "what have I read by…". Neither is planned.
 
 ## 5. Search that lands, and small fixes
 
