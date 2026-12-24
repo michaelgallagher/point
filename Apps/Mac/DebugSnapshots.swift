@@ -1053,8 +1053,9 @@ enum DebugSnapshots {
                 let parts = text.split(separator: " ").compactMap { Double($0) }
                 if parts.count == 4 { model.window?.setFrame(NSRect(x: parts[0], y: parts[1], width: parts[2], height: parts[3]), display: true) }
             }
-            // In sight, without taking the keyboard: a window out of sight doesn't animate.
-            model.window?.orderFrontRegardless()
+            // Only to time an animation, which a window out of sight doesn't run: it comes over
+            // whatever's being worked on, so ask first.
+            if UserDefaults.standard.bool(forKey: "PointFrameLog") { model.window?.orderFrontRegardless() }
             if UserDefaults.standard.bool(forKey: "PointFrameLog") {
                 FrameLog.shared.start(in: model.window)
                 if UserDefaults.standard.bool(forKey: "PointFrameProbe") {
