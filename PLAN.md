@@ -48,6 +48,7 @@ Mike travels soon with the laptop and the iPhone, and wants to use Point on both
 - [Milestones](plan/milestones.md): M0 to M6.
 
 **Work, newest first**
+- [Refining Point](plan/refining.md) (24 December, next): six pieces in order, with a branch for each: finish tags, change over the real vault, nothing lost, one column, search and small fixes, tags on the iPhone.
 - [Collections and the margin](plan/collections-and-margin.md) (21 December, agreed in outline, not built): a new shape for the Mac app. Collections replace folders as the places you go, and Point writes the properties that put notes in them; each note has a margin showing what Point knows (last time, what's still open); the layout collapses in three widths, tunable in the Debug menu.
 - [Designed views for each type of note](plan/designed-views.md) (24 December, ideas, not started): how opinionated Point is about types of note, whether views should be configurable, and four shapes (nested, A to Z, by date, by stage) that types could share.
 - [Editing lists on the iPhone](plan/iphone-list-editing.md) (20 November, planned, on `inline-lists`): a list note's or a `list` block's filters, sort and columns changed on the phone, in a sheet, written as one undoable edit.
