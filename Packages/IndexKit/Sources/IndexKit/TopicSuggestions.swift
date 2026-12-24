@@ -88,7 +88,7 @@ extension SearchIndex {
     /// the index, so nothing waits for it.
     /// - Parameter having: the topics it already has, by name.
     public nonisolated func topicSuggestions(for body: String, title: String, of id: Note.ID, having: [String] = [],
-                                             property: String = "topics") async throws -> [TopicSuggestion] {
+                                             property: String = "tags") async throws -> [TopicSuggestion] {
         let counts = Closeness.words(in: String(body.prefix(TopicSuggestion.longestText))).counts, titleWords = TopicSuggestion.titleWords(title)
         guard !counts.isEmpty || !titleWords.isEmpty, let total = try await noteCount(), total > 0 else { return [] }
         let known = try await knownTopics(property)
@@ -113,7 +113,7 @@ extension SearchIndex {
 
     /// Whether notes of a type (or with none) have topics as a rule: a meeting does, a daily
     /// note or a recipe doesn't.
-    public func usesTopics(type: String, typeProperty: String, property: String = "topics") throws -> Bool {
+    public func usesTopics(type: String, typeProperty: String, property: String = "tags") throws -> Bool {
         let of = type.isEmpty
             ? "SELECT row FROM notes WHERE row NOT IN (SELECT note FROM property_values WHERE name = ?)"
             : "SELECT note FROM property_values WHERE name = ? AND value = ? COLLATE NOCASE"

@@ -55,7 +55,7 @@ struct WeekAndDraftRecallTests {
     }
 
     @Test func whatADraftIs() {
-        #expect(draft("type: Blog post\nstatus: draft\ntopics: [\"[[Craft]]\"]")?.topics == ["Craft"])
+        #expect(draft("type: Blog post\nstatus: draft\ntags: [\"[[Craft]]\"]")?.topics == ["Craft"])
         #expect(draft("type: Blog post\nstatus: Idea")?.topics == [])
         #expect(draft("type: Blog post\nstatus: published") == nil)
         #expect(draft("status: draft") == nil)
@@ -84,7 +84,7 @@ struct WeekAndDraftRecallTests {
         ] + (0..<10).map { .init(id: "d\($0)", name: "D\($0)", type: "Media", topics: ["Design"]) }
         let close = ["p", "s3", "i", "c", "r"].map { CloseNote(id: $0, score: $0 == "i" ? 0.3 : 0.5, isClose: true, words: ["sidebar", "Markdown"]) }
             + ["some", "big2"].map { CloseNote(id: $0, score: 0.12, isClose: false, words: ["tabs"]) }
-        let groups = draft("type: Blog post\nstatus: draft\ntopics: [Craft, Design]")!
+        let groups = draft("type: Blog post\nstatus: draft\ntags: [Craft, Design]")!
             .groups(id: "me", candidates: candidates, close: close, links: ["linked"], sourceTypes: ["media"])
         #expect(groups.map(\.title) == ["Sources", "Related notes"])
         #expect(groups[0].rows.map(\.noteID) == ["s3", "big2", "s2", "s1"])

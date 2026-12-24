@@ -37,15 +37,15 @@ struct RecallLastTimeTests {
         #expect(catchUp.best(among: ids + ["g"], name: { $0 == "g" ? "2026-12-13 - Catch-up with Jo" : names[$0] }, values: jo) == "g")
         // With the same title, the newest, though an older one shares more topics.
         var recurring = values
-        recurring["f"] = ["type": ["Meeting"], "date": ["2026-11-01"], "people": ["[[Sam Lee]]"], "topics": ["[[Atlas]]"]]
-        let withTopic = try #require(last("---\ntype: Meeting\ndate: 2026-12-14\npeople: [\"[[Sam Lee]]\"]\ntopics: [\"[[Atlas]]\"]\n---\n",
+        recurring["f"] = ["type": ["Meeting"], "date": ["2026-11-01"], "people": ["[[Sam Lee]]"], "tags": ["[[Atlas]]"]]
+        let withTopic = try #require(last("---\ntype: Meeting\ndate: 2026-12-14\npeople: [\"[[Sam Lee]]\"]\ntags: [\"[[Atlas]]\"]\n---\n",
                                           name: "2026-12-14 - Sam Lee"))
         #expect(withTopic.best(among: ids + ["f"], name: { $0 == "f" ? "2026-11-01 - Sam Lee" : names[$0] }, values: recurring) == "a")
     }
 
     @Test func aProjectMeetingWithoutPeopleHasOne() throws {
-        let project = try #require(last("---\ntype: Meeting\ndate: 2026-12-14\ntopics: [\"[[Atlas]]\"]\n---\n", name: "2026-12-14 - Atlas sync"))
-        let values: [String: [String: [String]]] = ["x": ["type": ["Meeting"], "date": ["2026-12-07"], "topics": ["[[Atlas]]"]]]
+        let project = try #require(last("---\ntype: Meeting\ndate: 2026-12-14\ntags: [\"[[Atlas]]\"]\n---\n", name: "2026-12-14 - Atlas sync"))
+        let values: [String: [String: [String]]] = ["x": ["type": ["Meeting"], "date": ["2026-12-07"], "tags": ["[[Atlas]]"]]]
         #expect(project.best(among: ["x"], name: { _ in "2026-12-07 - Atlas planning" }, values: values) == "x")
         #expect(RecallLastTime.title(of: "2026-12-14 - Design group") == "design group")
         #expect(RecallLastTime.title(of: "2026-12-14") == "")
@@ -61,10 +61,10 @@ struct RecallLastTimeTests {
     /// A design group's meetings, as people come and go.
     @Test func theSameMeetingWhoeverCame() throws {
         func meeting(_ day: String, _ people: [String], _ topics: [String] = ["Design"]) -> [String: [String]] {
-            ["type": ["Meeting"], "date": [day], "people": people.map { "[[\($0)]]" }, "topics": topics]
+            ["type": ["Meeting"], "date": [day], "people": people.map { "[[\($0)]]" }, "tags": topics]
         }
         func pick(_ name: String, _ people: String, _ notes: [String: [String: [String]]], topics: String = "[Design]") -> (id: String, isSameMeeting: Bool)? {
-            last("---\ntype: Meeting\ndate: 2026-12-21\npeople: \(people)\ntopics: \(topics)\n---\n", name: name)?
+            last("---\ntype: Meeting\ndate: 2026-12-21\npeople: \(people)\ntags: \(topics)\n---\n", name: name)?
                 .pick(among: Array(notes.keys), name: { $0 }, values: notes)
         }
         let notes = ["2026-08-10 - Design group": meeting("2026-08-10", ["Sam Lee", "Ann Cole"]),

@@ -17,7 +17,7 @@ public enum LinkRelation: Hashable, Sendable, Comparable {
     case mentioned
 
     static let byNames: Set<String> = ["author", "authors", "by", "creator", "creators", "writer", "writers", "director", "directors", "speaker", "speakers", "host", "hosts", "artist", "artists"]
-    static let aboutNames: Set<String> = ["topic", "topics", "about", "subject", "subjects", "related", "project", "projects", "theme", "themes"]
+    static let aboutNames: Set<String> = ["tags", "topic", "topics", "about", "subject", "subjects", "related", "project", "projects", "theme", "themes"]
     static let withNames: Set<String> = ["people", "person", "attendees", "attendee", "participants", "with", "who", "invitees", "present"]
 
     /// The relation a property's link gives.

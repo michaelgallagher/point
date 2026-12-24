@@ -18,11 +18,11 @@ struct TopicSuggestionsTests {
     private func vault() async throws -> SearchIndex {
         var texts: [String: String] = [:]
         for n in 1...4 {
-            texts["2026-12-0\(n) - Tenants group"] = "---\ntype: Meeting\ntopics:\n  - \"[[Housing]]\"\n---\nTenancy, rent arrears and repairs, visit \(n)"
-            texts["2026-12-0\(n) - Kitchen"] = "---\ntype: Meeting\ntopics:\n  - \"[[Baking]]\"\n---\nSourdough, flour and ovens, batch \(n)"
+            texts["2026-12-0\(n) - Tenants group"] = "---\ntype: Meeting\ntags:\n  - \"[[Housing]]\"\n---\nTenancy, rent arrears and repairs, visit \(n)"
+            texts["2026-12-0\(n) - Kitchen"] = "---\ntype: Meeting\ntags:\n  - \"[[Baking]]\"\n---\nSourdough, flour and ovens, batch \(n)"
             texts["2026-12-0\(n)"] = "---\ntype: Daily note\n---\nWalked, and read about rent"
         }
-        texts["Rare"] = "---\ntype: Meeting\ntopics:\n  - \"[[Once]]\"\n---\nTenancy, rent arrears and repairs"
+        texts["Rare"] = "---\ntype: Meeting\ntags:\n  - \"[[Once]]\"\n---\nTenancy, rent arrears and repairs"
         return try await index(texts)
     }
 
@@ -68,7 +68,7 @@ struct TopicSuggestionsTests {
         let notes = try VaultScanner.scan(URL(fileURLWithPath: VaultIndexBenchmark.vaultPath!))
         let index = try SearchIndex(url: nil)
         _ = try await index.update(notes: notes)
-        let topics = try await index.propertyValues(named: ["topics"]).compactMapValues { $0["topics"]?.compactMap { Recall.personName($0)?.lowercased() } }
+        let topics = try await index.propertyValues(named: ["tags"]).compactMapValues { $0["tags"]?.compactMap { Recall.personName($0)?.lowercased() } }
         let sample = notes.filter { topics[$0.id] != nil }.enumerated().filter { $0.offset % 8 == 0 }.map(\.element)
         for titleOnly in [false, true] {
             // Several at once, each note once.

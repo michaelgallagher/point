@@ -16,7 +16,7 @@ public struct DraftRecall: Equatable, Sendable {
     static let draftStatuses: Set<String> = ["draft", "idea"]
 
     /// Nil unless the note has a type and its `status` is draft or idea.
-    public init?(frontmatter: Frontmatter?, name: String, typeProperty: String = "type", topicProperty: String = "topics") {
+    public init?(frontmatter: Frontmatter?, name: String, typeProperty: String = "type", topicProperty: String = "tags") {
         guard let frontmatter else { return nil }
         func values(_ key: String) -> [String] {
             frontmatter.properties.filter { $0.key.caseInsensitiveCompare(key) == .orderedSame }.flatMap(\.values)

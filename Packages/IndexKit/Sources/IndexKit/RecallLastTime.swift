@@ -31,7 +31,7 @@ public struct RecallLastTime: Equatable, Sendable {
     public static let weighed = 300
 
     public init?(frontmatter: Frontmatter?, name: String, typeProperty: String = "type",
-                 personProperties: [String] = ["people"], topicProperties: [String] = ["topics"]) {
+                 personProperties: [String] = ["people"], topicProperties: [String] = ["tags"]) {
         guard let frontmatter else { return nil }
         func values(_ key: String) -> [String] {
             frontmatter.properties.filter { $0.key.caseInsensitiveCompare(key) == .orderedSame }.flatMap(\.values)

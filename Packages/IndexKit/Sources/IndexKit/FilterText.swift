@@ -19,8 +19,9 @@ import VaultKit
 /// Terms for different things all apply; two or more for the same property (`status:draft
 /// status:idea`), or two or more tags, are either one, unless `all:status` (or `all:tags`)
 /// says a note must have every one.
-/// `topics=Design` finds what's on anything nested in Design too, where the vault's topics are
-/// in a tree (see `TopicTree`): `nested` says what is.
+/// `tags=design` finds notes that have the tag in their properties, which are about it; `#design`
+/// those that mention it in their text too. Either finds what's nested in design, where the
+/// vault's tags are in a tree (see `TopicTree`): `nested` says what is.
 /// A term half typed (`#`, `topics:`) is left out, so the list doesn't empty while it's typed.
 public struct FilterText: Equatable, Sendable {
     /// The plain words, as typed, joined by single spaces: matched against titles.
@@ -67,6 +68,9 @@ public struct FilterText: Equatable, Sendable {
                 if let (property, value, isExact) = Self.reading(body), isExact, let value, case .property(let name, .equals(_)) = filter {
                     let inside = nested(property, value)
                     if !inside.isEmpty { filter = .property(name, .equalsAny([value] + inside)) }
+                } else if case .tag(let tag) = filter {
+                    let inside = nested("tags", tag)
+                    if !inside.isEmpty { filter = .any(([tag] + inside).map { .tag($0) }) }
                 }
                 if negated {
                     filters.append(.not(filter))
@@ -150,7 +154,7 @@ public struct FilterText: Equatable, Sendable {
         if token.hasPrefix("#") { return "#" }
         guard let mark = token.firstIndex(where: { marks.contains($0) }), ":=".contains(token[mark]) else { return nil }
         let name = token[..<mark].lowercased()
-        return name == "tag" || name == "tags" ? "#" : name
+        return name == "tag" || (name == "tags" && token[mark] == ":") ? "#" : name
     }
 
     private static func term(_ token: String, now: Date, calendar: Calendar, isProperty: (String) -> Bool) -> Term {
@@ -173,6 +177,8 @@ public struct FilterText: Equatable, Sendable {
         switch token[mark] {
         case ">": return .filter(ListCondition(name, .greater, value).filter(now: now, calendar: calendar))
         case "<": return .filter(ListCondition(name, .less, value).filter(now: now, calendar: calendar))
+        // (A tag in the properties, not one in the text too.)
+        case "=" where name == "tags": return .filter(.property(name, .equals(value.trimmingCharacters(in: CharacterSet(charactersIn: "#")))))
         case "=" where !facts.contains(name): return .filter(ListCondition(name, .is, value).filter(now: now, calendar: calendar))
         default: break
         }
@@ -255,7 +261,7 @@ extension FilterText {
         if typed.isEmpty { return 2 }
         if value == typed { return 0 }
         if value.hasPrefix(typed) { return 1 }
-        if value.contains(" " + typed) || value.contains("/" + typed) { return 2 }
+        if value.contains(" " + typed) || value.contains("/" + typed) || value.contains("-" + typed) { return 2 }
         if value.contains(typed) { return 3 }
         let words = Fuzzy.words(typed), within = Fuzzy.words(value)
         return words.count > 1 && words.allSatisfy { word in within.contains { $0.hasPrefix(word) } } ? 4 : nil
@@ -313,7 +319,7 @@ extension FilterText {
     public static func withoutIdleMatchingAll(_ terms: [String]) -> [String] {
         terms.filter { term in
             guard let property = propertyMatchingAll(term) else { return true }
-            return terms.count { property == "tags" ? $0.hasPrefix("#") : reading($0).map { $0.property == property && $0.value != nil } ?? false } > 1
+            return terms.count { (property == "tags" && $0.hasPrefix("#")) || reading($0).map { $0.property == property && $0.value != nil } ?? false } > 1
         }
     }
 
@@ -324,7 +330,7 @@ extension FilterText {
         guard !term.hasPrefix("-"), !term.hasPrefix("#"), !term.hasPrefix("@"), propertyMatchingAll(term) == nil,
               let mark = term.firstIndex(where: { marks.contains($0) }), ":=".contains(term[mark]) else { return nil }
         let name = term[..<mark].lowercased()
-        guard !name.isEmpty, !facts.contains(name) else { return nil }
+        guard !name.isEmpty, !facts.contains(name) || (name == "tags" && term[mark] == "=") else { return nil }
         return (name, unquoted(String(term[term.index(after: mark)...])), term[mark] == "=")
     }
 
@@ -341,6 +347,7 @@ extension FilterText {
                 if seen.insert("#").inserted || wantsAll.contains("tags") { list.tags.append(String(term.dropFirst())) }
             } else if let (property, value, isExact) = reading(term), isExact, let value,
                       seen.insert(property).inserted || wantsAll.contains(property) {
+                if property == "tags" { list.tags.append(value); continue }
                 list.conditions.append(ListCondition(property, .is, value))
             }
         }

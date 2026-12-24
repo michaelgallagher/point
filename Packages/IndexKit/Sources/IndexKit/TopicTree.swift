@@ -1,28 +1,35 @@
 import Foundation
 
-/// Which topics are part of which (Design › Service design › Service maps). Kept in
-/// `.point/topics.json`, so it goes wherever the vault goes, and changed in Point. Notes
-/// aren't: one on Service maps has only that topic, and being on Design too follows from the
-/// tree. What a topic is about is in its own note, if it has one.
+/// How the vault's tags are arranged: which are part of which (design › service-design ›
+/// service-maps), the other names each goes by, and what each is about. Kept in
+/// `.point/tags.json`, so it goes wherever the vault goes, and changed in Point. Notes aren't:
+/// one tagged service-maps has only that tag, and being about design too follows from the tree.
+/// (Called topics here, for what a note is about; `TagTree` is of tags nested with slashes.)
 ///
 /// ```json
-/// { "topics": {
-///     "Design": {},
-///     "Service design": { "partOf": "Design" } } }
+/// { "tags": {
+///     "design": {},
+///     "service-design": { "partOf": "design", "aliases": ["SD"], "description": "…" } } }
 /// ```
 ///
-/// Each topic is there once, by name, with the one topic it's part of, so two devices' changes
-/// to different topics can both be kept. One that's there and part of nothing is at the top
+/// Each tag is there once, by name, with the one tag it's part of, so two devices' changes
+/// to different tags can both be kept. One that's there and part of nothing is at the top
 /// level; one that isn't there has yet to be given a place. Names match whatever their case.
 public struct TopicTree: Codable, Equatable, Sendable {
-    public static let path = ".point/topics.json"
+    public static let path = ".point/tags.json"
     /// The property the tree is of.
-    public static let property = "topics"
+    public static let property = "tags"
 
     public struct Topic: Codable, Equatable, Sendable {
         public var partOf: String?
+        /// Other names it goes by, to find it by.
+        public var aliases: [String]?
+        /// A sentence on what it's about, shown on its page.
+        public var description: String?
 
-        public init(partOf: String? = nil) { self.partOf = partOf }
+        public init(partOf: String? = nil, aliases: [String]? = nil, description: String? = nil) {
+            (self.partOf, self.aliases, self.description) = (partOf, aliases, description)
+        }
 
         /// (Lists of what it's part of were written once, when it could be more than one: the first.)
         public init(from decoder: any Decoder) throws {
@@ -30,9 +37,11 @@ public struct TopicTree: Codable, Equatable, Sendable {
             if let list = try? container.decode([String].self, forKey: .partOf) { partOf = list.first } else {
                 partOf = try container.decodeIfPresent(String.self, forKey: .partOf)
             }
+            aliases = try container.decodeIfPresent([String].self, forKey: .aliases)
+            description = try container.decodeIfPresent(String.self, forKey: .description)
         }
 
-        private enum CodingKeys: CodingKey { case partOf }
+        private enum CodingKeys: CodingKey { case partOf, aliases, description }
     }
 
     public private(set) var topics: [String: Topic] { didSet { lookup = Lookup(topics) } }
@@ -53,7 +62,7 @@ public struct TopicTree: Codable, Equatable, Sendable {
         try container.encode(topics, forKey: .topics)
     }
 
-    private enum CodingKeys: CodingKey { case topics }
+    private enum CodingKeys: String, CodingKey { case topics = "tags" }
 
     public static func == (a: TopicTree, b: TopicTree) -> Bool { a.topics == b.topics }
 
@@ -73,6 +82,8 @@ public struct TopicTree: Codable, Equatable, Sendable {
         /// In alphabetical order; "" for the top level.
         var children: [String: [String]] = [:]
         var parent: [String: String] = [:]
+        /// The tag an alias is of, by the alias in lower case.
+        var aliases: [String: String] = [:]
 
         init(_ topics: [String: Topic]) {
             // (In order, so of two spellings of one name the same one is always taken.)
@@ -82,6 +93,11 @@ public struct TopicTree: Codable, Equatable, Sendable {
                 let above = (topics[name]?.partOf?.lowercased()).flatMap { $0 == key ? nil : names[$0] }
                 parent[key] = above
                 children[above?.lowercased() ?? "", default: []].append(name)
+            }
+            for name in names.values.sorted() {
+                for alias in topics[name]?.aliases ?? [] where names[alias.lowercased()] == nil && aliases[alias.lowercased()] == nil {
+                    aliases[alias.lowercased()] = name
+                }
             }
             for key in children.keys { children[key]!.sort { $0.localizedStandardCompare($1) == .orderedAscending } }
         }
@@ -94,6 +110,11 @@ public struct TopicTree: Codable, Equatable, Sendable {
     public func contains(_ name: String) -> Bool { lookup.names[name.lowercased()] != nil }
     /// A topic as the tree spells it.
     public func spelling(_ name: String) -> String? { lookup.names[name.lowercased()] }
+
+    /// The tag that goes by another name (`A&E` for a-and-e).
+    public func named(byAlias alias: String) -> String? { lookup.aliases[alias.lowercased()] }
+    public func aliases(of name: String) -> [String] { spelling(name).flatMap { topics[$0]?.aliases } ?? [] }
+    public func description(of name: String) -> String? { spelling(name).flatMap { topics[$0]?.description } }
 
     /// The topics directly in one, or at the top level (nil), by name.
     public func children(of name: String?) -> [String] { lookup.children[name?.lowercased() ?? ""] ?? [] }
@@ -169,10 +190,17 @@ public struct TopicTree: Codable, Equatable, Sendable {
         let parent = parent.map { spelling($0) ?? Self.cleaned($0) }
         guard !name.isEmpty, parent?.isEmpty != true, parent.map({ canPut(name, in: $0) }) ?? true else { return false }
         var changed = topics
-        changed[name] = Topic(partOf: parent)
+        changed[name, default: Topic()].partOf = parent
         if let parent, changed[parent] == nil { changed[parent] = Topic() }
         topics = changed
         return true
+    }
+
+    /// Says what a tag's about; empty, nothing. One not in the tree is left out of it.
+    public mutating func describe(_ name: String, as text: String) {
+        guard let name = spelling(name) else { return }
+        let line = text.split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        topics[name]?.description = line.isEmpty ? nil : line
     }
 
     /// Takes a topic out of the tree. What was directly in it is part of what it was part of.
@@ -196,7 +224,13 @@ public struct TopicTree: Codable, Equatable, Sendable {
         for (key, topic) in changed where topic.partOf?.caseInsensitiveCompare(name) == .orderedSame { changed[key]?.partOf = kept }
         // The one it's joining, if that was somewhere in it, takes its place.
         if let existing, nested(in: name).contains(existing) { changed[existing]?.partOf = moved.partOf }
-        if existing == nil { changed[new] = moved }
+        if let existing {
+            // What was known of the one that's gone is kept, where this one doesn't say.
+            var both = changed[existing]?.aliases ?? []
+            for alias in moved.aliases ?? [] where !both.contains(where: { $0.caseInsensitiveCompare(alias) == .orderedSame }) { both.append(alias) }
+            changed[existing]?.aliases = both.isEmpty ? nil : both
+            if changed[existing]?.description == nil { changed[existing]?.description = moved.description }
+        } else { changed[new] = moved }
         topics = changed
     }
 
@@ -206,27 +240,34 @@ public struct TopicTree: Codable, Equatable, Sendable {
     public func merged(with other: TopicTree) -> TopicTree {
         var tree = self
         let new = other.topics.keys.filter { !contains($0) }.sorted()
-        for name in new { tree.topics[name] = Topic() }
+        for name in new { tree.topics[name] = Topic(aliases: other.topics[name]?.aliases, description: other.topics[name]?.description) }
+        // What only the other says of one they both have.
+        for (name, theirs) in other.topics {
+            guard let own = tree.spelling(name), !new.contains(name) else { continue }
+            if tree.topics[own]?.description == nil, let text = theirs.description { tree.topics[own]?.description = text }
+            if tree.topics[own]?.aliases == nil, let names = theirs.aliases { tree.topics[own]?.aliases = names }
+        }
         for name in new { if let parent = other.parent(of: name) { tree.put(name, in: parent) } }
         return tree
     }
 
-    /// The tree as an indented Markdown list of links, for reading elsewhere.
+    /// The tree as an indented Markdown list of tags, for reading elsewhere.
     public var markdown: String {
         func lines(_ names: [String], depth: Int, inside: Set<String>) -> [String] {
             names.flatMap { name -> [String] in
                 guard !inside.contains(name) else { return [] }
-                let line = String(repeating: "  ", count: depth) + "- [[\(name)]]"
+                let line = String(repeating: "  ", count: depth) + "- #\(name)"
                 return [line] + lines(children(of: name), depth: depth + 1, inside: inside.union([name]))
             }
         }
         return lines(children(of: nil) + stranded, depth: 0, inside: []).joined(separator: "\n") + "\n"
     }
 
-    /// The topic a property's value is, as filters find it: for a link, what it links to, whatever
-    /// its label (`[[Design assurance reviews|Design assurance]]`) and folder.
+    /// A property's value by name, as filters find it: for a link, what it links to, whatever its
+    /// label (`[[Sam Lee|Sam]]`) and folder; for a tag, without its `#`.
     public static func name(in value: String) -> String {
         let value = value.trimmingCharacters(in: .whitespaces)
+        if value.hasPrefix("#") { return String(value.drop { $0 == "#" }) }
         guard value.hasPrefix("[["), value.hasSuffix("]]"), value.count > 4 else { return value }
         var name = value.dropFirst(2).dropLast(2).prefix { $0 != "|" && $0 != "#" }
         if let slash = name.lastIndex(of: "/") { name = name[name.index(after: slash)...] }
@@ -234,9 +275,12 @@ public struct TopicTree: Codable, Equatable, Sendable {
         return name.trimmingCharacters(in: .whitespaces)
     }
 
-    /// A name fit for a link: no brackets or bars, on one line.
+    /// A name fit for a tag, as it's typed: hyphens for spaces, and only what a tag can have in
+    /// it (letters, numbers, `-`, `_` and `/`), so it reads the same in a note's text. Its
+    /// capitals are as typed.
     public static func cleaned(_ name: String) -> String {
-        name.components(separatedBy: CharacterSet(charactersIn: "[]|#^\n\r")).joined()
-            .split(separator: " ").joined(separator: " ")
+        let words = name.replacingOccurrences(of: "&", with: " and ").split { $0.isWhitespace }
+            .map { word in word.filter { $0.isLetter || $0.isNumber || "-_/".contains($0) } }.filter { !$0.isEmpty }
+        return words.joined(separator: "-").trimmingCharacters(in: CharacterSet(charactersIn: "-/"))
     }
 }

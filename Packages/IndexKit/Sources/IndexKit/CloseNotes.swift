@@ -27,7 +27,7 @@ enum Closeness {
     static let leastInCommon = 0.1
     /// Words a draft's name and template have, whatever it's about.
     static let ignored: Set<String> = ["weeknote", "weeknotes", "tbd", "draft", "drafts", "post", "posts", "idea", "ideas",
-                                       "title", "titles", "topic", "topics", "link", "links", "note", "notes"]
+                                       "title", "titles", "tag", "tags", "topic", "topics", "link", "links", "note", "notes"]
 
     /// How often each word is in a text, in lower case without accents as the index has them,
     /// and how it's first written. Addresses and code blocks are left out.
