@@ -21,6 +21,7 @@ struct TagPage: View {
     /// Whether the mentions show: nil until it's said, for Point's own idea.
     @State private var opensMentions: Bool?
     @State private var sort = TagTable.Sort()
+    @State private var isHeaderPointedAt = false
 
     private static let folded = 10, foldedMentions = 5
     private var scale: CGFloat { model.textScale }
@@ -91,10 +92,11 @@ struct TagPage: View {
             Text("#" + tag)
                 .font(.system(size: 24 * store.typography.bodySize / 15 * scale, weight: .semibold))
                 .textSelection(.enabled)
-            if store.topicTree.description(of: tag) != nil || model.describing == Subject.tag(tag).pageID {
-                TagDescription(model: model, store: store, tag: tag)
-            }
+            TagDescription(model: model, store: store, tag: tag, isAskedFor: isHeaderPointedAt)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { isHeaderPointedAt = $0 }
     }
 
     // MARK: What's in it
@@ -426,9 +428,13 @@ private struct TagDescription: View {
     @ObservedObject var model: VaultModel
     @ObservedObject var store: VaultStore
     let tag: String
+    /// While the page's head is pointed at, one with none asks for it, faintly. (Its line is
+    /// always there, so nothing moves as it shows.)
+    let isAskedFor: Bool
     @State private var draft = ""
     @FocusState private var isWriting: Bool
 
+    private var isEmpty: Bool { draft.isEmpty && saved.isEmpty && !isWriting }
     private var saved: String { store.topicTree.description(of: tag) ?? "" }
 
     var body: some View {
@@ -437,8 +443,12 @@ private struct TagDescription: View {
             .font(.system(size: store.typography.bodySize * model.textScale))
             .foregroundStyle(.secondary)
             .focused($isWriting)
+            .opacity(isEmpty && !isAskedFor ? 0 : 1)
+            // The empty line takes little of the room before what's next.
+            .padding(.bottom, isEmpty ? -14 : 0)
             .onSubmit { isWriting = false }
             .onExitCommand { draft = saved; isWriting = false }
+            .onChange(of: model.describing) { _, page in if page == Subject.tag(tag).pageID { isWriting = true } }
             .onAppear {
                 draft = saved
                 if model.describing == Subject.tag(tag).pageID { DispatchQueue.main.async { isWriting = true } }
