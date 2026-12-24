@@ -1358,10 +1358,8 @@ final class VaultModel: ObservableObject {
         case .note(let target):
             if let note = resolver.resolve(wikiTarget: target, from: sourceID) {
                 show(note.id)
-            } else if store.isTopic(TopicTree.name(in: "[[\(target)]]")) {
-                // A topic or person with no note has a page all the same: no empty note is made.
-                show(pageID(ofTopic: TopicTree.name(in: "[[\(target)]]")))
             } else if let person = store.personNames[TopicTree.name(in: "[[\(target)]]").lowercased()] {
+                // A person with no note has a page all the same: no empty note is made.
                 show(store.opened(Subject.person(person).pageID))
             } else if let id = store.createLinkedNote(named: target) {
                 show(id)
@@ -1377,7 +1375,7 @@ final class VaultModel: ObservableObject {
         case .web(let url):
             if LinkTarget.opensWithoutAsking(url) || Self.confirmOpening(url) { NSWorkspace.shared.open(url) }
         case .tag(let tag):
-            search(tag: tag)
+            show(pageID(ofTag: tag))
         }
     }
 
@@ -1387,9 +1385,9 @@ final class VaultModel: ObservableObject {
     @Published var renaming: Note?
     /// A property, value or tag being renamed across the vault, while that sheet is showing.
     @Published var renamingAcrossVault: VaultStore.VaultRename?
-    /// A change to the topic tree asked for from a menu, to choose a topic for.
+    /// A change to the tags' tree asked for from a menu, to choose a tag for.
     @Published var editingTopics: TopicEdit?
-    /// The note a description is being added to, from its menu.
+    /// The note (or tag's page) a description is being added to, from its menu.
     @Published var describing: Note.ID?
     /// Whether the sheet listing the images no note shows is up.
     @Published var isShowingUnusedImages = false
@@ -1713,7 +1711,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// Opens the palette browsing `place`, the note being viewed highlighted if it's there.
-    private func browseInPalette(_ place: SidebarPlace) {
+    func browseInPalette(_ place: SidebarPlace) {
         browsePlace = place
         browseNote = nil
         isPaletteShown = false
@@ -1723,13 +1721,8 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    /// Shows a tag's notes, for example after a tag is clicked in a note.
-    func search(tag: String) {
-        // With the sidebar hidden, show the tag's notes in the palette rather than bringing
-        // the sidebar back.
-        if !showsNoteList { return browseInPalette(.tag(tag)) }
-        browse(.tag(tag))
-    }
+    /// Opens a tag's page, for example picked in the palette.
+    func search(tag: String) { openTag(tag) }
 
     // MARK: Browsing folders and tags
 
@@ -1891,6 +1884,8 @@ final class VaultModel: ObservableObject {
     }
 
     func filterSuggestions(limit: Int = 8) -> [FilterSuggestion] {
+        // (Finding a tag, the list below is what's found.)
+        if listsArrangedTags { return [] }
         let text = noteFilter
         // In the field at the top with nothing typed: what's most used of each filter offered.
         if text.isEmpty, browsingStyle == .twoColumns, Self.filtersAtTop { return startingSuggestions(limit: limit) }
@@ -1911,10 +1906,15 @@ final class VaultModel: ObservableObject {
             guard !found.contains(where: { $0.term.lowercased() == term.lowercased() }), !hasFilterToken(term) else { return }
             found.append(FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: symbol, count: count, words: words))
         }
+        func already(_ term: String) -> Bool { found.contains { $0.term.lowercased() == ((negated ? "-" : "") + term).lowercased() } }
         func tags(_ part: String, limit: Int) {
             facets.tags.compactMap { tag in FilterText.rank(tag.value, typed: part).map { ($0, tag) } }
                 .sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1.count > $1.1.count }
-                .prefix(limit).forEach { add(FilterText.term(tag: $0.1.value), "number", $0.1.count) }
+                .prefix(limit).forEach { found in
+                    // Listed already, as what notes are about.
+                    guard !already(FilterText.term(property: TopicTree.property, is: found.1.value)) else { return }
+                    add(FilterText.term(tag: found.1.value), "number", found.1.count)
+                }
         }
         func values(of properties: [FilterFacets.Property], _ part: String, limit: Int, words: Int = 1) {
             var all: [(rank: Int, property: String, value: FilterFacets.Value)] = []

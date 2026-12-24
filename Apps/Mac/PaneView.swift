@@ -138,6 +138,9 @@ struct PaneView: View {
                             .environment(\.topBarCover, underBar)
                             .environment(\.isBelowOtherSide, isBelow)
                             .id(paneID.uuidString + note.id)
+                    } else if let tag = model.shownTag(pane.tab.noteID) {
+                        TagPage(model: model, store: model.store, tag: tag, paneID: paneID, underBar: underBar)
+                            .id(paneID.uuidString + tag.lowercased())
                     } else if let image = model.store.image(pane.tab.noteID) {
                         ImageViewer(image: image)
                             .padding(.top, underBar)

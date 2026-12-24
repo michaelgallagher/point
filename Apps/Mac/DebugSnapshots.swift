@@ -2096,7 +2096,10 @@ final class FrameLog: NSObject {
     // the keyboard, text typed at the note's end or over a phrase, and the
     // start of the note as it is.
     case "open": model.selection = rest
-    case "topic": model.openTopic(rest)
+    case "topic": model.openTag(rest)
+    case "follow": model.open(.tag(rest), from: model.selection ?? "", inPane: model.panes[model.activePane].id) // As a tag clicked in the text.
+    case "frompage": model.openFromPage(rest.hasPrefix("#") ? model.pageID(ofTag: String(rest.dropFirst())) : rest, inPane: model.panes[model.activePane].id)
+    case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
     case "person": model.selection = model.store.opened(Subject.person(rest).pageID)
     case "undotree": model.store.undoTopicChange()
     case "sortpage": // "title" or "type up", in the first table below a topic's text.
@@ -2108,12 +2111,12 @@ final class FrameLog: NSObject {
         (model.window?.firstResponder as? NSTextView)?.insertText(rest, replacementRange: NSRange(location: NSNotFound, length: 0))
     case "leave": model.window?.makeFirstResponder(nil)
     case "morerows": NotificationCenter.default.post(name: .init("PointDebugMoreRows"), object: nil)
-    case "topicmenu": Trace.mark("menu: \(model.topicMenuItems(rest, isOpen: true).map(\.title))")
-    case "describe": model.describing = model.shownNote(model.selection)?.id
+    case "topicmenu": Trace.mark("menu: \(model.tagMenuItems(rest, isOpen: true).map(\.title))")
+    case "describe": model.describing = model.shownNote(model.selection)?.id ?? model.selection
     case "notice": Trace.mark("notice: \(model.store.vaultChangeNotice?.text ?? "none")")
     case "renametopic": // "Forms>Form design", in every note that has it; "undotopic" undoes it.
         let parts = rest.split(separator: ">").map(String.init)
-        model.store.rename(.value(property: "topics", value: model.store.writtenTopic(parts[0])), to: "[[\(parts[1])]]")
+        model.store.rename(.tag(parts[0]), to: parts[1])
     case "undotopic": model.store.undoLastVaultChange()
     case "topiccount": Trace.mark("topic \(rest): \(model.store.topicCounts[rest.lowercased()] ?? 0) notes, in \(model.store.topicTree.path(to: rest)), in tree \(model.store.topicTree.contains(rest)), open \(model.selection ?? "-")")
     case "picker": NotificationCenter.default.post(name: .init("PointDebugPicker"), object: rest)

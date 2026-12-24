@@ -13,8 +13,10 @@ enum SidebarRow: Hashable {
     /// rather than a list of places (the top of the sidebar, pins): only there does it unfold.
     case place(SidebarPlace, depth: Int, inTree: Bool = false)
     case note(Note.ID)
-    /// A topic in the tree, with those it's nested in, from the top (one can be in two).
+    /// A tag in the tree, with those it's nested in, from the top.
     case topic(String, above: [String] = [])
+    /// A tag away from its place in the tree: found by its name, or with no place yet.
+    case foundTopic(String)
     /// Someone the notes name, under People.
     case person(String)
     /// An image in the folder, by its path from the vault's root.
@@ -36,7 +38,7 @@ enum SidebarRow: Hashable {
         switch self {
         case .note(let id): id
         case .image(let path): path
-        case .topic(let name, _): Subject.topic(name).pageID
+        case .topic(let name, _), .foundTopic(let name): Subject.tag(name).pageID
         case .person(let name): Subject.person(name).pageID
         default: nil
         }
@@ -45,7 +47,7 @@ enum SidebarRow: Hashable {
     /// A folder, tag or note (in the trash too), rather than a label, divider or switch.
     var isItem: Bool {
         switch self {
-        case .place, .note, .topic, .person, .image, .trashed: true
+        case .place, .note, .topic, .foundTopic, .person, .image, .trashed: true
         case .header, .divider, .dateGroup, .count, .older: false
         }
     }
@@ -54,7 +56,7 @@ enum SidebarRow: Hashable {
 /// The sidebar's sections, each of which can be folded away.
 enum SidebarSection: Hashable {
     case pinned, folders, tags, types, properties, values, notes, images
-    /// Topics notes are on that aren't in the tree yet.
+    /// Tags that notes have and that aren't in the tree yet.
     case unplacedTopics
     /// The note a property's value links to (a topic's own note), above the notes giving it.
     case linkedNote
@@ -73,7 +75,7 @@ enum SidebarSection: Hashable {
         case .notes: "Notes"
         case .images: "Images"
         case .linkedNote: "Linked note"
-        case .unplacedTopics: "Not in the tree"
+        case .unplacedTopics: "Not placed yet"
         case .property(let name): name.prefix(1).uppercased() + name.dropFirst()
         }
     }
@@ -132,9 +134,7 @@ extension VaultModel {
         // In two columns, the notes column has only notes, except under Types and Properties:
         // the left column has no kinds, properties or values to show, so they're listed here,
         // above the notes.
-        if content != .places, place == store.topicsPlace {
-            return topicRows(collapsed: collapsed, expanded: expanded, notes: listedNotes.filter { shows($0) }, named: shows) + images.map { .image($0.path) }
-        }
+        if content != .places, place == .tags, store.arrangesTags { return topicRows(collapsed: collapsed, expanded: expanded, named: shows) }
         if content != .places, place == store.peoplePlace {
             return personRows(notes: listedNotes.filter { shows($0) }, named: shows, collapsed: collapsed) + images.map { .image($0.path) }
         }
@@ -169,7 +169,7 @@ extension VaultModel {
                 return (1..<max(parts.count, 1)).allSatisfy { expanded.contains(Self.expansionKey(.tag(parts.prefix($0).joined(separator: "/")))) }
             }.map { .place(.tag($0.tag), depth: depth + $0.depth, inTree: true) }
         }
-        let showsTags = store.showsTagsInSidebar && !tagTree.entries.isEmpty
+        let showsTags = store.showsTagsInSidebar && (store.arrangesTags || !tagTree.entries.isEmpty)
         if place == .allNotes {
             // One list, with no headings or dividers: Inbox, every note, Recent and whatever
             // else is chosen in Settings; the filters saved at the top, and pins; Tags and the
@@ -186,8 +186,9 @@ extension VaultModel {
             top += store.shownSpecialFolders.map { .folder($0.path) }
             var rows = places(top.map { .place($0, depth: 0) })
             if showsTags {
-                let isOpen = expanded.contains(Self.expansionKey(.tags))
-                rows += places([.place(.tags, depth: 0, inTree: true)] + (isOpen ? tagRows(depth: 1) : []))
+                // (Arranged, they're listed beside it, as notes are.)
+                let isOpen = !store.arrangesTags && expanded.contains(Self.expansionKey(.tags))
+                rows += places([.place(.tags, depth: 0, inTree: !store.arrangesTags)] + (isOpen ? tagRows(depth: 1) : []))
             }
             // The folders themselves, without the vault's own row: Inbox is what's in none.
             if store.showsFoldersInSidebar { rows += places(folderRows(subplaces, depth: 0)) }
@@ -229,19 +230,29 @@ extension VaultModel {
 
     /// How an unfolded topic is remembered: by its way down the tree.
     static func expansionKey(topic: String, above: [String]) -> String {
-        Subject.topicPrefix + (above + [topic]).joined(separator: "\u{1F}").lowercased()
+        Subject.tagPrefix + (above + [topic]).joined(separator: "\u{1F}").lowercased()
     }
 
-    /// Topics, in the sidebar: the whole tree, unfolding; then the topics not in it; then what
-    /// else is in the folder. Filtered by words, the topics named with them, wherever they are;
-    /// by anything else, only notes.
-    private func topicRows(collapsed: Set<SidebarSection>, expanded: Set<String>, notes: [Note], named: (String) -> Bool) -> [SidebarRow] {
+    /// The vault's tags as they're arranged, unfolding; then those with no place yet, folded
+    /// away. Filtered, those named with what's typed, or that go by it, wherever they are.
+    private func topicRows(collapsed: Set<SidebarSection>, expanded: Set<String>, named: (String) -> Bool) -> [SidebarRow] {
         let tree = store.topicTree, unplaced = store.unplacedTopics
-        if isFiltering || showsOnlyUnread {
-            let found = filterText.words.isEmpty || filterText.hasTerms ? [] : (tree.names + unplaced).filter(named)
-                .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            let rows = notes.isEmpty ? [] : placeNoteRows(notes)
-            return found.map { .topic($0) } + (found.isEmpty || rows.isEmpty ? [] : [.header(.notes)]) + rows
+        if isFiltering {
+            guard !filterText.words.isEmpty, !filterText.hasTerms else { return [] }
+            // (Typed as said or as written: "service design" or "service-design".)
+            let typed = filterText.words, written = TopicTree.cleaned(typed).lowercased()
+            func rank(_ name: String) -> Int? {
+                let low = name.lowercased()
+                if low == written { return 0 }
+                if !written.isEmpty, low.hasPrefix(written) { return 1 }
+                if !written.isEmpty, low.contains("-" + written) || low.contains("/" + written) { return 2 }
+                if (!written.isEmpty && low.contains(written)) || named(name) { return 3 }
+                return tree.aliases(of: name).contains { $0.localizedStandardContains(typed) } ? 3 : nil
+            }
+            var found: [(name: String, rank: Int)] = []
+            for name in tree.names + unplaced { if let rank = rank(name) { found.append((name, rank)) } }
+            found.sort { $0.rank != $1.rank ? $0.rank < $1.rank : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return found.map { SidebarRow.foundTopic($0.name) }
         }
         func rows(_ names: [String], above: [String]) -> [SidebarRow] {
             names.filter { !above.contains($0) }.flatMap { name -> [SidebarRow] in
@@ -252,13 +263,7 @@ extension VaultModel {
         var result = rows(tree.children(of: nil) + tree.stranded, above: [])
         if !unplaced.isEmpty {
             result.append(.header(.unplacedTopics))
-            if !collapsed.contains(.unplacedTopics) { result += unplaced.map { .topic($0) } }
-        }
-        let own = Set((tree.names + unplaced).compactMap { store.pageNote(of: .topic($0))?.id })
-        let others = notes.filter { !own.contains($0.id) }
-        if !others.isEmpty {
-            result.append(.header(.notes))
-            if !collapsed.contains(.notes) { result += placeNoteRows(others) }
+            if !collapsed.contains(.unplacedTopics) { result += unplaced.map { .foundTopic($0) } }
         }
         return result
     }
@@ -774,10 +779,10 @@ struct SidebarTable: NSViewRepresentable {
                 // Several picked: those of them still in the list.
                 let picked = IndexSet(model.listSelection.compactMap { rows.firstIndex(of: .note($0)) })
                 if table.selectedRowIndexes != picked { table.selectRowIndexes(picked, byExtendingSelection: false) }
-            } else if let id = model.selection, model.place == model.store.topicsPlace || model.place == model.store.peoplePlace,
-                      let page = model.shownNote(id).flatMap(model.store.subject(of:))?.pageID,
+            } else if let id = model.selection, model.place == .tags || model.place == model.store.peoplePlace,
+                      let page = (Subject(pageID: id) ?? model.shownNote(id).flatMap(model.store.subject(of:)))?.pageID,
                       let first = rows.firstIndex(where: { $0.noteID?.lowercased() == page.lowercased() }) {
-                // One in two topics is in two rows: the one picked stays picked.
+                // One in the list twice (a loop, by hand): the one picked stays picked.
                 let isPicked = rows.indices.contains(table.selectedRow) && rows[table.selectedRow].noteID?.lowercased() == page.lowercased()
                 let row = isPicked ? table.selectedRow : first
                 if table.selectedRowIndexes != [row] { table.selectRowIndexes([row], byExtendingSelection: false) }
@@ -879,9 +884,12 @@ struct SidebarTable: NSViewRepresentable {
             let density = context.density
             switch rows[row] {
             case .dateGroup: return density.headerHeight + (dividesAbove(row) ? Self.groupLineRoom : 0)
+            case .header(.unplacedTopics): return density.rowHeight + 14
             case .header: return density.headerHeight
+            case .topic(_, let above): return SidebarRowView.topicHeight(depth: above.count, density: density)
+            case .foundTopic(let name): return SidebarRowView.topicHeight(depth: 1, density: density) + (model.store.topicTree.parent(of: name) == nil ? 0 : 13)
             case .divider: return density.dividerHeight
-            case .place, .topic, .person, .trashed, .image: return density.rowHeight
+            case .place, .person, .trashed, .image: return density.rowHeight
             case .count: return Self.countHeight
             case .older: return density.rowHeight
             case .note(let id):
@@ -1032,9 +1040,9 @@ struct SidebarTable: NSViewRepresentable {
                 return !(hasArrow(place, inTree: inTree) && clickedArrow(row: row, depth: depth, in: tableView, at: press))
             }
             guard rows[row].noteID != nil else { return false }
-            // A press on a topic's arrow only unfolds it.
+            // A press on a tag's arrow only unfolds it.
             if case .topic(let name, let above) = rows[row], topicUnfolds(name), let press = (tableView as? SidebarTableView)?.pressLocation,
-               clickedArrow(row: row, depth: above.count, in: tableView, at: press) { return false }
+               clickedArrow(ofTopic: name, row: row, depth: above.count, in: tableView, at: press) { return false }
             // ⌥⌘-click opens the note beside this one instead (see `clicked`).
             return !Self.opensToTheSide
         }
@@ -1053,7 +1061,7 @@ struct SidebarTable: NSViewRepresentable {
             let allowed = proposed.filteredIndexSet { canSelect($0, in: tableView) }
             if allowed.isEmpty { return proposed.isEmpty ? proposed : tableView.selectedRowIndexes }
             guard allowed.count > 1 else { return allowed }
-            // (Topics are opened one at a time.)
+            // (Tags are opened one at a time.)
             let notes = allowed.filteredIndexSet { row in Subject(pageID: rows[row].noteID) == nil && rows[row].noteID != nil }
             if notes.isEmpty, parent.content != .places { return tableView.selectedRowIndexes }
             return notes.isEmpty ? allowed : notes
@@ -1194,11 +1202,11 @@ struct SidebarTable: NSViewRepresentable {
                 } else {
                     parent.toggleExpanded(VaultModel.expansionKey(place))
                 }
-            case .topic(let name, let above) where topicUnfolds(name) && clickedArrow(row: row, depth: above.count, in: sender):
+            case .topic(let name, let above) where topicUnfolds(name) && clickedArrow(ofTopic: name, row: row, depth: above.count, in: sender):
                 let isOpen = parent.expanded.contains(VaultModel.expansionKey(topic: name, above: above))
                 parent.setExpanded(!isOpen, topic: name, above: above, deeply: NSApp.currentEvent?.modifierFlags.contains(.option) == true)
-            case .topic(let name, _) where Self.opensToTheSide:
-                model.openToTheSide(model.pageID(ofTopic: name))
+            case .topic(let name, _) where Self.opensToTheSide, .foundTopic(let name) where Self.opensToTheSide:
+                model.openToTheSide(model.pageID(ofTag: name))
             case .person(let name) where Self.opensToTheSide:
                 model.openToTheSide(model.store.opened(Subject.person(name).pageID))
             case .place(let place, _, _):
@@ -1258,6 +1266,14 @@ struct SidebarTable: NSViewRepresentable {
             return x >= SidebarRowView.arrowStart(depth: depth) - 6 && x < SidebarRowView.placeStart(depth: depth)
         }
 
+        /// The same for a tag's arrow, which comes after its name.
+        private func clickedArrow(ofTopic name: String, row: Int, depth: Int, in table: NSTableView, at location: NSPoint? = nil) -> Bool {
+            guard let location = location ?? (table as? SidebarTableView)?.pressLocation ?? NSApp.currentEvent?.locationInWindow,
+                  let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
+            let x = cell.convert(location, from: nil).x, arrow = SidebarRowView.topicArrow(after: name, depth: depth, in: cell.bounds.width)
+            return x >= arrow - 4 && x < arrow + 18
+        }
+
         // MARK: Dragging notes onto folders
 
         func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
@@ -1265,7 +1281,10 @@ struct SidebarTable: NSViewRepresentable {
             case .note(let id): return id as NSString
             case .topic(let name, let above):
                 draggedTopic = (name, above.last)
-                return Subject.topic(name).pageID as NSString
+                return Subject.tag(name).pageID as NSString
+            case .foundTopic(let name):
+                draggedTopic = (name, model.store.topicTree.parent(of: name))
+                return Subject.tag(name).pageID as NSString
             case .place(.folder(let path), _, _): return (VaultModel.folderDragPrefix + path) as NSString
             case .place(.saved(let id), _, _): return (VaultModel.savedDragPrefix + id) as NSString
             case let row:
@@ -1279,7 +1298,7 @@ struct SidebarTable: NSViewRepresentable {
             rows.contains(.place(.inbox, depth: 0)) && rows.contains(.place(.trash, depth: 0))
         }
 
-        /// The topic being dragged, and what it was under.
+        /// The tag being dragged, and what it was under.
         private var draggedTopic: (name: String, from: String?)?
 
         /// The top-level row being dragged, by its key (see `topKey`).
@@ -1319,7 +1338,7 @@ struct SidebarTable: NSViewRepresentable {
             // folder to move, even if it reads like one.
             guard info.draggingSource != nil else { return [] }
             let dragged = (info.draggingPasteboard.pasteboardItems ?? []).compactMap { $0.string(forType: .string) }
-            // A topic, onto the one it's to be part of.
+            // A tag, onto the one it's to be part of.
             if dragged.contains(where: { Subject(pageID: $0) != nil }) {
                 guard let draggedTopic, dragged.count == 1, operation == .on, rows.indices.contains(row), case .topic(let target, _) = rows[row],
                       model.store.topicTree.canPut(draggedTopic.name, in: target), draggedTopic.from != target else { return [] }
@@ -1359,7 +1378,7 @@ struct SidebarTable: NSViewRepresentable {
             guard info.draggingSource != nil, !dragged.isEmpty else { return false }
             if let topic = draggedTopic {
                 guard rows.indices.contains(row), case .topic(let target, _) = rows[row] else { return false }
-                return model.store.changeTopics("Couldn’t move the topic", done: "Moved “\(topic.name)” into “\(target)”") { $0.put(topic.name, in: target) }
+                return model.store.changeTopics("Couldn’t move the tag", done: "Moved “\(topic.name)” into “\(target)”") { $0.put(topic.name, in: target) }
             }
             if let key = draggedKey, dropOperation == .above {
                 guard isGapAtTop(row) else { return false }
@@ -1399,8 +1418,8 @@ struct SidebarTable: NSViewRepresentable {
             case .trashed(let trashed):
                 menu.addItem(item("Put Back") { $0.store.restore(trashed) })
                 menu.addItem(item("Delete Now") { $0.store.deleteForever(trashed) })
-            case .topic(let name, _):
-                model.topicMenuItems(name).forEach(menu.addItem)
+            case .topic(let name, _), .foundTopic(let name):
+                model.tagMenuItems(name).forEach(menu.addItem)
             case .note(let id) where model.listSelection.count > 1 && model.listSelection.contains(id):
                 // One of several picked: for them all.
                 let notes = model.actedOn
@@ -1544,6 +1563,38 @@ final class SidebarTableView: NSTableView {
     /// The notes selected in it (not folders or tags), for Move to Trash's ⌘⌫.
     var selectedNoteIDs: (() -> [Note.ID])?
 
+    /// The row under the pointer: a tag's says how many notes it has.
+    private(set) var pointedRow = -1 {
+        didSet {
+            guard pointedRow != oldValue else { return }
+            for row in [oldValue, pointedRow] where row >= 0 && row < numberOfRows { (view(atColumn: 0, row: row, makeIfNecessary: false) as? HostingCell)?.matchRow() }
+        }
+    }
+    private var pointing: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let pointing { removeTrackingArea(pointing) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        pointing = area
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        super.mouseMoved(with: event)
+        pointedRow = row(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        pointedRow = -1
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        super.scrollWheel(with: event)
+        if pointedRow >= 0 { pointedRow = row(at: convert(event.locationInWindow, from: nil)) }
+    }
+
     /// Where the mouse button went down, in the window, while it's held (the table tracks the
     /// press until it comes up): what a click picks is judged from this, not from the event
     /// of the moment, which mid-press can be another kind (a trackpad's pressure).
@@ -1666,6 +1717,13 @@ final class HostingCell: NSTableCellView {
 
     /// Whether the view was last shown on the blue highlight.
     private var shownEmphasized = false
+    private var shownCount = false
+
+    /// Whether its row is selected or under the pointer.
+    private var showsCount: Bool {
+        guard let row = superview as? SidebarTableRowView else { return false }
+        return row.isSelected || (row.superview as? SidebarTableView).map { $0.pointedRow >= 0 && $0.row(for: self) == $0.pointedRow } ?? false
+    }
 
     /// Emphasized when its row is selected on the blue highlight. Worked out from the row
     /// itself, not from the style AppKit hands the cell, which can be the table's own idea
@@ -1682,7 +1740,7 @@ final class HostingCell: NSTableCellView {
 
     /// Redraws the view if its row's highlight has changed since it was shown.
     func matchRow() {
-        guard let view, isEmphasized != shownEmphasized else { return }
+        guard let view, isEmphasized != shownEmphasized || (view.countsWhenPointedAt && showsCount != shownCount) else { return }
         show(view)
     }
 
@@ -1691,6 +1749,8 @@ final class HostingCell: NSTableCellView {
         var view = view
         view.isEmphasized = isEmphasized
         shownEmphasized = view.isEmphasized
+        view.showsCount = view.countsWhenPointedAt && showsCount
+        shownCount = view.showsCount
         if let hosting {
             hosting.rootView = view
         } else {
@@ -1730,6 +1790,29 @@ struct SidebarRowView: View {
     var isEmphasized = false
     /// For a date's label after another group's notes: a line above it.
     var dividesAbove = false
+    /// Selected or under the pointer, when a tag's row says how many notes it has.
+    var showsCount = false
+
+    var countsWhenPointedAt: Bool {
+        switch row {
+        case .topic, .foundTopic: true
+        default: false
+        }
+    }
+
+    /// How far in a tag's name starts: those at the top level and in them, at the edge, told
+    /// apart by weight; deeper ones step in.
+    static func topicStart(depth: Int) -> CGFloat { 8 + CGFloat(max(0, depth - 1)) * 16 }
+    static func topicHeight(depth: Int, density: VaultModel.SidebarDensity) -> CGFloat {
+        density == .compact ? (depth == 0 ? 27 : 23) : depth == 0 ? 32 : depth == 1 ? 27 : 25
+    }
+    private static let topicArrowGap: CGFloat = 6
+    /// Where a tag's arrow starts, after its name.
+    static func topicArrow(after name: String, depth: Int, in width: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: depth == 0 ? .semibold : .regular)
+        let text = ceil((name as NSString).size(withAttributes: [.font: font]).width)
+        return min(topicStart(depth: depth) + text + topicArrowGap, width - 8 - arrowWidth)
+    }
     /// Where a folder's or tag's unfold arrow is, indented by depth: under its parent's icon,
     /// as in Finder. Every place's row leaves room for one, so icons line up.
     static func arrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * (arrowWidth + arrowGap) }
@@ -1771,8 +1854,37 @@ struct SidebarRowView: View {
         }
     }
 
+    /// A tag's row: its name, an arrow if there are others in it, and when asked for, how many
+    /// notes it has.
+    private func topicRow(_ name: String, depth: Int, isOpen: Bool?, count: Int?) -> some View {
+        HStack(spacing: Self.topicArrowGap) {
+            Text(name)
+                .font(.system(size: NSFont.systemFontSize, weight: depth == 0 ? .semibold : .regular))
+                .foregroundStyle(depth > 1 ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+            if let isOpen {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .fixedSize()
+            }
+            Spacer(minLength: 0)
+            if let count { Text(count.formatted()).font(.callout).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
+        }
+        .padding(.leading, Self.topicStart(depth: depth))
+        .padding(.trailing, 8)
+        .frame(maxHeight: .infinity)
+    }
+
     @ViewBuilder private var content: some View {
         switch row {
+        case .header(.unplacedTopics):
+            // At the foot of the tags, apart from them.
+            VStack(spacing: 0) {
+                Divider().padding(.horizontal, 8).padding(.top, 6)
+                topicRow(SidebarSection.unplacedTopics.title, depth: 0, isOpen: !collapsed.contains(.unplacedTopics), count: model.store.unplacedTopics.count)
+            }
         case .header(let section):
             let isOpen = !collapsed.contains(section)
             HStack(spacing: 4) {
@@ -1871,23 +1983,20 @@ struct SidebarRowView: View {
             .padding(.trailing, 8)
             .frame(maxHeight: .infinity)
         case .topic(let name, let above):
-            HStack(spacing: 4) {
-                Color.clear
-                    .frame(width: Self.arrowWidth)
-                    .overlay {
-                        if !model.store.topicTree.children(of: name).isEmpty {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(expanded.contains(VaultModel.expansionKey(topic: name, above: above)) ? 90 : 0))
-                        }
-                    }
-                NameAndCount(name: name, count: (model.store.topicCounts[name.lowercased()] ?? 0).formatted())
+            topicRow(name, depth: above.count, isOpen: model.store.topicTree.children(of: name).isEmpty ? nil : expanded.contains(VaultModel.expansionKey(topic: name, above: above)),
+                     count: showsCount ? model.store.topicCounts[name.lowercased()] ?? 0 : nil)
+                .help((above + [name]).joined(separator: " › "))
+        case .foundTopic(let name):
+            // Away from its place: what it's part of is beneath it.
+            let path = model.store.topicTree.path(to: name)
+            VStack(alignment: .leading, spacing: 0) {
+                topicRow(name, depth: 1, isOpen: nil, count: showsCount ? model.store.topicCounts[name.lowercased()] ?? 0 : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !path.isEmpty {
+                    Text(path.joined(separator: " › ")).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head).padding(.horizontal, 8)
+                }
             }
-            .padding(.leading, Self.arrowStart(depth: above.count))
-            .padding(.trailing, 8)
             .frame(maxHeight: .infinity)
-            .help((above + [name]).joined(separator: " › "))
         case .person(let name):
             NameAndCount(name: name, count: (model.store.personCounts[name.lowercased()] ?? 0).formatted())
                 .padding(.horizontal, 8)

@@ -2,10 +2,10 @@ import Foundation
 import IndexKit
 import VaultKit
 
-/// The topics suggested for a note, worked out in the background as it opens, and again as its
+/// The tags suggested for a note, worked out in the background as it opens, and again as its
 /// topics are edited. Not as it's typed in: the chips above the text would move it.
 @MainActor final class TopicSuggester: ObservableObject {
-    static let property = "topics"
+    static let property = TopicTree.property
 
     @Published private(set) var suggestions: [TopicSuggestion] = []
     /// Whether the note had no topics when these were worked out. Only then are they offered
@@ -81,7 +81,7 @@ import VaultKit
 
 extension TopicSuggestion {
     var why: String {
-        let alike = of == 1 ? "the note most like this one is on it" : "\(notes) of the \(of) notes most like this one are on it"
-        return "Add “\(name)” to topics: \(alike)"
+        let alike = of == 1 ? "the note most like this one has it" : "\(notes) of the \(of) notes most like this one have it"
+        return "Add “\(name)” to this note’s tags: \(alike)"
     }
 }

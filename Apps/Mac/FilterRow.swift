@@ -287,7 +287,8 @@ struct FilterRow: View {
 
     /// Whether there's anything to show for the place.
     static func isShown(for model: VaultModel) -> Bool {
-        !model.offeredFilters.isEmpty || !model.filterTokens.isEmpty || model.tracksReading(model.place) || model.canClearFilters
+        if model.listsArrangedTags { return false }
+        return !model.offeredFilters.isEmpty || !model.filterTokens.isEmpty || model.tracksReading(model.place) || model.canClearFilters
     }
 
     var body: some View {

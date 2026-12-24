@@ -161,9 +161,6 @@ private struct NoteHeader: View {
 
     private var writingHeader: some View {
         let subject = model.store.subject(of: session.note)
-        // A topic is found by the tree, wherever it's kept.
-        let topic: String? = if case .topic(let name)? = subject { name } else { nil }
-        let showsPath = showsPath && topic == nil
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
@@ -173,7 +170,6 @@ private struct NoteHeader: View {
                         .frame(height: 22)
                         .padding(.leading, -PanePath.padding)
                 }
-                if let topic { TopicCrumbs(model: model, topic: topic, paneID: paneID) }
                 // Its file name, which can be edited here to rename the note.
                 TitleField(note: session.note, model: model, toText: { session.focusText() },
                            toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
@@ -182,7 +178,7 @@ private struct NoteHeader: View {
                         .padding(.top, 1)
                 }
             }
-            .padding(.top, showsPath || topic != nil ? 10 : 16)
+            .padding(.top, showsPath ? 10 : 16)
             .padding(.bottom, !isBare && shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
@@ -775,7 +771,7 @@ private struct EditorView: NSViewRepresentable {
         }
     }
 
-    /// Below a topic's or person's own text, their notes; and where the text would be, while
+    /// Below a person's own text, their notes; and where the text would be, while
     /// there's none, what it's for.
     private func updateSubject(of textView: MarkdownTextView) {
         guard !isReading, model.store.subject(of: session.note) != nil else {

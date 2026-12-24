@@ -298,13 +298,13 @@ final class Connections: ObservableObject {
         let reads = model.store.kinds.kinds.filter { $0.read != nil }
         let sourceTypes = Set(reads.map { $0.name.lowercased() })
         let readProperties = Set(reads.compactMap { $0.read?.lowercased() })
-        let values = (try? await index.propertyValues(named: [typeProperty, "status", "topics", "date"] + readProperties)) ?? [:]
+        let values = (try? await index.propertyValues(named: [typeProperty, "status", "tags", "date"] + readProperties)) ?? [:]
         // One close to it may have no properties at all.
         let named = Set(values.keys).union(close.map(\.id)).compactMap { id in model.note(id).map { (note: $0, row: values[id] ?? [:]) } }
         return await Task.detached(priority: .userInitiated) {
             let candidates = named.map { found, row in
                 DraftRecall.Candidate(id: found.id, name: found.name, type: row[typeProperty]?.first ?? "", status: row["status"]?.first ?? "",
-                                      topics: (row["topics"] ?? []).compactMap(Recall.personName),
+                                      topics: (row["tags"] ?? []).compactMap(Recall.personName),
                                       day: row["date"]?.lazy.compactMap(Recall.day).first ?? Recall.day(found.name),
                                       read: readProperties.lazy.flatMap { row[$0] ?? [] }.compactMap(Recall.day).first)
             }
@@ -366,7 +366,7 @@ extension RelatedNotes.Placement {
     @MainActor static var current: Self { Self(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .shared }
     var title: String {
         switch self {
-        case .shared: "As part of topics"
+        case .shared: "By its tags"
         case .links: "As part of backlinks"
         }
     }

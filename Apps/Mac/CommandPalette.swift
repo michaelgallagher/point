@@ -506,7 +506,7 @@ struct CommandPalette: View {
                 if !hasTags, !title.isEmpty, !model.notes.contains(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
                     notes.append(.create(title))
                 }
-                tagItems = tags.filter { Fuzzy.score(query: trimmed, name: $0.tag) != nil }.prefix(3).map { PaletteItem.tag($0.tag, $0.count) }
+                tagItems = model.tags(tags, named: trimmed, limit: 3).map { PaletteItem.tag($0.tag, $0.count) }
                 if !hasTags { folderItems = PaletteBrowse.folders(matching: trimmed, limit: 3, model: model) }
                 // A folder whose name matches better than any note's title comes before the
                 // notes, so typing a folder's name and pressing Return goes into it.
@@ -1024,7 +1024,7 @@ struct PaletteCommand {
             PaletteCommand(name: "Enclosing Folder", shortcut: ShortcutStore.shared.label(for: .enclosingFolder)) { model.goUp() },
             PaletteCommand(name: "Find Unused Images…", shortcut: nil) { model.isShowingUnusedImages = true },
         ]
-        if model.store.topicsPlace != nil { commands.append(PaletteCommand(name: "Topic Tree", shortcut: nil) { model.showTopicTree() }) }
+        if model.store.arrangesTags { commands.append(PaletteCommand(name: "Show Tags", shortcut: nil) { model.showTags() }) }
         // A new note of each kind ("New Meeting"), and of each of its templates after the
         // first ("New Meeting: 1-1").
         for kind in model.store.kinds.offered {
@@ -1037,9 +1037,13 @@ struct PaletteCommand {
             }
         }
         if model.canSaveFilter { commands.append(PaletteCommand(name: "Save Filter…", shortcut: nil) { model.saveFilterAs() }) }
+        if let tag = model.shownTag(model.selection) {
+            commands.append(PaletteCommand(name: "Rename Tag…", shortcut: nil) { model.renamingAcrossVault = .tag(tag) })
+            commands.append(PaletteCommand(name: "Move Tag…", shortcut: nil) { model.editingTopics = .move(tag) })
+        }
         // What's browsed renamed everywhere, and the last such change undone.
         switch model.place {
-        case .tag(let tag): commands.append(PaletteCommand(name: "Rename Tag…", shortcut: nil) { model.renamingAcrossVault = .tag(tag) })
+        case .tag(let tag) where model.shownTag(model.selection) == nil: commands.append(PaletteCommand(name: "Rename Tag…", shortcut: nil) { model.renamingAcrossVault = .tag(tag) })
         case .property(let name): commands.append(PaletteCommand(name: "Rename Property…", shortcut: nil) { model.renamingAcrossVault = .property(name) })
         case .propertyValue(let name, let value):
             commands.append(PaletteCommand(name: "Change Value…", shortcut: nil) { model.renamingAcrossVault = .value(property: name, value: value) })

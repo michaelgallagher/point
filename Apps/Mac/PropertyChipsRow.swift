@@ -2,90 +2,191 @@ import IndexKit
 import SwiftUI
 import VaultKit
 
-/// A note's properties as chips under its title, in its type's order. Click one to edit it in
-/// a popover. One the type expects and the note lacks is dashed ("+ people"). The rest are in
-/// the table, which ⋯ (or View › Show All Properties) opens. Tab from the title comes here:
-/// Tab and the arrows move along, Return opens one, and Tab past the end goes to the text.
-/// A note with no topics is offered one or two (see `TopicSuggester`), dashed with a sparkle:
+/// A note's properties under its title: a line of facts (who, when, where it's from), then its
+/// tags, as they look in the text. Both are in the full list's order, which ⋯ opens. Point at a
+/// fact and it lights up; click it to edit it in a popover. A tag opens its page. What a
+/// template left empty is asked for faintly ("+ people"); anything else is under +, which shows
+/// with ⋯ while the header's pointed at. Tab from the title comes here: Tab and the arrows move
+/// along, Return opens one, and Tab past the end goes to the text.
+/// A note with no tags is offered one or two (see `TopicSuggester`), dashed with a sparkle:
 /// a click adds one. A note with no properties has the row too, to give it some.
 struct PropertyChipsRow: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
     @ObservedObject var session: EditorSession
     let entries: Int
-    /// A note with nothing to show: it's asked for its type, and there's no table to open.
+    /// A note with nothing to show: it's asked for its type, and there's no list to open.
     var isBare = false
     let showAll: () -> Void
 
-    /// The chip being edited, by its ID.
+    /// What's being edited, by its ID.
     @State private var editing: String?
-    /// The chip the keyboard is on.
+    /// What the keyboard is on.
     @State private var focused: String?
+    @State private var isPointedAt = false
     @StateObject private var topics = TopicSuggester()
 
     private static let addID = "+"
 
-    /// What the topics are worked out from anew: another note, its text arriving, or a new title.
+    /// What the tags are worked out from anew: another note, its text arriving, or a new title.
     private struct TopicsKey: Hashable {
         let note: Note.ID, title: String, isLoaded: Bool
     }
 
     var body: some View {
-        let expected = model.store.expectedProperties(of: frontmatter)
-        let shown = PropertyChips(frontmatter, title: session.note.title, order: expected.order,
-                                  prompts: expected.prompts + (isBare ? [model.store.kinds.property] : []))
+        let expected = model.store.expectedProperties(of: frontmatter), typeKey = model.store.kinds.property
+        let shown = PropertyChips(frontmatter, title: session.note.title, order: expected.order, prompts: expected.prompts,
+                                  typeKey: typeKey, asks: isBare ? [typeKey] : [])
+        let tags = shown.tags.flatMap(\.property).map { PropertyValue.items(of: $0, as: .tags) } ?? []
         let offered = topics.offered(having: TopicSuggester.topics(in: frontmatter))
-        // Beside the note's topics (or the prompt for them), else last.
-        let topicsChip = shown.chips.first { $0.key.lowercased() == TopicSuggester.property }?.id ?? shown.chips.last?.id
-        let ids = shown.chips.flatMap { [$0.id] + ($0.id == topicsChip ? offered.map(Self.id) : []) }
-        PropertyFlow(spacing: 5) {
-            ForEach(shown.chips) { chip in
-                PropertyChipView(look: look(of: chip), isFocused: focused == chip.id, isOpen: editing == chip.id) { editing = chip.id }
-                    .popover(isPresented: Binding(get: { editing == chip.id }, set: { if !$0, editing == chip.id { editing = nil } }), arrowEdge: .bottom) {
-                        ChipEditor(chip: chip, session: session, order: expected.order, topics: topics)
-                            .environmentObject(model)
+        let showsTags = shown.tags != nil || !offered.isEmpty || editing == PropertyChips.tagsKey
+        let ids = shown.facts.map(\.id) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
+        VStack(alignment: .leading, spacing: 7) {
+            if !shown.facts.isEmpty || !showsTags {
+                PropertyFlow(spacing: 0) {
+                    ForEach(Array(shown.facts.enumerated()), id: \.element.id) { index, chip in
+                        // (What's between two stays with the first, so no line starts with it.)
+                        HStack(spacing: 0) {
+                            fact(chip, order: expected.order)
+                            if index + 1 < shown.facts.count { Text("·").foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityHidden(true) }
+                        }
                     }
-                    .contextMenu { menu(for: chip) }
-                if chip.id == topicsChip {
-                    ForEach(offered) { suggestion($0, order: expected.order) }
+                    if !showsTags { tools(shown, order: expected.order) }
                 }
             }
-            quiet("plus", help: "Add a property", isFocused: focused == Self.addID, action: add)
-            if shown.others > 0, !isBare {
-                quiet("ellipsis", help: "Show all \(frontmatter.properties.count) properties", isFocused: false, action: showAll)
+            if showsTags {
+                PropertyFlow(spacing: 5) {
+                    ForEach(tags, id: \.self) { tagChip($0, among: tags) }
+                    if tags.isEmpty, shown.tags != nil {
+                        FactView(look: .init(text: "tags", help: "Add tags", isPrompt: true), isFocused: focused == PropertyChips.tagsKey, isOpen: editing == PropertyChips.tagsKey) { editing = PropertyChips.tagsKey }
+                    }
+                    ForEach(offered) { suggestion($0, order: expected.order) }
+                    tools(shown, order: expected.order)
+                }
+                .popover(isPresented: isEditing(PropertyChips.tagsKey), attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 120, height: TagChip.height))), arrowEdge: .bottom) {
+                    editor(of: shown.tags ?? .init(key: PropertyChips.tagsKey, property: nil, isPrompt: true), order: expected.order)
+                }
             }
         }
+        .font(.system(size: NSFont.systemFontSize))
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The keyboard's here, not in the note's text, while a chip has it.
+        .contentShape(Rectangle())
+        .onHover { isPointedAt = $0 }
+        // The keyboard's here, not in the note's text, while something here has it.
         .background {
             if focused != nil {
-                ChipKeys(press: { key in press(key, among: ids + [Self.addID], offered: offered, order: expected.order) }, leave: { if editing == nil { focused = nil } })
+                ChipKeys(press: { key in press(key, among: ids, offered: offered, order: expected.order) }, leave: { if editing == nil { focused = nil } })
             }
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugChip"))) { note in
-            guard note.object as? String == "suggested" else { return editing = note.object as? String }
-            if let first = offered.first { TopicSuggester.add(first, to: session, order: expected.order) }
+            switch note.object as? String {
+            case "suggested": if let first = offered.first { TopicSuggester.add(first, to: session, order: expected.order) }
+            case "point": isPointedAt = true
+            case let id: editing = id
+            }
         }
         #endif
         .task(id: TopicsKey(note: session.note.id, title: session.note.title, isLoaded: session.isLoaded)) {
             await topics.work(out: session, store: model.store)
         }
-        .onChange(of: entries) { _, _ in focused = shown.chips.first?.id ?? Self.addID }
+        .onChange(of: entries) { _, _ in focused = ids.first }
     }
 
-    private static func id(of suggestion: TopicSuggestion) -> String { "topic: " + suggestion.id }
+    private func isEditing(_ id: String) -> Binding<Bool> {
+        Binding(get: { editing == id }, set: { if !$0, editing == id { editing = nil } })
+    }
+
+    private func editor(of chip: PropertyChips.Chip, order: [String]) -> some View {
+        ChipEditor(chip: chip, session: session, order: order, topics: topics).environmentObject(model)
+    }
+
+    private func fact(_ chip: PropertyChips.Chip, order: [String]) -> some View {
+        FactView(look: look(of: chip), isFocused: focused == chip.id, isOpen: editing == chip.id) { editing = chip.id }
+            .popover(isPresented: isEditing(chip.id), arrowEdge: .bottom) { editor(of: chip, order: order) }
+            .contextMenu { menu(for: chip) }
+    }
+
+    // MARK: Tags
+
+    private func tagChip(_ tag: String, among tags: [String]) -> some View {
+        let page = model.pageID(ofTag: tag)
+        return TagChip(tag: tag, isFocused: focused == PropertyChips.tagsKey && tag == tags.first) { model.openFromPage(page, inPane: pane) }
+            .contextMenu {
+                Button("Open “\(tag)”") { model.open(page, inPane: pane, as: .here) }
+                Button("Open in New Tab") { model.newTab(noteID: page) }
+                Button("Open to the Side") { model.openToTheSide(page) }
+                Divider()
+                Button("Edit Tags") { editing = PropertyChips.tagsKey }
+                Button("Remove from This Note") { set(tags: tags.filter { $0 != tag }) }
+            }
+    }
+
+    private func set(tags: [String]) {
+        let key = frontmatter.properties.first { $0.key.lowercased() == PropertyChips.tagsKey }?.key ?? PropertyChips.tagsKey
+        session.setProperty(key, to: tags, isList: true)
+    }
+
+    private var pane: VaultModel.NotePane.ID { (model.panes.first { $0.tab.noteID == session.note.id } ?? model.panes[model.activePane]).id }
+
+    private static func id(of suggestion: TopicSuggestion) -> String { "tag: " + suggestion.id }
 
     private func suggestion(_ suggestion: TopicSuggestion, order: [String]) -> some View {
-        PropertyChipView(look: .init(text: suggestion.name, help: suggestion.why, isSuggestion: true),
-                         isFocused: focused == Self.id(of: suggestion), isOpen: false) {
+        TagChip(tag: suggestion.name, isSuggestion: true, help: suggestion.why, isFocused: focused == Self.id(of: suggestion)) {
             TopicSuggester.add(suggestion, to: session, order: order)
         }
         .contextMenu {
-            Button("Add to Topics") { TopicSuggester.add(suggestion, to: session, order: order) }
+            Button("Add to Tags") { TopicSuggester.add(suggestion, to: session, order: order) }
             Button("Don’t Suggest for This Note") { topics.turnDown(suggestion, for: session.note.id, store: model.store) }
         }
     }
+
+    // MARK: Adding, and showing all
+
+    /// + and ⋯, last, while the header's pointed at. (Their room is always kept.)
+    private func tools(_ shown: PropertyChips, order: [String]) -> some View {
+        let isShown = isPointedAt || editing != nil || focused == Self.addID
+        let adding = shown.missing.filter { $0.lowercased() != PropertyChips.tagsKey }
+        // One the note lacks, being given a value.
+        let new = editing.flatMap { id in adding.first { $0.lowercased() == id } }
+        return HStack(spacing: 0) {
+            Menu {
+                Button("Tags") { editing = PropertyChips.tagsKey }
+                ForEach(adding, id: \.self) { key in Button(Self.said(key)) { editing = key.lowercased() } }
+                Divider()
+                Button("Other Property…", action: add)
+            } label: { Self.symbol("plus") }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .overlay { if focused == Self.addID { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) } }
+                .help("Add tags or a property")
+                .accessibilityLabel("Add tags or a property")
+                .popover(isPresented: Binding(get: { new != nil }, set: { if !$0 { editing = nil } }), arrowEdge: .bottom) {
+                    if let new { editor(of: .init(key: new, property: nil, isPrompt: true), order: order) }
+                }
+            if !isBare {
+                Button(action: showAll) { Self.symbol("ellipsis") }
+                    .buttonStyle(.plain)
+                    .help("Show all \(frontmatter.properties.count) properties")
+                    .accessibilityLabel("Show all properties")
+            }
+        }
+        .opacity(isShown ? 1 : 0)
+        .padding(.leading, 4)
+    }
+
+    private static func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .frame(width: 22, height: TagChip.height)
+            .contentShape(Rectangle())
+    }
+
+    /// A property's name in a sentence: `date read` as "Date read".
+    static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
     private func press(_ key: ChipKeys.Key, among ids: [String], offered: [TopicSuggestion], order: [String]) {
         guard let focused, let index = ids.firstIndex(of: focused) else { return self.focused = nil }
@@ -100,7 +201,7 @@ struct PropertyChipsRow: View {
             if focused == Self.addID {
                 add()
             } else if let taken = offered.first(where: { Self.id(of: $0) == focused }) {
-                // On to the next place, as this chip goes.
+                // On to the next place, as this one goes.
                 self.focused = index + 1 < ids.count ? ids[index + 1] : Self.addID
                 TopicSuggester.add(taken, to: session, order: order)
             } else {
@@ -110,20 +211,6 @@ struct PropertyChipsRow: View {
     }
 
     private func add() { NotificationCenter.default.post(name: .pointAddProperty, object: model) }
-
-    private func quiet(_ symbol: String, help: String, isFocused: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 22, height: PropertyChipView.height)
-                .overlay { if isFocused { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) } }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(help)
-    }
 
     @ViewBuilder private func menu(for chip: PropertyChips.Chip) -> some View {
         if let property = chip.property, !chip.isPrompt {
@@ -142,89 +229,85 @@ struct PropertyChipsRow: View {
     private func links(of property: Frontmatter.Property) -> [PropertyLink] {
         property.values.prefix(12).compactMap { value in
             PropertyLink(value, from: session.note.id, resolver: model.store.linkResolver) { target in
-                let pane = model.panes.first { $0.tab.noteID == session.note.id } ?? model.panes[model.activePane]
-                model.open(.note(target), from: session.note.id, inPane: pane.id)
+                model.open(.note(target), from: session.note.id, inPane: pane)
             }
         }
     }
 
     // MARK: How each looks
 
-    private func look(of chip: PropertyChips.Chip) -> PropertyChipView.Look {
+    private func look(of chip: PropertyChips.Chip) -> FactView.Look {
         let key = chip.key, lowered = key.lowercased()
         guard let property = chip.property, !chip.isPrompt else {
-            return .init(text: key.lowercased(), help: "Add \(key.lowercased())", isPrompt: true)
+            return .init(text: lowered, help: "Add \(lowered)", isPrompt: true)
         }
         let type = model.store.propertyTypes.type(of: property)
         let kind = model.store.pointTypes.definition(forKey: key)
         let values = PropertyValue.items(of: property, as: type)
         let shown = values.map(NoteKinds.shownValue).filter { !$0.isEmpty }
         // People by first name and initial; the help has their full names.
-        let isPeople = kind?.type == .person || lowered == "people"
+        let isPeople = lowered == "people" || (kind?.type == .person && !["author", "authors"].contains(lowered))
         let names = isPeople ? shown.map(model.store.shortNames.shown) : shown
-        let few = names.prefix(3).joined(separator: ", ") + (shown.count > 3 ? " +\(shown.count - 3)" : "")
-        var look = PropertyChipView.Look(text: few, help: "\(key): \(shown.joined(separator: ", "))")
-        if model.store.isNoteTypeProperty(key) {
-            look.symbol = model.store.kinds.kind(named: values.first ?? "")?.shownSymbol
-        } else if lowered == "status" {
-            look.tint = Self.statusTint(values.first ?? "")
+        let most = isPeople ? 5 : 3
+        let few = names.prefix(most).joined(separator: ", ") + (shown.count > most ? " +\(shown.count - most)" : "")
+        var look = FactView.Look(text: few, help: "\(Self.said(key)): \(shown.joined(separator: ", "))")
+        if lowered == "status" {
+            look.dot = Self.statusColour(values.first ?? "")
         } else if isPeople {
-            look.tint = .accentColor
+            look.name = "with"
+            look.isAccented = true
         } else if kind?.type == .rating {
             look.text = String(repeating: "★", count: max(0, min(Int(Double(values.first ?? "") ?? 0), 10)))
         } else if type == .checkbox {
             look.symbol = values.first?.lowercased() == "true" ? "checkmark.square" : "square"
-            look.text = key
+            look.text = Self.said(key)
         } else if type == .date || type == .datetime {
-            look.text = Self.day(values.first ?? "")
-            if lowered != "date" { look.name = key }
+            look.text = Self.day(values.first ?? "", isTheNotes: lowered == "date", alwaysHasYear: lowered == "published")
+            if !["date", "published"].contains(lowered) { look.name = Self.said(key) }
         } else if let url = PropertyLink.webAddress(values.first ?? "") {
-            look.symbol = "globe"
             look.text = (url.host ?? "").replacingOccurrences(of: "www.", with: "")
-        } else if type == .tags {
-            look.text = values.prefix(3).map { "#" + $0 }.joined(separator: " ") + (values.count > 3 ? " +\(values.count - 3)" : "")
-        } else if kind == nil, !type.isList, !["format", "category"].contains(lowered) {
-            look.name = key
+        } else if kind == nil, !type.isList, !["author", "format", "category", "source"].contains(lowered) {
+            look.name = Self.said(key)
         }
         // Something shows whatever it holds (a "false" that isn't a tick box, say).
         if look.text.isEmpty { look.text = values.first ?? key }
         return look
     }
 
-    private static func statusTint(_ status: String) -> Color? {
+    private static func statusColour(_ status: String) -> Color {
         switch status.lowercased() {
         case "draft", "in progress": .orange
         case "published", "done", "complete", "completed": .green
         case "idea": .purple
-        default: nil
+        default: .secondary
         }
     }
 
-    /// "18 December", with the year if it isn't this one; as written if it isn't a date.
-    private static func day(_ text: String) -> String {
+    /// "18 December", with the year if it isn't this one; the note's own day has its weekday
+    /// too, this year. As written if it isn't a date.
+    private static func day(_ text: String, isTheNotes: Bool, alwaysHasYear: Bool) -> String {
         guard let value = PropertyDate.parse(text) else { return text }
         let style = Date.FormatStyle.dateTime.day().month(.wide)
-        return value.date.formatted(Calendar.current.isDate(value.date, equalTo: Date(), toGranularity: .year) ? style : style.year())
+        guard !alwaysHasYear, Calendar.current.isDate(value.date, equalTo: Date(), toGranularity: .year) else { return value.date.formatted(style.year()) }
+        // (Put together, as the system's own has a comma after the weekday in some places.)
+        return (isTheNotes ? value.date.formatted(.dateTime.weekday(.wide)) + " " : "") + value.date.formatted(style)
     }
 }
 
-/// One chip: grey, tinted for people and a status, or dashed when there's nothing yet.
-private struct PropertyChipView: View {
+/// One of a note's facts, in grey, lit while it's pointed at; or a prompt for one.
+private struct FactView: View {
     struct Look: Equatable {
-        /// Before the value, faintly, where the value alone wouldn't say what it is.
+        /// Before the value, where the value alone wouldn't say what it is ("Read 10 December").
         var name: String?
         var symbol: String?
+        var dot: Color?
         var text: String
-        var tint: Color?
+        var isAccented = false
         var help: String
         var isPrompt = false
-        /// Point's idea, not the note's: dashed, with a sparkle.
-        var isSuggestion = false
-        var isDashed: Bool { isPrompt || isSuggestion }
     }
 
-    static let height: CGFloat = 22
-    private static let widest: CGFloat = 260
+    private static let widest: CGFloat = 340
 
     let look: Look
     let isFocused: Bool
@@ -235,27 +318,71 @@ private struct PropertyChipView: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if look.isPrompt {
-                    Image(systemName: "plus").font(.system(size: 8, weight: .bold))
-                } else if look.isSuggestion {
-                    Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.accentColor)
-                } else if let symbol = look.symbol {
-                    Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(.secondary)
-                }
-                if let name = look.name { Text(name).foregroundStyle(.secondary) }
+                if look.isPrompt { Image(systemName: "plus").font(.system(size: 8, weight: .bold)) }
+                if let dot = look.dot { Circle().fill(dot).frame(width: 7, height: 7) }
+                if let symbol = look.symbol { Image(systemName: symbol).font(.system(size: 11)) }
+                if let name = look.name { Text(name) }
                 Text(look.text).lineLimit(1).truncationMode(.tail)
+                    .foregroundStyle(look.isAccented ? AnyShapeStyle(Color.accentColor) : look.isPrompt ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
             }
-            .font(.callout)
-            .foregroundStyle(look.isDashed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 9)
-            .frame(height: Self.height)
+            .foregroundStyle(look.isPrompt ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+            .frame(height: 20)
             .frame(maxWidth: Self.widest, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            // Lit a little past its edges, so the line's spacing is the words'.
             .background {
-                if look.isDashed {
-                    Capsule().strokeBorder(Color.secondary.opacity(isHovering || isOpen ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.primary.opacity(isHovering || isOpen ? 0.07 : 0))
+                    .overlay { if isFocused { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
+                    .padding(.horizontal, -4)
+                    .padding(.vertical, -1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(look.help)
+        .accessibilityLabel(look.help)
+    }
+}
+
+/// A tag as it's drawn in a note's text (see `PointLayoutManager`): as it's written, on the
+/// same pale blue. Or one suggested: dashed, with a sparkle.
+struct TagChip: View {
+    static let height: CGFloat = 22
+    static let fill = Color(nsColor: NSColor(name: nil) { appearance in
+        var fill = NSColor.selectedTextBackgroundColor
+        appearance.performAsCurrentDrawingAppearance {
+            fill = NSColor.selectedTextBackgroundColor.blended(withFraction: 0.25, of: .textBackgroundColor) ?? fill
+        }
+        return fill
+    })
+
+    let tag: String
+    var isSuggestion = false
+    var help: String?
+    var isFocused = false
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if isSuggestion { Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.accentColor) }
+                Text("#" + tag).lineLimit(1).truncationMode(.tail)
+            }
+            .font(.system(size: 12.5))
+            .foregroundStyle(isSuggestion ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 9)
+            .frame(height: Self.height)
+            .frame(maxWidth: 260, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .background {
+                if isSuggestion {
+                    Capsule().strokeBorder(Color.secondary.opacity(isHovering ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
                 } else {
-                    Capsule().fill((look.tint ?? .primary).opacity((look.tint == nil ? 0.06 : 0.14) + (isHovering || isOpen ? 0.06 : 0)))
+                    Capsule().fill(Self.fill)
+                    Capsule().fill(Color.primary.opacity(isHovering ? 0.06 : 0))
                 }
             }
             .overlay { if isFocused { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) } }
@@ -263,8 +390,8 @@ private struct PropertyChipView: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
-        .help(look.help)
-        .accessibilityLabel(look.help)
+        .help(help ?? "Open “\(tag)”")
+        .accessibilityLabel(help ?? "Tag: \(tag)")
     }
 }
 
@@ -292,7 +419,7 @@ private struct ChipEditor: View {
     var body: some View {
         let kind = model.store.pointTypes.definition(forKey: chip.key)
         VStack(alignment: .leading, spacing: 8) {
-            Text(chip.key)
+            Text(PropertyChipsRow.said(chip.key))
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.secondary)
             if type == .date {
@@ -315,7 +442,7 @@ private struct ChipEditor: View {
         .frame(width: type == .date ? nil : isTopics ? 320 : 280, alignment: .leading)
     }
 
-    /// Topics it might be on too, from its text as it is now.
+    /// Tags it might have too, from its text as it is now.
     @ViewBuilder private var suggested: some View {
         let listed = topics.listed(having: TopicSuggester.topics(in: session.frontmatter))
         Group {
@@ -326,7 +453,7 @@ private struct ChipEditor: View {
                         .foregroundStyle(.secondary)
                     PropertyFlow(spacing: 5) {
                         ForEach(listed) { suggestion in
-                            PropertyChipView(look: .init(text: suggestion.name, help: suggestion.why, isSuggestion: true), isFocused: false, isOpen: false) {
+                            TagChip(tag: suggestion.name, isSuggestion: true, help: suggestion.why) {
                                 TopicSuggester.add(suggestion, to: session, order: order)
                             }
                         }

@@ -1,3 +1,4 @@
+import IndexKit
 import SwiftUI
 import VaultKit
 
@@ -40,20 +41,7 @@ struct PropertiesStrip: View {
             if !isExpanded {
                 PropertyChipsRow(frontmatter: frontmatter, session: session, entries: entries, showAll: toggle)
             } else {
-            Button(action: toggle) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                        .frame(width: Self.chevronWidth)
-                    Text(summary)
-                        .lineLimit(1)
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Show only the main ones")
+            Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1).padding(.top, 2)
             }
 
             if let key = frontmatter.repeatedKeys.first {
@@ -64,7 +52,11 @@ struct PropertiesStrip: View {
 
             if isExpanded {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(frontmatter.properties) { property in
+                    ForEach(listed) { property in
+                        // The header's own first, in its order; then what it leaves out.
+                        if property.id == firstOfRest, property.id != listed.first?.id {
+                            Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1).padding(.leading, Self.rowInset).padding(.vertical, 5)
+                        }
                         row(for: property)
                             // While suggestions float over the rows, only the row they're for
                             // takes clicks: the fields beneath, AppKit's, took the clicks on them.
@@ -77,16 +69,18 @@ struct PropertiesStrip: View {
                                 Color.clear.preference(key: RowFrames.self, value: [property.key: proxy.frame(in: .named(Self.space))])
                             })
                     }
-                    HStack(spacing: Self.columnSpacing) {
-                        Color.clear.frame(width: Self.iconWidth + Self.columnSpacing + keyWidth - Self.columnSpacing, height: 1)
+                    HStack(spacing: 18) {
+                        Button("Done", action: toggle)
+                            .foregroundStyle(Color.accentColor)
+                            .help("Show only the main ones")
                         Button {
                             NotificationCenter.default.post(name: .pointAddProperty, object: model)
                         } label: {
                             Label("Add property", systemImage: "plus")
                         }
-                        .buttonStyle(.plain)
                         .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
                     .frame(minHeight: Self.lineHeight)
                     .padding(.horizontal, Self.rowInset)
                     .padding(.vertical, Self.rowPadding)
@@ -144,11 +138,21 @@ struct PropertiesStrip: View {
         }
     }
 
+    /// What the header leaves out, by its own rules.
+    private var rest: [Frontmatter.Property] {
+        PropertyChips(frontmatter, title: session.note.title, typeKey: model.store.kinds.property).rest
+    }
+    private var firstOfRest: Frontmatter.Property.ID? { rest.first?.id }
+    /// The properties as listed: those in the header's line, its tags, then the rest.
+    private var listed: [Frontmatter.Property] {
+        let shown = PropertyChips(frontmatter, title: session.note.title, typeKey: model.store.kinds.property)
+        return shown.chips.compactMap(\.property) + shown.rest
+    }
+
     private static let space = "properties"
     static let chevronWidth: CGFloat = 12
-    /// The type icon's column, and the gap between columns.
-    private static let iconWidth: CGFloat = 18
-    private static let columnSpacing: CGFloat = 8
+    /// The gap between columns.
+    private static let columnSpacing: CGFloat = 12
     /// Room around each row's text, inside its hover background.
     private static let rowInset: CGFloat = 6
     private static let rowPadding: CGFloat = 2
@@ -182,21 +186,6 @@ struct PropertiesStrip: View {
         let kind = model.store.pointTypes.definition(forKey: property.key)
         let isSelected = selectedKey == property.key
         return HStack(alignment: .firstTextBaseline, spacing: Self.columnSpacing) {
-            Menu {
-                typePicker(for: property, current: type)
-            } label: {
-                // The property naming the note's type has a symbol of its own.
-                Image(systemName: model.store.isNoteTypeProperty(property.key)
-                      ? VaultStore.noteTypeSymbol : kind?.type.symbol ?? type.symbol)
-                    .foregroundStyle(.secondary)
-                    .frame(width: Self.iconWidth)
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            // The same width whatever the symbol: a narrow one (#) moved its whole row left.
-            .frame(width: Self.iconWidth)
-            .help("\(kind?.type.name ?? type.name): click to change the type")
             Group {
                 if renamingKey == property.key {
                     TextField("Name", text: $newName)
@@ -208,14 +197,14 @@ struct PropertiesStrip: View {
                             if !renaming { finishRenaming() }
                         }
                 } else {
-                    Text(property.key)
+                    Text(PropertyChipsRow.said(property.key))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .contentShape(Rectangle())
                         .gesture(reorderGesture(for: property.key))
                         .onTapGesture { startRenaming(property.key) }
-                        .help("Click to rename, drag to reorder")
+                        .help("\(kind?.type.name ?? type.name). Click to rename, drag to reorder")
                 }
             }
             .frame(width: keyWidth - Self.columnSpacing, alignment: .leading)
@@ -358,10 +347,10 @@ struct PropertiesStrip: View {
             .onEnded { _ in
                 NSCursor.pop()
                 if let destination = dropDestination, let dragging {
-                    // Among all the note's properties, a hidden `title:` included.
-                    let all = session.frontmatter?.properties ?? frontmatter.properties
-                    let target = destination < frontmatter.properties.count
-                        ? all.firstIndex { $0.key == frontmatter.properties[destination].key } ?? destination : all.count
+                    // Among all the note's properties, as the file has them.
+                    let all = session.frontmatter?.properties ?? frontmatter.properties, listed = listed
+                    let target = if destination < listed.count { all.firstIndex { $0.key == listed[destination].key } ?? destination }
+                        else { (all.lastIndex { $0.key == listed.last?.key } ?? all.count - 1) + 1 }
                     withAnimation(.easeOut(duration: 0.15)) { session.moveProperty(dragging, to: target) }
                 }
                 dragging = nil
@@ -371,8 +360,9 @@ struct PropertiesStrip: View {
     /// Where the dragged property would go, as an index before the move; nil if it
     /// would stay where it is.
     private var dropDestination: Int? {
-        guard let dragging, let source = frontmatter.properties.firstIndex(where: { $0.key == dragging }) else { return nil }
-        let destination = frontmatter.properties.firstIndex { (rowFrames[$0.key]?.midY ?? .infinity) > dragY } ?? frontmatter.properties.count
+        let listed = listed
+        guard let dragging, let source = listed.firstIndex(where: { $0.key == dragging }) else { return nil }
+        let destination = listed.firstIndex { (rowFrames[$0.key]?.midY ?? .infinity) > dragY } ?? listed.count
         return destination == source || destination == source + 1 ? nil : destination
     }
 
@@ -399,7 +389,7 @@ struct PropertiesStrip: View {
     /// A line between the rows where the dragged property would land.
     @ViewBuilder private var dropIndicator: some View {
         if let destination = dropDestination {
-            let properties = frontmatter.properties
+            let properties = listed
             let y = destination < properties.count
                 ? (rowFrames[properties[destination].key]?.minY ?? 0) - 3
                 : (rowFrames[properties[properties.count - 1].key]?.maxY ?? 0) + 3
@@ -409,15 +399,6 @@ struct PropertiesStrip: View {
                 .offset(y: y - 1)
                 .allowsHitTesting(false)
         }
-    }
-
-    /// "3 properties · #imprint #idea"
-    private var summary: String {
-        let count = frontmatter.properties.count
-        var parts = ["\(count) \(count == 1 ? "property" : "properties")"]
-        let tags = frontmatter.tags
-        if !tags.isEmpty { parts.append(tags.map { "#\($0)" }.joined(separator: " ")) }
-        return parts.joined(separator: " · ")
     }
 }
 
@@ -1115,7 +1096,8 @@ private struct TokenEditor: View {
     private func add() {
         let typed = draft.split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .map { isTags && $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }
+            // (Tags have no spaces: "service design" is service-design.)
+            .map { isTags ? TopicTree.cleaned($0) : $0 }
             .filter { !$0.isEmpty }
         draft = ""
         let new = typed.filter { item in !items.contains { $0.caseInsensitiveCompare(item) == .orderedSame } }
@@ -1142,7 +1124,7 @@ private struct Token: View {
             if let link {
                 link.text
             } else {
-                Text(text)
+                Text(isTag ? "#" + text : text)
                     .lineLimit(1)
             }
             Button(action: remove) {
@@ -1159,7 +1141,7 @@ private struct Token: View {
         .padding(.leading, Self.textInset)
         .padding(.trailing, 5)
         .frame(height: Self.height)
-        .background(Capsule().fill(isTag ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.07)))
+        .background(Capsule().fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)))
         .onHover { isHovering = $0 }
     }
 }

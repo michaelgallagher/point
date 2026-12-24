@@ -362,7 +362,7 @@ private struct NoteList: View {
                 // Return opens the top note.
                 if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
             }
-            if atTop { FilterOptionsButton() }
+            if atTop, !model.listsArrangedTags { FilterOptionsButton() }
             if showsSort, !atTop {
                 FilterMenuButton(opensUpward: true)
                     .frame(height: Self.fieldHeight)
@@ -405,7 +405,7 @@ private struct NoteList: View {
     }
 
     /// Whether the filters are pinned at the top: behind the bar's button. The trash has none.
-    private var showsTopControls: Bool { filterTools.isShown && model.place != .trash }
+    private var showsTopControls: Bool { model.listsArrangedTags || filterTools.isShown && model.place != .trash }
 
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         ZStack(alignment: .top) {
@@ -436,7 +436,7 @@ private struct NoteList: View {
     private var content: SidebarTable.Content { includesPlaces ? .everything : .notes }
 
     /// How the notes are sorted, beside the field: in two columns, but not in the trash.
-    private var showsSort: Bool { !includesPlaces && model.place != .trash && model.place != .recent }
+    private var showsSort: Bool { !includesPlaces && !model.listsArrangedTags && model.place != .trash && model.place != .recent }
 
     /// Whether the list shows places as well as notes: always in one column, and in two for the
     /// lists of tags and types, which are places.
@@ -474,7 +474,7 @@ extension NoteList {
         case .tag: return "No notes have this tag."
         case .properties: return "No notes have properties."
         case .types: return "No notes have a type."
-        case .tags: return "No notes have tags."
+        case .tags: return model.isFiltering ? "No tags found." : "No notes have tags."
         case .trash: return "The trash is empty."
         case .lists: return "No notes are lists."
         case .property, .propertyValue, .kind:
@@ -650,7 +650,7 @@ private struct FilterField: View {
                 ForEach(tokens, id: \.self) { term in
                     FilterTokenView(term: term)
                 }
-                TextField(atTop ? "Search" : tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
+                TextField(model.listsArrangedTags ? "Find a tag" : atTop ? "Search" : tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
                     .textFieldStyle(.plain)
                     .focused(isFocused)
                     .frame(minWidth: 40)
@@ -1125,7 +1125,7 @@ struct RenameAcrossVaultSheet: View {
         return switch rename {
         case .property: "Renamed in \(notes). Their values stay as they are."
         case .value: "Changed in \(notes)."
-        case .tag: "Renamed in \(notes), and tags inside it too."
+        case .tag: "Renamed in \(notes). Tags nested in it stay there."
         }
     }
 

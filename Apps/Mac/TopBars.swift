@@ -118,7 +118,7 @@ struct NoteListTopBar: View {
     @ObservedObject var listCount: ListCountState
 
     /// How the notes are sorted: not in the trash, nor Recent (in the order opened).
-    private var showsSort: Bool { model.place != .trash && model.place != .recent }
+    private var showsSort: Bool { model.place != .trash && model.place != .recent && !model.listsArrangedTags }
     var body: some View {
         HStack(spacing: TopBar.buttonSpacing) {
             // The name, and under it how many notes there are (how many the filter leaves, while
@@ -136,7 +136,8 @@ struct NoteListTopBar: View {
             Spacer(minLength: 0)
             if model.place == .trash { EmptyTrashButton() }
             if showsSort { SortButton() }
-            if model.place != .trash {
+            // (Tags always have their search field, and nothing else to filter by.)
+            if model.place != .trash, !model.listsArrangedTags {
                 // Shows or hides the filters under the bar; coloured while anything
                 // filters the list, so it shows even with the tools away.
                 let filtering = model.isFiltering || model.showsOnlyUnread
@@ -166,9 +167,9 @@ extension VaultModel {
         // A saved filter as saved: just what it finds.
         let isAsSaved = place.isSaved && !savedFilterChanged
         let count = isAsSaved ? shown ?? noteCount(of: place) : place.isSaved || place == .allNotes ? filterScope.count : noteCount(of: place)
-        if place == store.topicsPlace, !isFiltering, !showsOnlyUnread {
-            let topics = store.topicTree.names.count
-            return topics == 1 ? "1 topic" : "\(topics.formatted()) topics"
+        if place == .tags, store.arrangesTags {
+            let tags = store.topicTree.names.count + store.unplacedTopics.count
+            return tags == 1 ? "1 tag" : "\(tags.formatted()) tags"
         }
         if place == store.peoplePlace, !isFiltering, !showsOnlyUnread {
             let people = store.personNames.count
@@ -239,7 +240,7 @@ struct PaneTabBar: View {
                 if let noteID = pane.tab.noteID, model.note(noteID) != nil {
                     ReaderBarButtons(store: model.store, noteID: noteID, paneID: pane.id)
                 }
-                if model.note(pane.tab.noteID) != nil || isLastSide || !showsArrows {
+                if model.canShow(pane.tab.noteID ?? "") || isLastSide || !showsArrows {
                     PaneMenuButton(pane: pane, paneIndex: paneIndex, includesSplit: isLastSide, includesHistory: !showsArrows)
                 }
             }
@@ -514,7 +515,7 @@ struct PaneTabs: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? Subject(pageID: $0.noteID)?.name ?? "New tab" }
+            let titles = pane.tabs.map { model.note($0.noteID)?.title ?? model.store.image($0.noteID)?.name ?? Subject(pageID: $0.noteID)?.title ?? "New tab" }
             let layout = TabLayout(titles: titles)
             let shown = min(layout.rowWidth, geometry.size.width)
             let _ = scroll.measure(shown: shown, rowWidth: layout.rowWidth)
@@ -1060,9 +1061,9 @@ private struct PaneMenuButton: View {
             let isDescribed = EditorSession.editing(note.id).flatMap { DescriptionField.property(of: $0.frontmatter) } != nil
             menu.addItem(BlockMenuItem(isDescribed ? "Edit Description" : "Add Description") { model.describing = note.id })
         }
-        if let note = model.shownNote(pane.tab.noteID), case .topic(let topic)? = model.store.subject(of: note) {
+        if let tag = model.shownTag(pane.tab.noteID) {
             if menu.numberOfItems > 0 { menu.addItem(.separator()) }
-            model.topicMenuItems(topic, isOpen: true).forEach(menu.addItem)
+            model.tagMenuItems(tag, isOpen: true).forEach(menu.addItem)
         }
         // Last, when the split button has no room.
         if includesSplit {

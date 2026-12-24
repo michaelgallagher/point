@@ -3,7 +3,7 @@ import IndexKit
 import SwiftUI
 import VaultKit
 
-/// A note's topics, in its chip's popover: those it has, and the vault's to add, each with where
+/// A note's tags, in a popover from its header: those it has, and the vault's to add, each with where
 /// it is in the tree. A new one is a step of its own, which asks what it's part of, so it's
 /// never made by a slip of typing.
 struct TopicPicker: View {
@@ -69,8 +69,9 @@ struct TopicPicker: View {
             let topic = topic.lowercased()
             if topic == low { return 0 }
             if topic.hasPrefix(low) { return 1 }
-            if topic.contains(" " + low) { return 2 }
-            return topic.contains(low) ? 3 : nil
+            if topic.contains("-" + low) || topic.contains("/" + low) { return 2 }
+            if topic.contains(low) { return 3 }
+            return tree.aliases(of: topic).contains { $0.localizedStandardContains(typed) } ? 3 : nil
         }
         struct Match { let topic: String, rank: Int, count: Int }
         var matches: [Match] = []
@@ -83,11 +84,10 @@ struct TopicPicker: View {
         }
         let near = matches.prefix(6).map(\.topic)
         var rows: [Row] = near.map { topic in
-            Row(label: topic, place: tree.contains(topic) ? tree.path(to: topic).joined(separator: " › ") : "Not in the tree", action: .add(topic))
+            Row(label: topic, place: tree.contains(topic) ? tree.path(to: topic).joined(separator: " › ") : "Not placed yet", action: .add(topic))
         }
         if !store.isTopic(name) {
-            let new = name.prefix(1).uppercased() + name.dropFirst()
-            rows.append(Row(label: "New topic “\(new)”…", symbol: "plus", action: .begin(new)))
+            rows.append(Row(label: "New tag “\(name)”…", symbol: "plus", action: .begin(name)))
         }
         return rows
     }
@@ -98,7 +98,7 @@ struct TopicPicker: View {
             PropertyFlow(spacing: 5) {
                 ForEach(Array(values.enumerated()), id: \.offset) { index, value in
                     HStack(spacing: 3) {
-                        Text(NoteKinds.shownValue(value)).lineLimit(1)
+                        Text("#" + TopicTree.name(in: value)).lineLimit(1)
                         Button { set(values.enumerated().filter { $0.offset != index }.map(\.element)) } label: {
                             Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 12, height: 12).contentShape(Rectangle())
                         }
@@ -109,11 +109,11 @@ struct TopicPicker: View {
                     .padding(.leading, 9)
                     .padding(.trailing, 5)
                     .frame(height: 21)
-                    .background(Capsule().fill(Color.primary.opacity(0.07)))
+                    .background(Capsule().fill(TagChip.fill))
                 }
             }
         }
-        TextField(values.isEmpty ? "Find or add a topic" : "Add another", text: $typed)
+        TextField(values.isEmpty ? "Find or add a tag" : "Add another", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($isTyping)
             .onAppear { DispatchQueue.main.async { isTyping = true } }
@@ -157,9 +157,9 @@ struct TopicPicker: View {
 
     @ViewBuilder private func place(_ name: String) -> some View {
         let rows = parents
-        Text("New topic: \(name)").font(.headline).lineLimit(1)
+        Text("New tag: \(name)").font(.headline).lineLimit(1)
         Text("What is it part of?").foregroundStyle(.secondary)
-        TextField("Find a topic", text: $typed)
+        TextField("Find a tag", text: $typed)
             .textFieldStyle(.roundedBorder)
             .focused($isTyping)
             .onAppear { DispatchQueue.main.async { isTyping = true } }
@@ -186,7 +186,7 @@ struct TopicPicker: View {
         HStack {
             Button("Back") { (placing, parent, typed) = (nil, nil, name) }
             Spacer()
-            Button("Add topic") { add(name) }
+            Button("Add tag") { add(name) }
                 .buttonStyle(.borderedProminent)
                 .disabled(parent == nil)
         }
@@ -196,7 +196,7 @@ struct TopicPicker: View {
     private func take(_ row: Row) {
         switch row.action {
         case .add(let topic):
-            set(values + [model.store.writtenTopic(topic)])
+            set(values + [topic])
             typed = ""
         case .begin(let name): (placing, parent, about, typed, highlighted) = (name, nil, "", "", -1)
         case .choose(let chosen): (parent, typed, highlighted) = (chosen, "", -1)
@@ -207,13 +207,12 @@ struct TopicPicker: View {
     private func add(_ name: String) {
         guard let parent else { return }
         let above: String? = if case .topic(let topic) = parent { topic } else { nil }
-        let isSaved = model.store.changeTopics("Couldn’t add the topic") { tree in
+        let isSaved = model.store.changeTopics("Couldn’t add the tag") { tree in
             tree.put(name, in: above)
+            tree.describe(name, as: about)
         }
         guard isSaved else { return }
-        let line = about.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !line.isEmpty { model.store.writeNote(on: .topic(name), about: line) }
-        set(values + ["[[\(name)]]"])
+        set(values + [name])
         (placing, self.parent, typed, highlighted) = (nil, nil, "", -1)
     }
 
