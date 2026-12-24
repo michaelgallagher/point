@@ -48,10 +48,10 @@ Built 24 December; ticked here once Mike has tried each by hand.
 
 ## 2. Change over
 
-- [ ] Write the step that puts the rehearsed result in the vault, and try it on a copy.
-- [ ] Rehearse on that day's vault; Mike approves; snapshot; change; check.
-- [ ] New Mac and iPhone builds the same day, as Point now reads `tags` only.
-- [ ] Update the three Claude skills, and check what the clipper writes.
+- [x] Write the step that puts the rehearsed result in the vault, and try it on a copy.
+- [ ] Rehearse on that day's vault; Mike approves; snapshot; change; check. (One command, for Mike to run.)
+- [ ] New Mac and iPhone builds the same day, as Point now reads `tags` only. (Both built 24 December.)
+- [ ] Upload the three updated Claude skills. (The clipper needs no change: it never wrote topics.)
 - [ ] After two or three days of use, merge into `main`.
 
 The exact changes and steps are kept privately, with the scripts.
