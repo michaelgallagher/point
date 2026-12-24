@@ -118,18 +118,20 @@ A note on Service maps has only that topic. That it's also on Design comes from 
 - **A new topic**, in a note's Topics chip, is a step of its own that asks what it's part of. (In the full list of properties one can still be typed; it's then not in the tree until it's placed.)
 - To come: the iPhone; a vault with no Topics folder, which has nowhere to show the tree; pages with no note, as results in the palette.
 
-## Topics become tags (decided 24 December 2026, not started)
+## Topics become tags (decided and built 24 December 2026, tried on a test copy)
 
 Replaces "a topic's page is its note" and the jobs given to `topics` and tags above. Details for the real vault are kept privately.
 
 - **Tags say what a note is about,** or what's to be done with it (under a top-level tag, such as Actions). **Wiki links connect** one note to another. Type says what a note is, and folder where it's kept.
-- **The `topics` property becomes `tags`,** as `service-design`, with no spaces. Point shows "Service design": names, aliases, descriptions and the tree are kept in `.point`, not in the notes, so moving a tag changes no notes. Tags nested with a slash, in someone else's vault, can be read as nested.
+- **The `topics` property becomes `tags`,** as `service-design`, with no spaces, and are shown as they're written everywhere: Point never makes a tag look nicer. Aliases, descriptions and the tree are kept in `.point`, not in the notes, so moving a tag changes no notes. Tags nested with a slash, in someone else's vault, can be read as nested.
 - **A tag's page is generated:** where it is, its description, the tags nested in it, and its notes. Nothing is written on it. It needs no folder, so Tags replaces Topics in the sidebar.
 - **Links in the text that pointed at a topic become tags** (`[[Service design]]` is `#service-design`), so `[[ ]]` is always a note and `#` always a tag. Links stay where the sentence means the document itself. (Decided 24 December; an earlier idea, links that opened a tag, is dropped.)
 - **A tag in the properties says what the note is about; one in the text, that it comes up.** A tag's page lists the two apart, as Notes and "Mentioned in", and only the first are chips in the header. A regular meeting can mention ten teams.
 - **People and projects stay notes.** A project can have a tag too, and its page shows the project's note first.
 - **The header:** tags are chips; every other property is in a line of text, in the same order as the editing list. (Sketches of 24 December. The first version divided "facts" from "choices", which nobody else could have worked out.)
-- **Order:** sketch the tag page and header; have Point read both `topics` and `tags`; change a test copy and check it; use it for some days; then the live vault, the Mac and the iPhone on one day.
+- **Order:** sketch the tag page and header; build it; change a test copy and check it; use it for some days; then the live vault, the Mac and the iPhone on one day.
 - **Tags look like tags everywhere:** the header, the text, lists.
 - **A note can have the same name as a tag.** A link opens the note; the tag's page shows it first.
-- A test copy was changed on 24 December and checked; Point can't read its tree (`.point/tags.json`) yet.
+- **Point reads `tags` only.** `topics` is an ordinary property again, so a vault changes over in one go, on every device.
+- **Built on the Mac:** the tag page (`TagPage`), the list of tags with "Not placed yet" at its foot, the header (`PropertyChipsRow`), and tags in filters, suggestions, recall, related notes, the palette and renaming. Renaming a tag changes the notes and the tree, with one Undo. The iPhone uses `tags` for recall and related notes; it has no tree or tag pages yet.
+- **In code the tree is still `TopicTree`,** as `TagTree` is the list of slash-nested tags.
