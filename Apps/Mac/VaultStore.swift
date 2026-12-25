@@ -320,6 +320,62 @@ final class VaultStore: ObservableObject {
         NotificationCenter.default.post(name: .pointVaultOpened, object: self)
         refreshTrash()
         Task { await reload() }
+        copyDaily(url)
+    }
+
+    // MARK: Daily copies
+
+    /// The copies of the whole vault kept outside it, one a day (see `VaultCopies`).
+    var dailyCopies: VaultCopies? { root.map(Self.dailyCopies(of:)) }
+    /// When the latest was made, for Settings.
+    @Published private(set) var lastDailyCopy: Date?
+    private var dailyCopying: Task<Void, Never>?
+
+    private static func dailyCopies(of root: URL) -> VaultCopies {
+        let storage = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Point/Daily copies", isDirectory: true)
+        return VaultCopies(storage: storage, vaultKey: vaultKey(root))
+    }
+
+    /// Copies the vault now, if it hasn't been today, and looks again every hour while it's open.
+    private func copyDaily(_ url: URL) {
+        dailyCopying?.cancel()
+        let copies = Self.dailyCopies(of: url)
+        lastDailyCopy = copies.all().first?.made
+        #if DEBUG
+        // (Test vaults don't need them. `-PointDailyCopies YES` to try them.)
+        guard UserDefaults.standard.bool(forKey: "PointDailyCopies") else { return }
+        #endif
+        dailyCopying = Task { [weak self] in
+            var hasSaid = false
+            while !Task.isCancelled {
+                // (Not while the app's still opening.)
+                try? await Task.sleep(for: .seconds(20))
+                guard !Task.isCancelled else { return }
+                let started = Date()
+                let result = await Task.detached(priority: .utility) { Result { try copies.makeDaily(of: url) } }.value
+                guard !Task.isCancelled, let self else { return }
+                switch result {
+                case .success(let made?):
+                    self.lastDailyCopy = made.copy.made
+                    Trace.mark("copied the vault, \(made.notes) notes, in \(Int(Date().timeIntervalSince(started) * 1000)) ms; \(made.missing.count) missing")
+                    if !made.missing.isEmpty { PointLog.problem("\(made.missing.count) files in iCloud couldn't be fetched for the daily copy") }
+                    if made.hasShrunk {
+                        Self.showProblem("Your vault has far fewer notes than it did",
+                                         detail: "Point copied it as it is, and is keeping every older daily copy. They’re in Settings, under Sidebar.")
+                    }
+                case .success(nil): break
+                case .failure(let error):
+                    PointLog.problem("couldn't copy the vault: \(error.localizedDescription)")
+                    // Tried again in an hour; said once it's gone on for days.
+                    if !hasSaid, let last = self.lastDailyCopy, Date().timeIntervalSince(last) > 3 * 86_400 {
+                        hasSaid = true
+                        Self.showProblem("Point hasn’t been able to copy your vault for three days", error)
+                    }
+                }
+                try? await Task.sleep(for: .seconds(3600))
+            }
+        }
     }
 
     // MARK: Notes renamed or moved elsewhere
@@ -2722,6 +2778,25 @@ final class VaultStore: ObservableObject {
     /// until they've been read.
     private var pages: Pages?
 
+    /// Everyone notes say took part, or with a note of their own, with the other names they go
+    /// by: who a title might name. Not those who only wrote something.
+    var peopleMet: [(name: String, others: [String])] {
+        if let known = peopleMetCache, known.version == listVersion { return known.people }
+        var names: [String: String] = [:]
+        for name in peopleByNote.values.joined() where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+        for name in pages?.written ?? [] { names[name.lowercased()] = name }
+        // One linked by another of their names is the same person as by their own.
+        var met: [String: (name: String, others: [String])] = [:]
+        for (key, name) in names {
+            guard let all = otherNames[key], let own = all.first else { met[key] = (name, []); continue }
+            met[own.lowercased()] = (own, Array(all.dropFirst()))
+        }
+        let people = met.values.sorted { $0.name < $1.name }
+        peopleMetCache = (listVersion, people)
+        return people
+    }
+    private var peopleMetCache: (version: Int, people: [(name: String, others: [String])])?
+
     /// Whether the notes' tags have been read, since the vault was opened.
     var knowsTags: Bool { pages != nil }
 
@@ -2778,25 +2853,6 @@ final class VaultStore: ObservableObject {
         guard let page = unwrittenPage(of: id), let subject = Subject(pageID: page) else { return nil }
         let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         return "---\n\(kinds.property): \(subject.kind)\ncreated: \(day)\nupdated: \(day)\n---\n"
-    /// Everyone notes say took part, or with a note of their own, with the other names they go
-    /// by: who a title might name. Not those who only wrote something.
-    var peopleMet: [(name: String, others: [String])] {
-        if let known = peopleMetCache, known.version == listVersion { return known.people }
-        var names: [String: String] = [:]
-        for name in peopleByNote.values.joined() where names[name.lowercased()] == nil { names[name.lowercased()] = name }
-        for name in pages?.written ?? [] { names[name.lowercased()] = name }
-        // One linked by another of their names is the same person as by their own.
-        var met: [String: (name: String, others: [String])] = [:]
-        for (key, name) in names {
-            guard let all = otherNames[key], let own = all.first else { met[key] = (name, []); continue }
-            met[own.lowercased()] = (own, Array(all.dropFirst()))
-        }
-        let people = met.values.sorted { $0.name < $1.name }
-        peopleMetCache = (listVersion, people)
-        return people
-    }
-    private var peopleMetCache: (version: Int, people: [(name: String, others: [String])])?
-
     }
 
     /// Its file's been made: it's a note like any other, in the tabs that showed its page.

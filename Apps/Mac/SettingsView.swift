@@ -273,6 +273,23 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Daily copies") {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(store.lastDailyCopy.map { "Last copied \($0.formatted(.relative(presentation: .named)))" } ?? "Not copied yet")
+                        Text("Point copies your whole vault once a day while it’s open, and keeps the last 14, on this Mac and not in iCloud. A note deleted for good stays in them until they’re replaced.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button("Show in Finder") {
+                        if let copies = store.dailyCopies { NSWorkspace.shared.activateFileViewerSelecting([copies.all().first?.url ?? copies.folder]) }
+                    }
+                    .disabled(store.lastDailyCopy == nil)
+                }
+            }
+
             Section("Earlier versions") {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Notes are kept as they were before you changed them, on this Mac and not in your vault. A note deleted for good takes its versions with it.")
