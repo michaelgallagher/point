@@ -4,41 +4,42 @@ A simple, fast, native Markdown notes app for Mac and iPhone that feels like App
 
 The plan is in several documents, in [`plan/`](plan/). This page says where things stand and what's in each.
 
-## Where things stand (11 November 2026, evening)
+## Where things stand (25 December 2026)
 
-On `main`, which has everything so far.
+**Point is the daily notes app on both devices:** the Mac on the real vault since 29 October, the iPhone since 11 November. Everything in use is on `main`; what isn't merged is experiments ([below](#branches-not-merged)).
 
-**The Mac is the daily notes app,** on the real vault since 29 October, and is ready to use without Obsidian. Since 3 November: kinds of note, recall, the clipper, types, links and lists, the 8 November batch, and stage 4 (list notes, the split target, and links and recall as one related notes panel sliding up from the bottom). On 10 November: Format › Numbered List (⌥⌘L), and a new note named by hand no longer renamed after its first line when it's left.
+**Since 11 November, on `main`:**
+- **Lists:** in notes of their own or written in a note, edited on the Mac and the iPhone; slash commands.
+- **The Mac's shape:** folders with filters in place of the collections trial, properties as a line of facts and tags, a margin beside each note showing what came before and what's still open, and a compact palette ([Folders and filters](plan/folders-and-filters.md)).
+- **Tags** are what notes are about, in a tree, each with a page of its own. The real vault changed over from topics, and its tags were tidied, on 24 December.
+- **Nothing you wrote is lost:** undo for each note, earlier versions on the Mac as well as the iPhone, and search that opens at the match.
+- **The day a note is about** comes from its file name when it has no `date`, in filters, lists, sorting and recall ([step 1 of doing more with metadata](plan/metadata.md#order)).
+- **Polish, 24 and 25 December:** see [Refining Point](plan/refining.md#polish-24-and-25-december).
 
-**The iPhone app** is steps 0–4 of [M4](plan/m4-iphone.md) and the catch-up with the Mac, and since 10 November uses the vault in iCloud Drive, chosen in Files ([The iPhone on the real vault](plan/iphone-real-vault.md)): the safety tests passed on a copy there, and **on the real vault since 11 November**. The same day, the Mac learned to follow a note renamed on the phone while it's open, and to write out iCloud's conflict versions of every note, not only open ones.
+**In progress:** [Refining Point](plan/refining.md). Its Mac pieces are built and waiting for Mike to try them. Left to build: VoiceOver below a note's text, and tags on the iPhone.
 
-**Reader mode on the iPhone** is built and on `main` (11 November, steps 1–3 of [Reader mode](plan/reader-mode.md)): clips open for reading, with your place kept, bars that get out of the way, line spacing and margins; your notes above the marker; highlights, Add to notes and the list of highlights. Its writes were tried on every clip of a copy of the vault, which found and fixed six ways a highlight could be written where Markdown doesn't read it.
+## Next, in the order suggested
 
-**The 13 November batch** is on `main` ([Batch, 13 November](plan/batch-2026-11-13.md)): three rounds of iPhone fixes (the reader's notes box, Edit and Properties in the menus, Completed and Bookmarked in a note's header, the Mac's bookmark readout, recent notes in search), then, after a slip on the phone couldn't be undone, Undo and Redo buttons while writing and **Earlier versions** in each note's menu (`NoteVersions`, kept in the app's storage, the latest 20 a note). Earlier versions on the Mac aren't built.
+1. **Finish refining:** try what's built, then VoiceOver, then tags on the iPhone, which has no list of tags or tag pages yet.
+2. **People offered from the title** ([metadata, step 2](plan/metadata.md#order)): small, and measured on the real vault already.
+3. **Meetings by date** ([Designed views](plan/designed-views.md)), sketched first, with "last met" from the metadata plan. Then the same shape for Sources.
+4. **Then choose:** paste that keeps links, places kept after quitting, a page for each property, or an editor for types.
 
-**Still open:** full screen on the Mac ([Investigations](plan/investigations.md), set aside for now); performance (13–15 of the review, measured only if something feels slow).
+**Bugs and checks still open:**
+- Full screen on the Mac, filed 7 November ([Investigations](plan/investigations.md)).
+- By hand on the Mac, from the 17 November review: tiling by dragging to a screen edge, Stage Manager, a trackpad's sideways swipe on the tabs, VoiceOver on the tabs, and a long row of tabs.
+- The formatting commands may write `**` or `*` where Markdown doesn't read it (a selection's edge inside a word, or against punctuation), as highlighting did.
+- Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
+- Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To do, from the code review's items 7 and 8 (17 November, on `header-one-row`):**
-- Check by hand on the Mac: tiling the window by dragging it to a screen edge, Stage Manager, a real trackpad's sideways swipe on a tab row (and its elastic ends), VoiceOver on the tab row, and a long row of tabs on the real vault. Synthetic pointer events can't do these.
-- Run the package tests (`swift test` in each of `Packages/*`): not run since the Mac's minimum went to macOS 26.
-- Remove the code kept for systems before macOS 26: about 28 `#available` checks and the fallbacks they guard (see [Architecture](plan/architecture.md)).
+**To decide:** the paid developer account. It ends the 7-day iPhone builds, and brings the share sheet, Siri and controls.
 
-**Not merged into `main`:** design experiments `animating-the-cursor`, `simple-but-bigger`, `tighter-and-lighter`, `capsules` and `skinny-bar`.
+**Keeping the vault safe:** `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so the snapshots are the only copy outside iCloud. Obsidian stays installed as the fallback.
 
-## Next: a week on Point alone, Mac and iPhone (from 10 November 2026)
+**Later:** comparing drafts ([Beyond text](plan/structure.md)), daily notes as a meeting log ([Investigations](plan/investigations.md)), and the milestones meaning (M5) and extras (M6). See [Milestones](plan/milestones.md).
 
-Mike travels soon with the laptop and the iPhone, and wants to use Point on both for a week without opening Obsidian. The Mac is ready; the iPhone isn't. In order:
-
-1. **The iPhone on the real vault** (see [The iPhone on the real vault](plan/iphone-real-vault.md)): built and merged on 10 November, tried on a copy of the vault in iCloud Drive, and in use on the real vault since 11 November.
-2. **Signing:** the free account's 7-day builds are fine; the laptop comes along, so Xcode can reinstall on the road.
-3. **A shakedown at home:** two or three days on both apps, no Obsidian: write on the phone, edit the same note on the Mac, and `scripts/vault-snapshot.sh changes` to see exactly what Point wrote.
-4. **Before leaving:** a snapshot (`scripts/vault-snapshot.sh take`: taken 11 November, evening), Obsidian Sync still off on every device, and the vault set to Keep Downloaded in Files on the iPhone, so nothing is a placeholder offline. Snapshots are taken by hand for now (from a Terminal, where the vault can be read): a daily one at 8:00 from a launch agent was tried, but macOS wouldn't let a background job read the vault in iCloud Drive, even with Full Disk Access for zsh. Later, perhaps: Point on the Mac taking one each day, as it can read the vault. There's no Time Machine backup, so the snapshots are the only copy outside iCloud.
-6. **The iPhone build lasts 7 days** (the free account): one installed on 11 November stops opening around 18 November, so reinstall from Xcode on the laptop before then.
-5. **The fallback:** Obsidian stays installed on both, unopened. The files are plain Markdown, so it can take over at any point.
-
-**After the trip:** full screen on the Mac, and anything the week turns up, which comes first. Then, found while checking reader mode (11 November): the Mac's formatting commands may write `**` or `*` where Markdown doesn't read it, as highlighting did (a selection's edge inside a word, against punctuation); comparing how Point's parser reads every note with a standard one (cmark-gfm), to find where Point shows a note differently (links whose text runs over lines, already known); the same kind of check on a copy of the vault for typing, lists and formatting; and a look at the vault in Obsidian, to keep it a working fallback. Also to decide: the paid developer account, which brings the share sheet, Siri and controls at once, and ends the 7-day builds. (The iPhone caught up on 11 November: the related notes sheet, and Numbered list in the bar above the keyboard.)
-
-**Later:** comparing drafts (Compare with…: two notes, or a note and an earlier version or conflict copy, shown as tracked changes; designed in [Beyond text](plan/structure.md), not started), daily notes as a meeting log ([Investigations](plan/investigations.md)), and the milestones meaning (M5) and extras (M6). See [Milestones](plan/milestones.md).
+### Branches not merged
+Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `folder-pages`, `header-scroll-tabs`, `one-column` (shelved 24 December), `one-column-sidebar`, `simple-but-bigger`, `skinny-bar`, `sliding-tabs`, `tighter-and-lighter`.
 
 ## The documents
 
@@ -48,12 +49,15 @@ Mike travels soon with the laptop and the iPhone, and wants to use Point on both
 - [Milestones](plan/milestones.md): M0 to M6.
 
 **Work, newest first**
-- [Refining Point](plan/refining.md) (24 December, next): six pieces in order, with a branch for each: finish tags, change over the real vault, nothing lost, one column, search and small fixes, tags on the iPhone.
-- [Collections and the margin](plan/collections-and-margin.md) (21 December, agreed in outline, not built): a new shape for the Mac app. Collections replace folders as the places you go, and Point writes the properties that put notes in them; each note has a margin showing what Point knows (last time, what's still open); the layout collapses in three widths, tunable in the Debug menu.
+- [Refining Point](plan/refining.md) (24 December, in progress): six pieces in order: finish tags, change over the real vault, nothing lost, one column (shelved), search and small fixes, tags on the iPhone.
+- [Doing more with metadata](plan/metadata.md) (24 December, step 1 built): what to take from Datasette, the rule for what Point may write by itself, and five steps.
+- [What Point can learn from Unsung](plan/unsung.md) (24 December): ideas from Marcin Wichary's blog, and [the fixes](plan/unsung-fixes.md) that came of it, all built.
+- [Folders and filters](plan/folders-and-filters.md) (22 to 24 December, built): folders with filters in place of collections, the header, the margin, the palette, and topics becoming tags.
+- [Collections and the margin](plan/collections-and-margin.md) (21 December; the margin is built, collections gave way to folders and filters): a new shape for the Mac app. Collections replace folders as the places you go, and Point writes the properties that put notes in them; each note has a margin showing what Point knows (last time, what's still open); the layout collapses in three widths, tunable in the Debug menu.
 - [Designed views for each type of note](plan/designed-views.md) (24 December, ideas, not started): how opinionated Point is about types of note, whether views should be configurable, and four shapes (nested, A to Z, by date, by stage) that types could share.
-- [Editing lists on the iPhone](plan/iphone-list-editing.md) (20 November, planned, on `inline-lists`): a list note's or a `list` block's filters, sort and columns changed on the phone, in a sheet, written as one undoable edit.
-- [Slash commands](plan/slash-commands.md) (20 November, planned, after lists written in a note): typing `/` opens a menu at the cursor, on the Mac and the iPhone, of things to put in (a list, table, callout, date, link…); and fences close themselves on Return.
-- [Lists written in a note](plan/inline-lists.md) (20 November, planned, branch `inline-lists`): a ```` ```list ```` block partway through a note, holding a list's filters, shown as its table; the first 10 rows, then Show all unfolding in place.
+- [Editing lists on the iPhone](plan/iphone-list-editing.md) (20 November, built): a list note's or a `list` block's filters, sort and columns changed on the phone, in a sheet, written as one undoable edit.
+- [Slash commands](plan/slash-commands.md) (20 November, built): typing `/` opens a menu at the cursor, on the Mac and the iPhone, of things to put in (a list, table, callout, date, link…); and fences close themselves on Return.
+- [Lists written in a note](plan/inline-lists.md) (20 November, built): a ```` ```list ```` block partway through a note, holding a list's filters, shown as its table; the first 10 rows, then Show all unfolding in place.
 - [Branches: what's active](plan/branches-2026-11-16.md) (16 November, 07:43): the branches not merged into `main`, mostly the flat-header experiments, and what each is for.
 - [The 13 November batch](plan/batch-2026-11-13.md): the iPhone after two days on the real vault: your notes in a box, mark read and file in Sources, near misses when clipping, what each note is in lists, recent notes in Search, property chips, and the reader's bars.
 - [Reader mode on the iPhone](plan/reader-mode.md) (11 November, built; steps 1–3): reading clipped Media notes with type set for reading, your place kept on the phone, highlights, and a notes sheet that writes above the `==---- Text ----==` marker; in four steps.

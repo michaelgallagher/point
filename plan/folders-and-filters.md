@@ -130,7 +130,12 @@ Replaces "a topic's page is its note" and the jobs given to `topics` and tags ab
 - **People and projects stay notes.** A project can have a tag too, and its page shows the project's note first.
 - **The header:** tags are chips; every other property is in a line of text, in the same order as the editing list. (Sketches of 24 December. The first version divided "facts" from "choices", which nobody else could have worked out.)
 - **Order:** sketch the tag page and header; build it; change a test copy and check it; use it for some days; then the live vault, the Mac and the iPhone on one day.
+- **A tag in the header has a ×,** as a tab does: on hover, over the end of the name, which fades out before it, so nothing moves. It takes the tag off that note, and ⌘Z puts it back. Every pill that can be taken off has the same one: people and lists in their pop-outs too, where it always showed (25 December).
 - **Tags look like tags everywhere:** the header, the text, lists.
+- **A tag icon, not a hash,** on the header's pills and a tag page's heading, as in the sidebar. A hash is only for a tag written in a note's text, where it's what was typed.
+- **Add property suggests as you type** (25 December): the vault's names, most used first with how many notes have each, then the values other notes give it. A known name's type is shown, not asked for. A property the note has a value for can't be added over it.
+- **Fields in the header's pop-outs have no focus ring,** as in the list's filters: the cursor is enough. Nor does the month to pick a date from.
+- **The palette is centred on the window,** or with two notes side by side, on the one it's for.
 - **A note can have the same name as a tag.** A link opens the note; the tag's page shows it first.
 - **Point reads `tags` only.** `topics` is an ordinary property again, so a vault changes over in one go, on every device.
 - **Built on the Mac:** the tag page (`TagPage`), the list of tags with "Not placed yet" at its foot, the header (`PropertyChipsRow`), and tags in filters, suggestions, recall, related notes, the palette and renaming. Renaming a tag changes the notes and the tree, with one Undo. The iPhone uses `tags` for recall and related notes; it has no tree or tag pages yet.

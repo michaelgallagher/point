@@ -1,6 +1,6 @@
 # Refining Point
 
-*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Piece 1 is built, not yet tried by hand. Part of [the plan](../PLAN.md).*
+*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Updated 25 December: pieces 1 to 3 and most of 5 are built and on `main`, for Mike to try; piece 4 is shelved; piece 6 isn't started. Part of [the plan](../PLAN.md).*
 
 Brings together Mike's notes of 24 December on tags, properties and the sidebar; [the fixes from Unsung](unsung-fixes.md); and what was left over from [folders and filters](folders-and-filters.md).
 
@@ -41,10 +41,22 @@ Built 24 December; ticked here once Mike has tried each by hand.
 
 **A note's properties**
 - [ ] The full list and its Done button are gone (agreed 24 December, to bring back if it's missed). "…" opens a small pop-out with what the line leaves out (type, created, other names); click one to edit it, click away to close. ⌥⌘P does the same. Changing a property's type is in its right-click menu. Renaming and reordering are done in Markdown mode.
-- [ ] Markdown mode: less space above the properties.
+- [x] Markdown mode: less space above the properties.
 - [ ] **Headings without their date,** a setting under Notes, off by default (agreed 24 December, as a trial). When a name starts with its date and the line below shows the same date, the heading leaves it out. The name, tabs and lists don't change, and clicking the heading to rename shows the whole name. If Mike doesn't like it, take out `leavesDateOutOfHeadings`, its switch and `dayBelow`.
 
 **Done when:** each has been tried by hand on the test copy, light and dark, in a narrow window.
+
+### Polish, 24 and 25 December
+
+From Mike using it. Built; ticked once he's seen each in his own app.
+- [x] A × on a tag in the header.
+- [ ] A tag icon, not a hash, on pills and tag pages; a tag page's description that doesn't move when clicked into; evener spacing in the header.
+- [ ] Add property suggests names, then values, and won't replace a value the note has.
+- [ ] One × for every pill, on hover: people and lists as well as tags.
+- [ ] No focus rings in the header's pop-outs, the date's included.
+- [ ] The palette centred on the window, or on its own side of a split.
+
+**To decide:** a tag icon in place of the hash on a tag page's tab too. **To look into:** a faint smudge under the tab bar, above the folder's name.
 
 ## 2. Change over
 
