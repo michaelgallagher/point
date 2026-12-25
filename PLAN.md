@@ -86,4 +86,5 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 
 **Ideas**
 - [Investigations and open questions](plan/investigations.md): daily notes as a meeting log, and questions still open.
+- [Answers and actions, apart from their views](plan/answers-and-actions.md) (25 December): what Point knows and can do, usable in the margin, in a note, from the palette or by Claude; not scheduled.
 - [Optional: tabs kept alive](plan/tabs-kept-alive.md) (5 November): keeping each open tab's editor so switching tabs is instant; for later, if switching feels slow again.
