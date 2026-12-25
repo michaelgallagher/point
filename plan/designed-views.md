@@ -34,7 +34,7 @@
 - **Left as plain lists:** small folders (recipes, travel, personal), where a special view would be bloat, and a notebook of loose thinking, whose point is having no structure.
 
 ## Steps, after topics and people
-1. Sketch Meetings, with the awkward cases: no people, no date, ten people, several in a day, a narrow window.
+1. Sketch Meetings, with the awkward cases: no people, no date, ten people, several in a day, a narrow window. **Sketched 25 December,** two ways, for Mike to choose: a heading for each day, or days down the side under months. Suggested: days down the side, as it's shorter and dates are easier to run an eye down.
 2. Build "by date" once, for Meetings, then reuse it for Sources. It has to stay instant with well over a thousand rows.
 3. Sketch and build "by stage", for Blog.
 4. Let a type choose its shape, once all four have proved themselves.

@@ -16,25 +16,33 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 - **The day a note is about** comes from its file name when it has no `date`, in filters, lists, sorting and recall ([step 1 of doing more with metadata](plan/metadata.md#order)).
 - **Polish, 24 and 25 December:** see [Refining Point](plan/refining.md#polish-24-and-25-december).
 
-**In progress:** [Refining Point](plan/refining.md). Its Mac pieces are built and waiting for Mike to try them. Left to build: VoiceOver below a note's text, and tags on the iPhone.
+- **Tags on the iPhone, people offered from a title, and a daily copy of the vault,** built 25 December, for Mike to try.
+
+**In progress:** [Refining Point](plan/refining.md). Its pieces are built and waiting for Mike to try them, bar one left to build: VoiceOver below a note's text.
 
 ## Next, in the order suggested
 
-1. **Finish refining:** try what's built, then VoiceOver, then tags on the iPhone, which has no list of tags or tag pages yet.
-2. **People offered from the title** ([metadata, step 2](plan/metadata.md#order)): small, and measured on the real vault already.
-3. **Meetings by date** ([Designed views](plan/designed-views.md)), sketched first, with "last met" from the metadata plan. Then the same shape for Sources.
-4. **Then choose:** paste that keeps links, places kept after quitting, a page for each property, or an editor for types.
+*Agreed 25 December.*
+
+1. **Meetings by date** ([Designed views](plan/designed-views.md)): sketched 25 December, for Mike to choose between day headings and days down the side. Then build it, with "last met" from the metadata plan, and the same shape for Sources.
+2. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
+3. **Finish refining:** VoiceOver below a note's text.
+
+Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix what turns up.
+
+**Not placed yet:** paste that keeps links, and places kept after quitting ([Unsung](plan/unsung.md)). **Waiting on whether Point is for other people:** a page for each property, and an editor for types.
 
 **Bugs and checks still open:**
 - Full screen on the Mac, filed 7 November ([Investigations](plan/investigations.md)).
+- Thin lines left after selecting a lot of text: a fix is in, not yet checked by eye ([Investigations](plan/investigations.md)).
 - By hand on the Mac, from the 17 November review: tiling by dragging to a screen edge, Stage Manager, a trackpad's sideways swipe on the tabs, VoiceOver on the tabs, and a long row of tabs.
 - The formatting commands may write `**` or `*` where Markdown doesn't read it (a selection's edge inside a word, or against punctuation), as highlighting did.
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To decide:** the paid developer account. It ends the 7-day iPhone builds, and brings the share sheet, Siri and controls.
+**To decide, soon:** the paid developer account. On the free one, the iPhone build of 25 December stops opening around 1 January. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
 
-**Keeping the vault safe:** `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so the snapshots are the only copy outside iCloud. Obsidian stays installed as the fallback.
+**Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
 **Later:** comparing drafts ([Beyond text](plan/structure.md)), daily notes as a meeting log ([Investigations](plan/investigations.md)), and the milestones meaning (M5) and extras (M6). See [Milestones](plan/milestones.md).
 

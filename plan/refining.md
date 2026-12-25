@@ -1,6 +1,6 @@
 # Refining Point
 
-*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Updated 25 December: pieces 1 to 3 and most of 5 are built and on `main`, for Mike to try; piece 4 is shelved; piece 6 isn't started. Part of [the plan](../PLAN.md).*
+*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Updated 25 December: pieces 1 to 3, 6 and most of 5 are built, for Mike to try; piece 4 is shelved. Part of [the plan](../PLAN.md).*
 
 Brings together Mike's notes of 24 December on tags, properties and the sidebar; [the fixes from Unsung](unsung-fixes.md); and what was left over from [folders and filters](folders-and-filters.md).
 
@@ -63,7 +63,7 @@ From Mike using it. Built; ticked once he's seen each in his own app.
 - [x] Write the step that puts the rehearsed result in the vault, and try it on a copy.
 - [x] Rehearse on that day's vault; Mike approves; snapshot; change; check. (One command, for Mike to run.)
 - [x] New Mac and iPhone builds the same day, as Point now reads `tags` only. (Done 24 December, and both installed.)
-- [ ] Upload the three updated Claude skills. (The clipper needs no change: it never wrote topics.)
+- [x] Upload the three updated Claude skills. (Done 25 December. The clipper needs no change: it never wrote topics.)
 - [x] Merge into `main`. (Done 24 December, with pieces 1 to 3 and most of 5.)
 
 The exact changes and steps are kept privately, with the scripts.
@@ -96,7 +96,11 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 
 ## 6. Tags on the iPhone
 
-- [ ] The list of tags and a tag's page. It has neither yet; recall and related notes already use tags.
+Built 25 December; ticked once Mike has tried it on his phone.
+- [ ] The list of tags, as they're arranged, each opening out to those nested in it, with "Not placed yet" below.
+- [ ] A tag's page: what it's in and about, the note with its name, nested tags (five, then Show all), the notes about it, and those that only mention it.
+- [ ] Adding a tag finds it by its other names too.
+- Tags are arranged and described on the Mac only, for now. What's on a tag's page is worked out by the same code on both (`TagNotes`).
 - [ ] The new header, if it suits the phone.
 
 ## Later, each needing its own plan
