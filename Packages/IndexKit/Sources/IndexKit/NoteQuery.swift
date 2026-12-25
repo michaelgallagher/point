@@ -56,7 +56,9 @@ public struct NoteQuery: Codable, Sendable, Equatable, Hashable {
         case tag(String)
         /// In this folder, or in one inside it if `includingSubfolders`.
         case folder(String, includingSubfolders: Bool = true)
-        /// A property, by name (any case), meeting a condition.
+        /// A property, by name (any case), meeting a condition. A note with no `date` whose
+        /// file name starts with a day has that day for comparing, but not for `exists`,
+        /// `missing` and `empty`, which are about what the note says.
         case property(String, Condition)
         /// A fact about the note meeting a condition (`.contains` for the title, dates for
         /// created and modified).
@@ -294,7 +296,7 @@ extension NoteQuery.Condition {
             return "n.row NOT IN (SELECT note FROM property_names WHERE lowered = ?)"
         case .empty:
             bindings += [lowered, lowered]
-            return "(n.row IN (SELECT note FROM property_names WHERE lowered = ?) AND n.row NOT IN (SELECT note FROM property_values WHERE name = ?))"
+            return "(n.row IN (SELECT note FROM property_names WHERE lowered = ?) AND n.row NOT IN (SELECT note FROM property_values WHERE name = ? AND NOT derived))"
         default:
             bindings.append(lowered)
             let test = valueTest(&bindings, now: now, calendar: calendar)!
@@ -363,13 +365,15 @@ extension NoteQuery.Sort {
         case .field(.modified): return "n.edited \(direction)"
         case .property(let name):
             // Dates, then numbers, then text; the first value of a list.
+            // By the note's own values, said outright: for MAX and MIN of the text, SQLite chose to
+            // go through every note's for each note, 150 ms on 1,250 notes instead of 3.
             let lowered = name.lowercased()
             bindings += [lowered, lowered, lowered]
             let pick = descending ? "MAX" : "MIN"
             return """
-                (SELECT \(pick)(date) FROM property_values WHERE note = n.row AND name = ?) IS NULL, \
-                (SELECT \(pick)(COALESCE(date, number)) FROM property_values WHERE note = n.row AND name = ?) \(direction), \
-                (SELECT \(pick)(value COLLATE NOCASE) FROM property_values WHERE note = n.row AND name = ?) \(direction)
+                (SELECT \(pick)(date) FROM property_values INDEXED BY property_values_note WHERE note = n.row AND name = ?) IS NULL, \
+                (SELECT \(pick)(COALESCE(date, number)) FROM property_values INDEXED BY property_values_note WHERE note = n.row AND name = ?) \(direction), \
+                (SELECT \(pick)(value COLLATE NOCASE) FROM property_values INDEXED BY property_values_note WHERE note = n.row AND name = ?) \(direction)
                 """
         }
     }

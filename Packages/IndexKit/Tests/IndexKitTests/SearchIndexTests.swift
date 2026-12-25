@@ -216,7 +216,7 @@ struct SearchTests {
         defer { vault.cleanUp(); try? FileManager.default.removeItem(at: file) }
         do {
             let db = try Database(url: file)
-            try db.execute("ALTER TABLE notes DROP COLUMN size; UPDATE meta SET value = '8' WHERE key = 'version'")
+            try db.execute("ALTER TABLE notes DROP COLUMN size; ALTER TABLE property_values DROP COLUMN derived; UPDATE meta SET value = '8' WHERE key = 'version'")
         }
         let upgraded = try SearchIndex(url: file)
         // One of them is only in iCloud now: found by its text all the same.
@@ -226,6 +226,22 @@ struct SearchTests {
         #expect(try await upgraded.update(notes: notes) == files.count - 1)
         #expect(try await upgraded.search("chocolate").map(\.title) == ["Recipes"])
         #expect(try await upgraded.update(notes: notes) == 0)
+    }
+
+    @Test func anIndexWithoutDaysFromNamesGetsThemWithoutReadingNotesAgain() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("IndexKit-\(UUID().uuidString).sqlite")
+        let vault = try await Fixture(["2026-11-03 - Planning.md": "Undated.", "2026-11-04 - Dated.md": "---\ndate: 2026-11-09\n---\n"], indexURL: file)
+        defer { vault.cleanUp(); try? FileManager.default.removeItem(at: file) }
+        do {
+            let db = try Database(url: file)
+            try db.execute("DELETE FROM property_values WHERE derived; ALTER TABLE property_values DROP COLUMN derived; UPDATE meta SET value = '9' WHERE key = 'version'")
+        }
+        for _ in 0..<2 { // Upgraded once, then opened as it is.
+            let index = try SearchIndex(url: file)
+            #expect(try await index.notes(matching: NoteQuery([.property("date", .equals("2026-11-03"))])) == ["2026-11-03 - Planning.md"])
+            #expect(try await index.propertyValues(named: ["date"]).values.allSatisfy { $0["date"]?.count == 1 })
+            #expect(try await index.update(notes: vault.notes) == 0)
+        }
     }
 
     @Test func aNoteThatCantBeReadKeepsItsEntryAndIsTriedAgain() async throws {

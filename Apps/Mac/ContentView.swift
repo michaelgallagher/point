@@ -142,14 +142,16 @@ struct ContentView: View {
                         .onTapGesture { model.isPaletteShown = false }
                         // A tab let go over the palette goes nowhere.
                         .background(TabDropArea.blocking)
-                    // Below the window's bar, in the middle of the side a note will open into; inside the window however narrow that side is.
+                    // Below the window's bar, in the middle of the window; with two sides, of the one a
+                    // note will open into, inside the window however narrow that side is.
                     GeometryReader { geometry in
                         let window = geometry.frame(in: .global)
                         // As wide as it may be, but no wider than the side it's over (and never
                         // too narrow to use, unless the window is).
-                        let side = model.targetPaneFrame?.width ?? window.width
+                        let pane = model.isSplit ? model.targetPaneFrame : nil
+                        let side = pane?.width ?? window.width
                         let width = min(CommandPalette.widest, max(side - 20, min(360, window.width - 20)))
-                        let middle = model.targetPaneFrame.map { $0.midX - window.minX } ?? window.width / 2
+                        let middle = pane.map { $0.midX - window.minX } ?? window.width / 2
                         // A little way down the window (a tenth of it), clear of the bar; less in
                         // a window too short for that and all of the palette.
                         let room = window.maxY - model.topBarHeight - 10

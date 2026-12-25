@@ -36,8 +36,7 @@ struct PropertiesStrip: View {
         .onReceive(NotificationCenter.default.publisher(for: .pointToggleProperties)) { notification in
             if notification.userInfo?["pane"] as? VaultModel.NotePane.ID == paneID { showsRest.toggle() }
         }
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, 4) // (Nothing below: the text has its own room above it.)
         .padding(.leading, 5) // Lines up with the title and the text, which are inset a little.
         .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
         .padding(.horizontal, 28)
@@ -264,7 +263,7 @@ struct PropertyLink {
 
 /// A field's placeholder ("Empty"), drawn over it while it's empty: the field's own was
 /// darker until clicked into, then the system's lighter grey, which looked like it moved.
-private struct PropertyPlaceholder: ViewModifier {
+struct PropertyPlaceholder: ViewModifier {
     let text: String
     let isShown: Bool
 
@@ -634,7 +633,7 @@ private struct TokenEditor: View {
         // into it, not only one on what's typed (it was no wider than that).
         PropertyFlow(spacing: 4, fillsLast: true) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-                Token(text: item, isTag: isTags, link: isTags ? nil : link(item)) {
+                PillToken(text: item, isTag: isTags, link: isTags ? nil : link(item)) {
                     commit(items.enumerated().filter { $0.offset != index }.map(\.element))
                 }
             }
@@ -674,7 +673,7 @@ private struct TokenEditor: View {
             .frame(minWidth: 60, maxWidth: .infinity)
             // As tall as a token, focused or not, typed in or not, so the row's height never
             // changes while an item is added (it went shorter while typing, then back).
-            .frame(height: Token.height)
+            .frame(height: TagChip.height)
             .focused($isFocused)
             // In a chip's popover: ready to type in, Return with nothing typed is done, and
             // closing it keeps what was typed.
@@ -726,46 +725,6 @@ private struct TokenEditor: View {
         let new = typed.filter { item in !items.contains { $0.caseInsensitiveCompare(item) == .orderedSame } }
         guard !new.isEmpty else { return }
         commit(items + new)
-    }
-}
-
-/// One item of a list: a rounded label with a remove button.
-private struct Token: View {
-    /// Every token's height, and the field's beside them: room around the text, which was
-    /// tight to it, and the same in every row.
-    static let height: CGFloat = 21
-    /// From the capsule's edge to its text.
-    static let textInset: CGFloat = 9
-    let text: String
-    let isTag: Bool
-    var link: PropertyLink?
-    let remove: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        HStack(spacing: 3) {
-            if let link {
-                link.text
-            } else {
-                Text(isTag ? "#" + text : text)
-                    .lineLimit(1)
-            }
-            Button(action: remove) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .frame(width: 12, height: 12)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .opacity(isHovering ? 1 : 0.5)
-            .help("Remove")
-        }
-        .padding(.leading, Self.textInset)
-        .padding(.trailing, 5)
-        .frame(height: Self.height)
-        .background(Capsule().fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)))
-        .onHover { isHovering = $0 }
     }
 }
 
@@ -877,7 +836,7 @@ private struct ChoiceValue: View {
 }
 
 /// A rating: stars to click. Clicking the rating it has clears it.
-private struct RatingValue: View {
+struct RatingValue: View {
     let value: Int
     let stars: Int
     let set: (Int) -> Void

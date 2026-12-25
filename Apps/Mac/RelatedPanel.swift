@@ -482,7 +482,7 @@ struct RelatedReadout: View {
                     .padding(.horizontal, 28)
                     .frame(maxWidth: .infinity)
             } else {
-                content
+                content.padding(.top, 4) // Set apart a little from the properties.
             }
         }
     }

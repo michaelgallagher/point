@@ -3,7 +3,7 @@ import SwiftUI
 import VaultKit
 
 /// A note's properties under its title: a line of facts (who, when, where it's from), then its
-/// tags, as they look in the text. ⋯ opens what they leave out (`OtherProperties`). Point at a
+/// tags, on the blue they have in the text. ⋯ opens what they leave out (`OtherProperties`). Point at a
 /// fact and it lights up; click it to edit it in a popover. A tag opens its page. What a
 /// template left empty is asked for faintly ("+ people"); anything else is under +, which shows
 /// with ⋯ while the header's pointed at. Tab from the title comes here: Tab and the arrows move
@@ -46,7 +46,7 @@ struct PropertyChipsRow: View {
         // (The description is under the title already.)
         let description = PropertyChips.description(in: frontmatter)?.id, rest = shown.rest.filter { $0.id != description }
         let ids = shown.facts.map(\.id) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 10) {
             if !shown.facts.isEmpty || !showsTags {
                 PropertyFlow(spacing: 0) {
                     ForEach(Array(shown.facts.enumerated()), id: \.element.id) { index, chip in
@@ -74,6 +74,9 @@ struct PropertyChipsRow: View {
             }
         }
         .font(.system(size: NSFont.systemFontSize))
+        // Tags straight under the title: a pill fills its line, so it needs the room a fact's
+        // words have around them. Then the title, facts, tags and what's below are evenly apart.
+        .padding(.top, shown.facts.isEmpty && showsTags ? 6 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { isPointedAt = $0 }
@@ -124,7 +127,8 @@ struct PropertyChipsRow: View {
 
     private func tagChip(_ tag: String, among tags: [String]) -> some View {
         let page = model.pageID(ofTag: tag)
-        return TagChip(tag: tag, isFocused: focused == PropertyChips.tagsKey && tag == tags.first) { model.openFromPage(page, inPane: pane) }
+        return TagChip(tag: tag, isFocused: focused == PropertyChips.tagsKey && tag == tags.first,
+                       remove: { set(tags: tags.filter { $0 != tag }) }) { model.openFromPage(page, inPane: pane) }
             .contextMenu {
                 Button("Open “\(tag)”") { model.open(page, inPane: pane, as: .here) }
                 Button("Open in New Tab") { model.newTab(noteID: page) }
@@ -374,10 +378,161 @@ struct FactView: View {
     }
 }
 
-/// A tag as it's drawn in a note's text (see `PointLayoutManager`): as it's written, on the
-/// same pale blue. Or one suggested: dashed, with a sparkle.
+/// A tag's icon and name, as its pill has them. (Only a tag written in a note's text has a hash.)
+struct TagLabel: View {
+    let name: String
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "tag").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(name).lineLimit(1).truncationMode(.tail)
+        }
+    }
+}
+
+/// A pill's ×, the same on every one that can be taken off (tags, people, a list's items), as a
+/// tab's is: shown on hover, over the end of the name, which fades out before it (`PillFade`),
+/// so the pill stays the size it was and none after it move.
+struct PillRemove: ViewModifier {
+    static let size: CGFloat = 16
+    static let trailing: CGFloat = (TagChip.height - size) / 2
+
+    let help: String
+    /// While the pill's pointed at.
+    let isShown: Bool
+    let remove: (() -> Void)?
+    /// Whether the pointer is on the ×.
+    @State private var isOver = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .trailing) {
+                if let remove {
+                    Button(action: remove) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(isOver ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                            .frame(width: Self.size, height: Self.size)
+                            .background(Circle().fill(TopBar.hoverColor).opacity(isOver ? 1 : 0))
+                            .padding(.trailing, Self.trailing)
+                            .frame(height: TagChip.height)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isOver = $0 }
+                    .help(help)
+                    .opacity(isShown ? 1 : 0)
+                    .allowsHitTesting(isShown)
+                    .accessibilityHidden(true) // It's an action of the pill's, below.
+                }
+            }
+            .animation(.easeOut(duration: 0.1), value: isOver)
+            .accessibilityActions { if let remove { Button(help, action: remove) } }
+    }
+}
+
+/// A pill's name, faded out before its × (see `PillRemove`).
+struct PillFade: ViewModifier {
+    let isFaded: Bool
+    private static let width: CGFloat = 10
+
+    func body(content: Content) -> some View {
+        let room = PillRemove.size + PillRemove.trailing
+        content.mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Self.width)
+                Color.clear.frame(width: room)
+            }
+            .padding(.trailing, isFaded ? 0 : -(Self.width + room))
+        }
+    }
+}
+
+/// One item of a list being edited: a pill with a ×, a tag's as in the header and others grey.
+struct PillToken: View {
+    let text: String
+    let isTag: Bool
+    var link: PropertyLink?
+    let remove: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Group {
+            if let link { link.text } else if isTag { TagLabel(name: text) } else { Text(text).lineLimit(1) }
+        }
+        .padding(.leading, isTag ? TagChip.iconInset : TagChip.textInset)
+        .padding(.trailing, TagChip.textInset)
+        .frame(height: TagChip.height)
+        .modifier(PillFade(isFaded: isHovering))
+        .background(Capsule().fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)))
+        .modifier(PillRemove(help: "Remove “\(link?.label ?? text)”", isShown: isHovering, remove: remove))
+        .onHover { isHovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+}
+
+/// A field in a pop-out, as the list's filters have: filled, with no outline or focus ring, as
+/// the cursor in it is enough. A magnifying glass says it finds something.
+struct PopoutField: ViewModifier {
+    var finds = false
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 6) {
+            if finds {
+                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            content.textFieldStyle(.plain)
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 28)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+
+/// A month to pick a day from: the system's, with no focus ring (SwiftUI's own draws one round
+/// the month as a pop-out opens, square to its corners). The arrow keys still move the day.
+struct MonthPicker: NSViewRepresentable {
+    @Binding var date: Date
+
+    func makeNSView(context: Context) -> NSDatePicker {
+        let picker = NSDatePicker()
+        picker.datePickerStyle = .clockAndCalendar
+        picker.datePickerElements = .yearMonthDay
+        picker.isBezeled = false
+        picker.isBordered = false
+        picker.drawsBackground = false
+        picker.focusRingType = .none
+        picker.target = context.coordinator
+        picker.action = #selector(Coordinator.changed(_:))
+        picker.dateValue = date
+        return picker
+    }
+
+    func updateNSView(_ picker: NSDatePicker, context: Context) {
+        context.coordinator.date = $date
+        if picker.dateValue != date { picker.dateValue = date }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSDatePicker, context: Context) -> CGSize? { nsView.fittingSize }
+
+    func makeCoordinator() -> Coordinator { Coordinator(date: $date) }
+
+    @MainActor final class Coordinator: NSObject {
+        var date: Binding<Date>
+        init(date: Binding<Date>) { self.date = date }
+        @objc func changed(_ picker: NSDatePicker) { date.wrappedValue = picker.dateValue }
+    }
+}
+
+/// A tag, on the pale blue one has in a note's text (see `PointLayoutManager`), with a tag icon.
+/// Or one suggested: dashed, with a sparkle.
 struct TagChip: View {
     static let height: CGFloat = 22
+    /// From a pill's ends to an icon, and to words: words need more, to look as far from a
+    /// round end as a small icon does.
+    static let iconInset: CGFloat = 9
+    static let textInset: CGFloat = 12
     static let fill = Color(nsColor: NSColor(name: nil) { appearance in
         var fill = NSColor.selectedTextBackgroundColor
         appearance.performAsCurrentDrawingAppearance {
@@ -390,21 +545,36 @@ struct TagChip: View {
     var isSuggestion = false
     var help: String?
     var isFocused = false
+    /// Takes the tag off the note, from the × at its end.
+    var remove: (() -> Void)?
     let action: () -> Void
     @State private var isHovering = false
 
     var body: some View {
+        chip
+            .modifier(PillRemove(help: "Remove “\(tag)” from this note", isShown: isHovering, remove: remove))
+            .onHover { isHovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+
+    private var chip: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                if isSuggestion { Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.accentColor) }
-                Text("#" + tag).lineLimit(1).truncationMode(.tail)
+                if isSuggestion {
+                    Image(systemName: "sparkle").font(.system(size: 9)).foregroundStyle(Color.accentColor)
+                    Text(tag).lineLimit(1).truncationMode(.tail)
+                } else {
+                    TagLabel(name: tag)
+                }
             }
             .font(.system(size: 12.5))
             .foregroundStyle(isSuggestion ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 9)
+            .padding(.leading, Self.iconInset)
+            .padding(.trailing, Self.textInset)
             .frame(height: Self.height)
             .frame(maxWidth: 260, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .modifier(PillFade(isFaded: isHovering && remove != nil))
             .background {
                 if isSuggestion {
                     Capsule().strokeBorder(Color.secondary.opacity(isHovering ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
@@ -417,7 +587,6 @@ struct TagChip: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .help(help ?? "Open “\(tag)”")
         .accessibilityLabel(help ?? "Tag: \(tag)")
     }
@@ -433,15 +602,22 @@ private struct OtherProperties: View {
     let look: (Frontmatter.Property) -> FactView.Look
     let menu: (Frontmatter.Property) -> AnyView
     @State private var editing: Frontmatter.Property.ID?
+    /// The row the keyboard's on. The first has it as this opens, which isn't shown: only once
+    /// Tab has moved it. (By shading, as the system's ring doesn't suit the pop-out's corners.)
+    @FocusState private var focused: Frontmatter.Property.ID?
+    @State private var hasMoved = false
+    @FocusState private var isOnBack: Bool
 
     var body: some View {
         // (From the note, not those left out: given its first value, it can move up to the line.)
         if let editing, let property = session.frontmatter?.properties.first(where: { $0.id == editing }) {
             VStack(alignment: .leading, spacing: 0) {
                 Button { self.editing = nil } label: {
-                    Label("Other properties", systemImage: "chevron.left").font(.callout).foregroundStyle(.secondary).contentShape(Rectangle())
+                    Label("Other properties", systemImage: "chevron.left").font(.callout).foregroundStyle(isOnBack ? .primary : .secondary).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .focused($isOnBack)
+                .focusEffectDisabled()
                 .padding([.top, .horizontal], 12)
                 ChipEditor(chip: .init(key: property.key, property: property, isPrompt: false), session: session, order: order, topics: topics)
             }
@@ -450,12 +626,16 @@ private struct OtherProperties: View {
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(properties) { property in
-                    Row(name: PropertyChipsRow.said(property.key), look: look(property), isRevealed: session.revealedProperty == property.key) { editing = property.id }
+                    Row(name: PropertyChipsRow.said(property.key), look: look(property), isRevealed: session.revealedProperty == property.key,
+                        isFocused: hasMoved && focused == property.id) { editing = property.id }
+                        .focused($focused, equals: property.id)
+                        .focusEffectDisabled()
                         .contextMenu { menu(property) }
                 }
             }
             .padding(6)
             .frame(width: 280)
+            .onChange(of: focused) { old, new in if old != nil, new != nil { hasMoved = true } }
         }
     }
 
@@ -463,6 +643,7 @@ private struct OtherProperties: View {
         let name: String
         let look: FactView.Look
         let isRevealed: Bool
+        let isFocused: Bool
         let action: () -> Void
         @State private var isHovering = false
 
@@ -480,7 +661,7 @@ private struct OtherProperties: View {
                 .padding(.vertical, 4)
                 .background {
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isRevealed ? Color(nsColor: .findHighlightColor).opacity(0.8) : Color.primary.opacity(isHovering ? 0.07 : 0))
+                        .fill(isRevealed ? Color(nsColor: .findHighlightColor).opacity(0.8) : Color.primary.opacity(isHovering || isFocused ? 0.07 : 0))
                 }
                 .contentShape(Rectangle())
             }
@@ -572,9 +753,7 @@ private struct ChipEditor: View {
 
     @ViewBuilder private var dates: some View {
         let value = property.values.first.flatMap { PropertyDate.parse($0) }
-        DatePicker("", selection: Binding(get: { value?.date ?? Date() }, set: { set([PropertyDate.format($0, like: value)]) }), displayedComponents: .date)
-            .datePickerStyle(.graphical)
-            .labelsHidden()
+        MonthPicker(date: Binding(get: { value?.date ?? Date() }, set: { set([PropertyDate.format($0, like: value)]) }))
         HStack {
             Button("Today") {
                 set([PropertyDate.format(Date(), like: value)])
@@ -615,7 +794,6 @@ private struct ChipChoices: View {
         let rows = rows
         VStack(alignment: .leading, spacing: 6) {
             TextField("Choose or type", text: $typed)
-                .textFieldStyle(.roundedBorder)
                 .focused($isTyping)
                 .onAppear { DispatchQueue.main.async { isTyping = true } }
                 .onChange(of: typed) { _, new in highlighted = new.isEmpty || self.rows.isEmpty ? nil : 0 }
@@ -625,6 +803,7 @@ private struct ChipChoices: View {
                 }
                 .onKeyPress(.downArrow) { move(1, among: rows.count) }
                 .onKeyPress(.upArrow) { move(-1, among: rows.count) }
+                .modifier(PopoutField(finds: true))
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element) { index, choice in

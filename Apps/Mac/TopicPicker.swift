@@ -97,24 +97,13 @@ struct TopicPicker: View {
         if !values.isEmpty {
             PropertyFlow(spacing: 5) {
                 ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-                    HStack(spacing: 3) {
-                        Text("#" + TopicTree.name(in: value)).lineLimit(1)
-                        Button { set(values.enumerated().filter { $0.offset != index }.map(\.element)) } label: {
-                            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).frame(width: 12, height: 12).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .help("Remove")
+                    PillToken(text: TopicTree.name(in: value), isTag: true) {
+                        set(values.enumerated().filter { $0.offset != index }.map(\.element))
                     }
-                    .padding(.leading, 9)
-                    .padding(.trailing, 5)
-                    .frame(height: 21)
-                    .background(Capsule().fill(TagChip.fill))
                 }
             }
         }
         TextField(values.isEmpty ? "Find or add a tag" : "Add another", text: $typed)
-            .textFieldStyle(.roundedBorder)
             .focused($isTyping)
             .onAppear { DispatchQueue.main.async { isTyping = true } }
             // The first is ready to take, unless all there is is making a new one: that waits
@@ -127,6 +116,7 @@ struct TopicPicker: View {
             }
             .onKeyPress(.downArrow) { move(1, among: rows.count) }
             .onKeyPress(.upArrow) { move(-1, among: rows.count) }
+            .modifier(PopoutField(finds: true))
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 TopicChoiceRow(label: row.label, place: row.place, symbol: row.symbol, isHighlighted: index == highlighted) { take(row) }
@@ -160,13 +150,13 @@ struct TopicPicker: View {
         Text("New tag: \(name)").font(.headline).lineLimit(1)
         Text("What is it part of?").foregroundStyle(.secondary)
         TextField("Find a tag", text: $typed)
-            .textFieldStyle(.roundedBorder)
             .focused($isTyping)
             .onAppear { DispatchQueue.main.async { isTyping = true } }
             .onChange(of: typed) { _, new in highlighted = new.isEmpty ? -1 : 0 }
             .onSubmit { if rows.indices.contains(highlighted) { take(rows[highlighted]) } else if parent != nil { add(name) } }
             .onKeyPress(.downArrow) { move(1, among: rows.count) }
             .onKeyPress(.upArrow) { move(-1, among: rows.count) }
+            .modifier(PopoutField(finds: true))
         ScrollViewReader { scroller in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -181,8 +171,8 @@ struct TopicPicker: View {
             .onChange(of: highlighted) { _, index in if rows.indices.contains(index) { scroller.scrollTo(rows[index].id) } }
         }
         TextField("What is it? (optional)", text: $about)
-            .textFieldStyle(.roundedBorder)
             .onSubmit { if parent != nil { add(name) } }
+            .modifier(PopoutField())
         HStack {
             Button("Back") { (placing, parent, typed) = (nil, nil, name) }
             Spacer()

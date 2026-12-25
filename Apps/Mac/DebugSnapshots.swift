@@ -2136,6 +2136,15 @@ final class FrameLog: NSObject {
         let text = model.selectedNote.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
         Trace.mark("topics in the file: \(TopicSuggester.topics(in: Frontmatter.parse(text)).count), \(Frontmatter.parse(text)?.properties.map(\.key) ?? [])")
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
+    case "adding": // The Add property window: "open", what it understands itself, or "picture <file>".
+        if rest == "open" { NotificationCenter.default.post(name: .pointAddProperty, object: model) }
+        else if rest.hasPrefix("picture ") { DebugSnapshots.save(model.window?.attachedSheet, to: URL(fileURLWithPath: String(rest.dropFirst(8)))) }
+        else { NotificationCenter.default.post(name: .init("PointDebugAdding"), object: rest) }
+    case "rings": // Which views in the open popover would draw a focus ring, and which has the keyboard.
+        if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {
+            func pickers(in view: NSView) -> [NSView] { (view is NSDatePicker || view is NSTextField ? [view] : []) + view.subviews.flatMap(pickers) }
+            Trace.mark("keyboard on \(popover.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none"); rings \(popover.contentView.map(pickers)?.map { "\(Swift.type(of: $0)) \($0.focusRingType.rawValue)" } ?? [])")
+        }
     case "properties": model.toggleProperties()
     case "sidebar": model.toggleNoteList()
     case "escape": // As typed, past whatever watches for it.
@@ -2207,7 +2216,7 @@ final class FrameLog: NSObject {
         let characters = ["tab": "\t", "return": "\r", "escape": "\u{1b}", "x": "x"][rest] ?? ""
         let codes: [String: UInt16] = ["tab": 48, "left": 123, "right": 124, "return": 36, "escape": 53, "x": 7]
         let popover = NSApp.windows.first { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }
-        if let code = codes[rest], let window = popover ?? model.window,
+        if let code = codes[rest], let window = popover ?? model.window?.attachedSheet ?? model.window,
            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                         context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) { window.sendEvent(event) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { Trace.mark("first responder \(model.window?.firstResponder.map { String(describing: Swift.type(of: $0)) } ?? "none")") }

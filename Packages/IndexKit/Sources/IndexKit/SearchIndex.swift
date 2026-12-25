@@ -58,7 +58,8 @@ public struct Mention: Sendable, Identifiable, Equatable {
 /// plus tags and links, kept in a SQLite file outside the vault.
 public actor SearchIndex {
     // 8: typed property values, kinds of link, folders and dates, for queries. 9: files' sizes.
-    static let schemaVersion = "9"
+    // 10: the day in a note's name, for one that gives no `date`.
+    static let schemaVersion = "10"
 
     let db: Database
     /// Notes the last update couldn't read: kept as they were last indexed (or by title only,
@@ -73,47 +74,59 @@ public actor SearchIndex {
         if let url {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         }
-        db = try Database(url: url)
+        let db = try Database(url: url)
+        self.db = db
         try db.execute("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
         try db.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)")
         let version = try db.query("SELECT value FROM meta WHERE key = 'version'").first?.first as? String
-        if version == "8" {
+        // All or nothing: stopped halfway, it would have the new columns but the old version.
+        try db.transaction {
             // Added in place, not from scratch, so a note iCloud has taken off the device keeps
-            // what's known of it. No size matches, so every note that's here is read again.
-            try db.execute("ALTER TABLE notes ADD COLUMN size INTEGER NOT NULL DEFAULT -1")
-        } else if version != Self.schemaVersion {
+            // what's known of it.
+            if version == "8" || version == "9" {
+                // No size matches, so every note that's here is read again.
+                if version == "8" { try db.execute("ALTER TABLE notes ADD COLUMN size INTEGER NOT NULL DEFAULT -1") }
+                try db.execute("ALTER TABLE property_values ADD COLUMN derived INTEGER NOT NULL DEFAULT 0")
+            } else if version != Self.schemaVersion {
+                try db.execute("""
+                    DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS grams;
+                    DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS links;
+                    DROP TABLE IF EXISTS spelled; DROP TABLE IF EXISTS spellings; DROP TABLE IF EXISTS property_names;
+                    DROP TABLE IF EXISTS property_values;
+                    """)
+            }
             try db.execute("""
-                DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS grams;
-                DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS links;
-                DROP TABLE IF EXISTS spelled; DROP TABLE IF EXISTS spellings; DROP TABLE IF EXISTS property_names;
-                DROP TABLE IF EXISTS property_values;
+                CREATE TABLE IF NOT EXISTS notes(row INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, title TEXT NOT NULL, modified REAL NOT NULL, body TEXT NOT NULL, properties TEXT NOT NULL, folder TEXT NOT NULL, created REAL NOT NULL, edited REAL NOT NULL, size INTEGER NOT NULL DEFAULT -1);
+                CREATE INDEX IF NOT EXISTS notes_folder ON notes(folder);
+                CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'porter unicode61 remove_diacritics 2');
+                CREATE VIRTUAL TABLE IF NOT EXISTS grams USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'trigram');
+                CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(words, 'row');
+                CREATE VIRTUAL TABLE IF NOT EXISTS spelled USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', detail = none, tokenize = 'unicode61 remove_diacritics 2');
+                CREATE VIRTUAL TABLE IF NOT EXISTS spellings USING fts5vocab(spelled, 'row');
+                CREATE TABLE IF NOT EXISTS tags(note INTEGER NOT NULL, tag TEXT NOT NULL, lowered TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS tags_lowered ON tags(lowered);
+                CREATE INDEX IF NOT EXISTS tags_note ON tags(note);
+                CREATE TABLE IF NOT EXISTS links(note INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, property TEXT);
+                CREATE INDEX IF NOT EXISTS links_name ON links(name);
+                CREATE INDEX IF NOT EXISTS links_note ON links(note);
+                CREATE TABLE IF NOT EXISTS property_names(note INTEGER NOT NULL, name TEXT NOT NULL, lowered TEXT NOT NULL, list INTEGER NOT NULL);
+                CREATE INDEX IF NOT EXISTS property_names_lowered ON property_names(lowered);
+                CREATE INDEX IF NOT EXISTS property_names_note ON property_names(note);
+                CREATE TABLE IF NOT EXISTS property_values(note INTEGER NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, number REAL, date REAL, link TEXT, derived INTEGER NOT NULL DEFAULT 0);
+                CREATE INDEX IF NOT EXISTS property_values_name ON property_values(name, value COLLATE NOCASE);
+                CREATE INDEX IF NOT EXISTS property_values_note ON property_values(note, name);
+                CREATE INDEX IF NOT EXISTS property_values_date ON property_values(name, date) WHERE date IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS property_values_number ON property_values(name, number) WHERE number IS NOT NULL;
+                CREATE INDEX IF NOT EXISTS property_values_link ON property_values(link) WHERE link IS NOT NULL;
                 """)
+            if version == "8" || version == "9" {
+                // (One known by its title only, with no date, is read once it can be.)
+                for row in try db.query("SELECT row, id FROM notes WHERE modified != 0 AND row NOT IN (SELECT note FROM property_values WHERE name = 'date')") {
+                    try Self.addDay(toNote: row[0] as! Int, id: row[1] as! String, in: db)
+                }
+            }
+            try db.query("INSERT OR REPLACE INTO meta(key, value) VALUES ('version', ?)", [Self.schemaVersion])
         }
-        try db.execute("""
-            CREATE TABLE IF NOT EXISTS notes(row INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, title TEXT NOT NULL, modified REAL NOT NULL, body TEXT NOT NULL, properties TEXT NOT NULL, folder TEXT NOT NULL, created REAL NOT NULL, edited REAL NOT NULL, size INTEGER NOT NULL DEFAULT -1);
-            CREATE INDEX IF NOT EXISTS notes_folder ON notes(folder);
-            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'porter unicode61 remove_diacritics 2');
-            CREATE VIRTUAL TABLE IF NOT EXISTS grams USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', tokenize = 'trigram');
-            CREATE VIRTUAL TABLE IF NOT EXISTS vocab USING fts5vocab(words, 'row');
-            CREATE VIRTUAL TABLE IF NOT EXISTS spelled USING fts5(title, body, properties, content = 'notes', content_rowid = 'row', detail = none, tokenize = 'unicode61 remove_diacritics 2');
-            CREATE VIRTUAL TABLE IF NOT EXISTS spellings USING fts5vocab(spelled, 'row');
-            CREATE TABLE IF NOT EXISTS tags(note INTEGER NOT NULL, tag TEXT NOT NULL, lowered TEXT NOT NULL);
-            CREATE INDEX IF NOT EXISTS tags_lowered ON tags(lowered);
-            CREATE INDEX IF NOT EXISTS tags_note ON tags(note);
-            CREATE TABLE IF NOT EXISTS links(note INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, property TEXT);
-            CREATE INDEX IF NOT EXISTS links_name ON links(name);
-            CREATE INDEX IF NOT EXISTS links_note ON links(note);
-            CREATE TABLE IF NOT EXISTS property_names(note INTEGER NOT NULL, name TEXT NOT NULL, lowered TEXT NOT NULL, list INTEGER NOT NULL);
-            CREATE INDEX IF NOT EXISTS property_names_lowered ON property_names(lowered);
-            CREATE INDEX IF NOT EXISTS property_names_note ON property_names(note);
-            CREATE TABLE IF NOT EXISTS property_values(note INTEGER NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, number REAL, date REAL, link TEXT);
-            CREATE INDEX IF NOT EXISTS property_values_name ON property_values(name, value COLLATE NOCASE);
-            CREATE INDEX IF NOT EXISTS property_values_note ON property_values(note, name);
-            CREATE INDEX IF NOT EXISTS property_values_date ON property_values(name, date) WHERE date IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS property_values_number ON property_values(name, number) WHERE number IS NOT NULL;
-            CREATE INDEX IF NOT EXISTS property_values_link ON property_values(link) WHERE link IS NOT NULL;
-            """)
-        try db.query("INSERT OR REPLACE INTO meta(key, value) VALUES ('version', ?)", [Self.schemaVersion])
         titles = try Self.loadTitles(db)
     }
 
@@ -229,6 +242,16 @@ public actor SearchIndex {
                              [row, name, value, PropertyValueKinds.number(value), PropertyValueKinds.date(value), LinkName.onlyLink(in: value)])
             }
         }
+        if !values.contains(where: { $0.hasPrefix("date\n") }) { try Self.addDay(toNote: row, id: note.id, in: db) }
+    }
+
+    /// For a note that gives no `date`, the day its file name starts with, if it does: worked
+    /// out here (`derived`), and never written in the note. It's found, sorted and shown by
+    /// that day as if it gave it, but still counts as having no `date`, and the day isn't
+    /// among the values notes give.
+    private static func addDay(toNote row: Int, id: Note.ID, in db: Database) throws {
+        guard let day = Recall.day((id as NSString).lastPathComponent), let date = PropertyValueKinds.date(day) else { return }
+        try db.query("INSERT INTO property_values(note, name, value, date, derived) VALUES (?, 'date', ?, ?, 1)", [row, day, date])
     }
 
     /// How a note links to another.
@@ -446,7 +469,7 @@ public actor SearchIndex {
     /// prose, not something to pick again.
     public func propertyValues() throws -> [String: [(value: String, count: Int)]] {
         var result: [String: [(value: String, count: Int)]] = [:]
-        for row in try db.query("SELECT name, value, COUNT(DISTINCT note) FROM property_values WHERE length(value) <= 80 GROUP BY name, value ORDER BY COUNT(DISTINCT note) DESC, value") {
+        for row in try db.query("SELECT name, value, COUNT(DISTINCT note) FROM property_values WHERE length(value) <= 80 AND NOT derived GROUP BY name, value ORDER BY COUNT(DISTINCT note) DESC, value") {
             result[row[0] as! String, default: []].append((row[1] as! String, row[2] as! Int))
         }
         return result
@@ -583,7 +606,7 @@ public actor SearchIndex {
             summaries[lowered]?.name = sorted[0]
             summaries[lowered]?.otherSpellings = Array(sorted.dropFirst())
         }
-        for row in try db.query("SELECT name, COUNT(*), COUNT(number), COUNT(date), COUNT(link), COUNT(DISTINCT value COLLATE NOCASE) FROM property_values GROUP BY name") {
+        for row in try db.query("SELECT name, COUNT(*), COUNT(number), COUNT(date), COUNT(link), COUNT(DISTINCT value COLLATE NOCASE) FROM property_values WHERE NOT derived GROUP BY name") {
             let lowered = row[0] as! String
             summaries[lowered]?.valueCount = row[1] as! Int
             summaries[lowered]?.numberValues = row[2] as! Int
@@ -598,7 +621,7 @@ public actor SearchIndex {
     /// only in case are one, spelled as most notes spell it.
     public func values(ofProperty name: String) throws -> [(value: String, count: Int)] {
         var merged: [String: (value: String, count: Int, best: Int)] = [:]
-        for row in try db.query("SELECT value, COUNT(DISTINCT note) FROM property_values WHERE name = ? GROUP BY value", [name.lowercased()]) {
+        for row in try db.query("SELECT value, COUNT(DISTINCT note) FROM property_values WHERE name = ? AND NOT derived GROUP BY value", [name.lowercased()]) {
             let value = row[0] as! String, count = row[1] as! Int
             let key = value.lowercased()
             if var existing = merged[key] {
@@ -680,7 +703,7 @@ public actor SearchIndex {
             SELECT n.id, l.property,
                 (SELECT v.value FROM property_values v WHERE v.note = n.row AND lower(v.name) = ? AND v.value != '' LIMIT 1),
                 (SELECT v.date FROM property_values v WHERE v.note = n.row AND lower(v.name) IN ('date', 'published', 'saved') AND v.date IS NOT NULL
-                 ORDER BY CASE lower(v.name) WHEN 'date' THEN 0 WHEN 'published' THEN 1 ELSE 2 END LIMIT 1),
+                 ORDER BY v.derived, CASE lower(v.name) WHEN 'date' THEN 0 WHEN 'published' THEN 1 ELSE 2 END LIMIT 1),
                 n.created
             FROM links l JOIN notes n ON n.row = l.note WHERE l.name = ?
             """, [typeProperty.lowercased(), note.name.lowercased()])

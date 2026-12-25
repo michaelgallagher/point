@@ -200,7 +200,7 @@ private struct NoteHeader: View {
             if isBare {
                 PropertyChipsRow(frontmatter: session.frontmatter ?? .none, session: session, entries: chipEntries, isBare: true)
                     .font(.body)
-                    .padding(.top, 6)
+                    .padding(.top, 4)
                     .padding(.bottom, 8)
                     .padding(.leading, 5)
                     .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)

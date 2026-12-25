@@ -70,6 +70,49 @@ struct NoteQueryTests {
                 == ["Search", "Fonts", "Tables"])
     }
 
+    @Test func aNoteWithNoDateHasTheDayItsNameStartsWith() async throws {
+        let vault = try await QueryVault([
+            "2026-11-03 - Planning.md": "---\ntype: Meeting\n---\nNo date.",
+            "2026-11-04-review.md": "---\ntype: Meeting\ndate:\n---\nAn empty one.",
+            "2026-11-05.md": "No properties at all.",
+            "2026-11-01 - Moved.md": "---\ndate: 2026-11-10\n---\nWhat it says wins.",
+            "2026-11-02 - Later.md": "---\ndate: to be decided\n---\nSo does this, though it's no date.",
+            "2026-13-40 - Odd.md": "Not a day.",
+            "Plan for 2026-11-04.md": "Not at the start.",
+        ])
+        defer { vault.cleanUp() }
+        func ids(_ filters: [NoteQuery.Filter], descending: Bool = false) async throws -> [String] {
+            try await vault.index.notes(matching: NoteQuery(filters, sort: [NoteQuery.Sort(.property("date"), descending: descending)]))
+        }
+        #expect(try await ids([.property("Date", .less("2026-11-05"))]) == ["2026-11-03 - Planning.md", "2026-11-04-review.md"])
+        #expect(try await ids([.property("date", .equals("2026-11-05"))]) == ["2026-11-05.md"])
+        #expect(try await ids([], descending: true).prefix(4)
+                == ["2026-11-01 - Moved.md", "2026-11-05.md", "2026-11-04-review.md", "2026-11-03 - Planning.md"])
+        #expect(try await vault.index.propertyValues(["date"], of: ["2026-11-03 - Planning.md", "2026-11-01 - Moved.md"])
+                == ["2026-11-03 - Planning.md": ["date": ["2026-11-03"]], "2026-11-01 - Moved.md": ["date": ["2026-11-10"]]])
+        // The note itself still has none, and what notes give is only what they say.
+        #expect(try await Set(ids([.property("date", .exists)])) == ["2026-11-04-review.md", "2026-11-01 - Moved.md", "2026-11-02 - Later.md"])
+        #expect(try await ids([.property("date", .empty)]) == ["2026-11-04-review.md"])
+        #expect(try await Set(ids([.property("date", .missing)]))
+                == ["2026-11-03 - Planning.md", "2026-11-05.md", "2026-13-40 - Odd.md", "Plan for 2026-11-04.md"])
+        #expect(try await Set(vault.index.values(ofProperty: "date").map(\.value)) == ["2026-11-10", "to be decided"])
+        #expect(try await vault.index.propertyValues()["date"]?.count == 2)
+        #expect(try await vault.index.propertySummaries().first { $0.name == "date" }?.valueCount == 2)
+    }
+
+    @Test func recallFindsAnEarlierMeetingWithNoDate() async throws {
+        let vault = try await QueryVault([
+            "2026-11-03 - Sam Lee.md": "---\ntype: Meeting\npeople: [\"[[Sam Lee]]\"]\n---\n",
+            "2026-11-20 - Sam Lee.md": "---\ntype: Meeting\npeople: [\"[[Sam Lee]]\"]\n---\n",
+        ])
+        defer { vault.cleanUp() }
+        let open = Frontmatter.parse("---\ntype: Meeting\ndate: 2026-11-10\npeople: [\"[[Sam Lee]]\"]\n---\n")
+        let recall = try #require(Recall(frontmatter: open, name: "2026-11-10 - Sam Lee"))
+        #expect(try await vault.index.notes(matching: recall.query) == ["2026-11-03 - Sam Lee.md"])
+        let last = try #require(RecallLastTime(frontmatter: open, name: "2026-11-10 - Sam Lee")?.query)
+        #expect(try await vault.index.notes(matching: last) == ["2026-11-03 - Sam Lee.md"])
+    }
+
     @Test func datesCompareAsDatesAndWholeDays() async throws {
         let vault = try await QueryVault(files)
         defer { vault.cleanUp() }

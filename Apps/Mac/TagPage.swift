@@ -89,9 +89,11 @@ struct TagPage: View {
             }
             .font(PanePath.font)
             .padding(.leading, -PanePath.padding)
-            Text("#" + tag)
-                .font(.system(size: 24 * store.typography.bodySize / 15 * scale, weight: .semibold))
-                .textSelection(.enabled)
+            let size = 24 * store.typography.bodySize / 15 * scale
+            HStack(alignment: .firstTextBaseline, spacing: size * 0.3) {
+                Image(systemName: "tag").font(.system(size: size * 0.8, weight: .medium)).foregroundStyle(.secondary).accessibilityHidden(true)
+                Text(tag).font(.system(size: size, weight: .semibold)).textSelection(.enabled)
+            }
             TagDescription(model: model, store: store, tag: tag, isAskedFor: isHeaderPointedAt)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -444,8 +446,12 @@ private struct TagDescription: View {
             .foregroundStyle(.secondary)
             .focused($isWriting)
             .opacity(isEmpty && !isAskedFor ? 0 : 1)
-            // The empty line takes little of the room before what's next.
-            .padding(.bottom, isEmpty ? -14 : 0)
+            // Room around it, all of it to click. (The same with nothing written, so the page
+            // doesn't move as it's begun.)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .onTapGesture { isWriting = true }
             .onSubmit { isWriting = false }
             .onExitCommand { draft = saved; isWriting = false }
             .onChange(of: model.describing) { _, page in if page == Subject.tag(tag).pageID { isWriting = true } }
@@ -455,7 +461,15 @@ private struct TagDescription: View {
             }
             .onChange(of: saved) { old, new in if !isWriting || draft == old { draft = new } }
             .onChange(of: isWriting) { _, writing in
-                guard !writing else { return }
+                // Begun from beside it or a menu: at the end, not with all of it selected to be
+                // typed over. (A click in the text has put the cursor there already.)
+                guard !writing else {
+                    DispatchQueue.main.async {
+                        guard let text = model.window?.firstResponder as? NSTextView, text.isFieldEditor, text.selectedRange().length > 0 else { return }
+                        text.moveToEndOfDocument(nil)
+                    }
+                    return
+                }
                 save()
                 if model.describing == Subject.tag(tag).pageID { model.describing = nil }
             }
