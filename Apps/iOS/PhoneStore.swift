@@ -11,7 +11,7 @@ import VaultKit
 /// opened most recently, the one being worked on, and search.
 @MainActor
 final class PhoneStore: ObservableObject {
-    @Published private(set) var notes: [Note] = []
+    @Published private(set) var notes: [Note] = [] { didSet { tagPages = nil } }
     /// Whether the vault has been read since launch: until then, no notes doesn't mean none.
     @Published private(set) var hasScanned = false
     /// Whether the app has what it needs to show, after launch: the notes, folders and tags. Until
@@ -20,7 +20,13 @@ final class PhoneStore: ObservableObject {
     /// Every folder in the vault, by path ("Projects/Point").
     @Published private(set) var folders: [String] = []
     /// Each note's tags, from the search index (nested tags as written: `work/point`).
-    @Published private(set) var tagsByNote: [Note.ID: [String]] = [:]
+    @Published private(set) var tagsByNote: [Note.ID: [String]] = [:] { didSet { tagPages = nil } }
+    /// The tags in each note's properties, which say what it's about; those in its text only
+    /// mention (`tagsByNote` has both).
+    @Published private(set) var propertyTagsByNote: [Note.ID: [String]] = [:] { didSet { tagPages = nil } }
+    /// How the vault's tags are arranged, and what each is about (`.point/tags.json`). Only read
+    /// here: it's changed on the Mac.
+    @Published private(set) var tagTree = TopicTree() { didSet { tagPages = nil } }
     /// The property names used in notes, with how many notes use each, most used first.
     @Published private(set) var propertyNames: [(name: String, count: Int)] = []
     @Published private(set) var bookmarks: [ObsidianBookmarks.Bookmark] = []
@@ -302,8 +308,8 @@ final class PhoneStore: ObservableObject {
         let start = CACurrentMediaTime()
         // On the first read, the tags and properties the index had last time are read beside the
         // scan, so home has its tags when it shows; the index catches up after.
-        let early: Task<([Note.ID: [String]]?, [(name: String, count: Int)]?), Never>? = isReady ? nil : index.map { index in
-            Task { (try? await index.tagsByNote(), try? await index.propertyNames()) }
+        let early: Task<([Note.ID: [String]]?, [Note.ID: [String]]?, [(name: String, count: Int)]?), Never>? = isReady ? nil : index.map { index in
+            Task { (try? await index.tagsByNote(), await Self.propertyTags(in: index), try? await index.propertyNames()) }
         }
         // The vault's settings files, read beside the scan, off the main thread: in iCloud Drive
         // a read waits for iCloud, which froze the app and got it stopped at launch.
@@ -371,8 +377,9 @@ final class PhoneStore: ObservableObject {
         }
         let appearedNow = before.isEmpty ? [] : scanned.filter { before[$0.id] == nil }
         if let early {
-            let (tags, names) = await early.value
+            let (tags, propertyTags, names) = await early.value
             if let tags { tagsByNote = tags }
+            if let propertyTags { propertyTagsByNote = propertyTags }
             if let names { propertyNames = names }
         }
         if scanned != notes { notes = scanned }
@@ -414,6 +421,8 @@ final class PhoneStore: ObservableObject {
         }
         if read.propertyTypes != propertyTypes { propertyTypes = read.propertyTypes }
         if read.settings != settings { settings = read.settings }
+        // (One that can't be read, or made sense of, leaves the tree as it was.)
+        if let tree = read.tagTree, tree != tagTree { tagTree = tree }
         templates = read.templates
         if read.kinds != kinds { kinds = read.kinds }
         var pointTypes = read.pointTypes
@@ -436,6 +445,7 @@ final class PhoneStore: ObservableObject {
         let indexStart = CACurrentMediaTime()
         let changed = (try? await index.update(notes: scanned)) ?? 0
         if changed > 0 || tagsByNote.isEmpty, let tags = try? await index.tagsByNote() { tagsByNote = tags }
+        if changed > 0 || propertyTagsByNote.isEmpty, let tags = await Self.propertyTags(in: index) { propertyTagsByNote = tags }
         if changed > 0 || propertyNames.isEmpty, let names = try? await index.propertyNames() { propertyNames = names }
         if changed > 0 || noteDetailsKinds != kinds, let values = try? await index.firstValues(of: [kinds.property, "format", "read"]) {
             var details = values.mapValues { NoteDetail(values: $0, typeProperty: kinds.property.lowercased()) }
@@ -556,7 +566,10 @@ final class PhoneStore: ObservableObject {
 
     func tagSuggestions(for partial: String) -> [String] {
         let query = partial.lowercased()
-        return Array(tags.map(\.tag).filter { $0.lowercased().hasPrefix(query) }.prefix(20))
+        // By another name it goes by too: "sd" finds service-design.
+        return Array(allTags.filter { tag in
+            tag.lowercased().hasPrefix(query) || (!query.isEmpty && tagTree.aliases(of: tag).contains { $0.lowercased().hasPrefix(query) })
+        }.prefix(20))
     }
 
     /// The notes linking to `note`, each with the line its link is on, by title.
@@ -1493,6 +1506,71 @@ final class PhoneStore: ObservableObject {
         }.sorted(by: sort)
     }
 
+    // MARK: Tags as they're arranged
+
+    private static func propertyTags(in index: SearchIndex) async -> [Note.ID: [String]]? {
+        guard let values = try? await index.propertyValues(named: [TopicTree.property]) else { return nil }
+        return values.compactMapValues { properties in
+            let names = (properties[TopicTree.property] ?? []).map(TopicTree.name(in:)).filter { !$0.isEmpty }
+            return names.isEmpty ? nil : names
+        }
+    }
+
+    /// Whether the vault says how its tags are arranged, not only nesting them with slashes.
+    var arrangesTags: Bool { !tagTree.isEmpty }
+
+    /// What's worked out from the tags as pages ask for it, kept until the notes or tags change:
+    /// a page draws many times, and there are thousands of notes.
+    private struct TagPages {
+        /// By name in lower case. Those about each tag, or anything nested in it.
+        var counts: [String: Int] = [:]
+        /// Every tag as it's spelled, by its name in lower case.
+        var spellings: [String: String] = [:]
+        /// Those with no place in the tree yet, by name.
+        var unplaced: [String] = []
+        var titles: [String: [Note.ID]] = [:]
+        var of: [String: TagNotes] = [:]
+    }
+    private var tagPages: TagPages?
+
+    private func knownTagPages() -> TagPages {
+        if let tagPages { return tagPages }
+        var known = TagPages()
+        known.counts = tagTree.counts(ofNotes: propertyTagsByNote.values)
+        for tag in propertyTagsByNote.values.joined() where known.spellings[tag.lowercased()] == nil { known.spellings[tag.lowercased()] = tag }
+        for tag in tagsByNote.values.joined() where known.spellings[tag.lowercased()] == nil { known.spellings[tag.lowercased()] = tag }
+        known.unplaced = known.spellings.values.filter { !tagTree.contains($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        for tag in tagTree.names { known.spellings[tag.lowercased()] = tag }
+        known.titles = TagNotes.titles(of: notes)
+        tagPages = known
+        return known
+    }
+
+    /// Every tag, in the tree or in a note, by name.
+    var allTags: [String] {
+        arrangesTags ? knownTagPages().spellings.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending } : tags.map(\.tag)
+    }
+    var unplacedTags: [String] { knownTagPages().unplaced }
+    /// A tag as the tree spells it, or its notes do.
+    func tagSpelling(_ name: String) -> String { knownTagPages().spellings[name.lowercased()] ?? name }
+    /// How many notes are about a tag, or anything nested in it.
+    func tagCount(_ name: String) -> Int { knownTagPages().counts[name.lowercased()] ?? 0 }
+
+    /// What's on a tag's page; its notes in the chosen order where they're shown.
+    func tagNotes(_ tag: String) -> TagNotes {
+        let key = tag.lowercased()
+        var known = knownTagPages()
+        if let found = known.of[key] { return found }
+        let byID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let named = TagNotes.named(as: tag, tree: tagTree, among: known.titles, templatesFolder: settings.templatesFolder) {
+            noteDetails[$0]?.type?.lowercased() == "project"
+        }
+        let found = TagNotes(tag: tag, tree: tagTree, named: named.compactMap { byID[$0] }, inProperties: propertyTagsByNote, all: tagsByNote) { byID[$0] }
+        known.of[key] = found
+        tagPages = known
+        return found
+    }
+
     // MARK: Recent
 
     /// What search learns on this phone: which notes are opened, and which are picked for
@@ -1923,6 +2001,8 @@ private struct VaultSettingsRead: Sendable {
     let settings: ObsidianSettings
     let templates: [(name: String, url: URL)]
     let kinds: NoteKinds
+    /// Nil if the file's there but can't be read, or made sense of.
+    let tagTree: TopicTree?
     /// How long reading them took, to log if iCloud kept them waiting.
     let milliseconds: Int
 
@@ -1938,6 +2018,10 @@ private struct VaultSettingsRead: Sendable {
         // Each template read now, so it's kept, for a new note made with no signal.
         for template in templates { _ = reading(template.url) }
         kinds = NoteKinds.load(vault: root, reading: reading)
+        let tags = root.appendingPathComponent(TopicTree.path)
+        if let data = reading(tags) { tagTree = try? TopicTree(json: data) } else {
+            tagTree = FileManager.default.fileExists(atPath: tags.path) ? nil : TopicTree()
+        }
         milliseconds = Int((CACurrentMediaTime() - start) * 1000)
     }
 }

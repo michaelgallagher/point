@@ -376,7 +376,7 @@ struct ListConditionScreen: View {
     /// property's values (a link by its name).
     private var suggestions: [String] {
         let all: [String] = switch row.subject {
-        case .tag: store.tags.map(\.tag)
+        case .tag: store.allTags
         case .linksTo: store.notes.map(\.title)
         case .property(let name): store.propertyValueList(name).map(ListFilterRow.unlinked)
         default: []

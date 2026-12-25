@@ -117,7 +117,7 @@ struct TagPage: View {
         }
     }
 
-    private func notes(_ content: VaultStore.TagNotes, hasNested: Bool) -> some View {
+    private func notes(_ content: TagNotes, hasNested: Bool) -> some View {
         let rows = sort.sorted(content.about, nested: content.nested, types: store.typesByNote)
         return VStack(alignment: .leading, spacing: 0) {
             PageHeading(title: "Notes", count: rows.isEmpty ? nil : rows.count, scale: scale)
@@ -135,7 +135,7 @@ struct TagPage: View {
         }
     }
 
-    private func mentions(_ content: VaultStore.TagNotes) -> some View {
+    private func mentions(_ content: TagNotes) -> some View {
         // They're most of what there is of a tag that's mentioned more than it's used.
         let isOpen = opensMentions ?? (content.mentioning.count > content.about.count)
         let notes = showsAllMentions ? content.mentioning : Array(content.mentioning.prefix(rowsShown(of: content.mentioning.count, limit: Self.foldedMentions)))

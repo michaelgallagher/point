@@ -158,6 +158,8 @@ struct HomeScreen: View {
             #if DEBUG
             // `-PhoneOpenNote "Folder/Note.md"` opens that note at launch, for trying it out, in
             // place of the note being worked on.
+            // `-PhoneOpenTag design`, that tag's page; `-PhoneOpenTag ""`, the list of them.
+            if let tag = UserDefaults.standard.string(forKey: "PhoneOpenTag"), path.isEmpty, !notes.isEmpty { path = tag.isEmpty ? [.tags] : [.tags, .tag(tag)] }
             if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path != [.note(id)], notes.contains(where: { $0.id == id }) {
                 path = [.note(id)]
             }
@@ -191,7 +193,9 @@ struct HomeScreen: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
             }
-            let tagCounts = Dictionary(store.tags.map { ($0.tag, $0.count) }, uniquingKeysWith: { first, _ in first })
+            // (Those in the tree with no notes yet are there too.)
+            let tagCounts = store.arrangesTags ? Dictionary(store.allTags.map { ($0, store.tagCount($0)) }, uniquingKeysWith: { first, _ in first })
+                : Dictionary(store.tags.map { ($0.tag, $0.count) }, uniquingKeysWith: { first, _ in first })
             FavouritesSection(tagCounts: tagCounts)
             let recent = store.recentlyOpened(limit: Self.recentOnHome, excluding: nil)
             if !recent.isEmpty {
@@ -449,7 +453,7 @@ private struct HomePanel: View {
     private func details(_ tile: Tile) -> (String, String, Int, Route) {
         switch tile {
         case .place(.folders): ("Folders", "folder", store.subfolders(of: "").count, .folders)
-        case .place(.tags): ("Tags", "tag", store.tags.count, .tags)
+        case .place(.tags): ("Tags", "tag", store.allTags.count, .tags)
         case .place(.bookmarks): ("Bookmarks", "bookmark", store.bookmarks.count, .bookmarks)
         case .place(.types): ("Types", "square.grid.2x2", store.kinds.kinds.count, .types)
         case .place(.lists): ("Lists", "list.bullet.rectangle.portrait", store.listNoteIDs.count, .lists)
@@ -644,38 +648,199 @@ struct FoldersScreen: View {
     }
 }
 
-/// Every tag, nested tags under their parents.
+/// Every tag: as the vault arranges them, each opening out to those nested in it, then those
+/// with no place yet. In a vault that doesn't arrange them, those nested with slashes.
 struct TagsScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    /// The tags opened out, by name in lower case, a line each. Kept on the phone.
+    @AppStorage("tagsOpen") private var opened = ""
+
+    /// A tag in the list, by the way down to it.
+    private struct Row: Identifiable {
+        let tag: String, depth: Int, hasNested: Bool, isOpen: Bool
+        let id: String
+    }
 
     var body: some View {
-        let tags = store.sorted(tags: store.tags)
         List {
-            ForEach(tags, id: \.tag) { entry in
-                NavigationLink(value: Route.tag(entry.tag)) {
-                    let depth = entry.tag.split(separator: "/").count - 1
-                    PlaceRow(title: depth > 0 ? String(entry.tag.split(separator: "/").last ?? "") : entry.tag,
-                             symbol: "tag", count: entry.count)
-                        .padding(.leading, CGFloat(depth) * 20)
-                }
-                .favouriteMenu(.tag(entry.tag))
-            }
+            if store.arrangesTags { arranged } else { slashed }
         }
         .pageTitle("Tags")
-        .overlay { if tags.isEmpty { ContentUnavailableView("No tags", systemImage: "tag") } }
+        .overlay { if store.allTags.isEmpty { ContentUnavailableView("No tags", systemImage: "tag") } }
+    }
+
+    @ViewBuilder private var arranged: some View {
+        let open = Set(opened.split(separator: "\n").map(String.init)), unplaced = store.unplacedTags
+        Section {
+            ForEach(rows(store.tagTree.children(of: nil) + store.tagTree.stranded, under: [], open: open)) { row in
+                link(row.tag) {
+                    HStack(spacing: 6) {
+                        // (An arrow's room is kept for every tag, so names at one level line up.)
+                        Group {
+                            if row.hasNested {
+                                Button { toggle(row.tag, open: open) } label: {
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .rotationEffect(.degrees(row.isOpen ? 90 : 0))
+                                        // (Tapped a little past its edges, so its row's no taller than one without.)
+                                        .frame(width: 32, height: 22)
+                                        .contentShape(Rectangle().inset(by: -11))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(row.isOpen ? "Fold \(row.tag)" : "Unfold \(row.tag)")
+                            } else { Color.clear.frame(width: 32, height: 1) }
+                        }
+                        .padding(.leading, CGFloat(row.depth) * 20 - 10)
+                        CountedRow(title: row.tag, count: store.tagCount(row.tag), isBold: row.depth == 0)
+                    }
+                }
+            }
+        }
+        if !unplaced.isEmpty {
+            Section("Not placed yet") {
+                ForEach(unplaced, id: \.self) { tag in link(tag) { CountedRow(title: tag, count: store.tagCount(tag)) } }
+            }
+        }
+    }
+
+    private var slashed: some View {
+        ForEach(store.sorted(tags: store.tags), id: \.tag) { entry in
+            link(entry.tag) {
+                let depth = entry.tag.split(separator: "/").count - 1
+                PlaceRow(title: depth > 0 ? String(entry.tag.split(separator: "/").last ?? "") : entry.tag, symbol: "tag", count: entry.count)
+                    .padding(.leading, CGFloat(depth) * 20)
+            }
+        }
+    }
+
+    private func link(_ tag: String, @ViewBuilder label: () -> some View) -> some View {
+        NavigationLink(value: Route.tag(tag), label: label).favouriteMenu(.tag(tag))
+    }
+
+    private func rows(_ tags: [String], under path: [String], open: Set<String>) -> [Row] {
+        tags.filter { !path.contains($0) }.flatMap { tag -> [Row] in
+            let nested = store.tagTree.children(of: tag), isOpen = open.contains(tag.lowercased())
+            return [Row(tag: tag, depth: path.count, hasNested: !nested.isEmpty, isOpen: isOpen, id: (path + [tag]).joined(separator: "\n"))]
+                + (isOpen ? rows(nested, under: path + [tag], open: open) : [])
+        }
+    }
+
+    private func toggle(_ tag: String, open: Set<String>) {
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
+            opened = open.symmetricDifference([tag.lowercased()]).sorted().joined(separator: "\n")
+        }
     }
 }
 
-/// A tag's notes, in the chosen order.
+/// A tag's name and how many notes are about it.
+private struct CountedRow: View {
+    let title: String
+    let count: Int
+    var isBold = false
+
+    var body: some View {
+        HStack {
+            Text(title).fontWeight(isBold ? .semibold : .regular)
+            Spacer(minLength: 8)
+            // (None are about one that's only mentioned.)
+            if count > 0 { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
+        }
+    }
+}
+
+/// A tag's page, as on the Mac: what it's part of and about, the note with its name, the tags
+/// nested in it, the notes about it, then those that only mention it.
 struct TagScreen: View {
     @EnvironmentObject private var store: PhoneStore
     let tag: String
+    /// Whether the mentions show: nil until it's said, for Point's own idea.
+    @State private var opensMentions: Bool?
+    @State private var showsAllMentions = false
+    @State private var showsAllNested = false
+    /// How many nested tags, and mentions, show until all are asked for: the notes are what a
+    /// page is mostly opened for, and come after the nested tags.
+    private static let folded = 5
+
+    /// (No "Show all" for one more.)
+    private func isCut(_ count: Int, showsAll: Bool) -> Bool { !showsAll && count > Self.folded + 1 }
 
     var body: some View {
-        let notes = store.notes(taggedWith: tag)
-        List { NoteSections(notes: notes) }
-            .pageTitle("#" + tag)
-            .overlay { if notes.isEmpty { ContentUnavailableView("No notes", systemImage: "doc.text") } }
+        let tag = store.tagSpelling(tag), found = store.tagNotes(tag), nested = store.tagTree.children(of: tag)
+        let path = store.tagTree.path(to: tag), description = store.tagTree.description(of: tag)
+        // (Most of what there is of a tag that's mentioned more than it's used.)
+        let isOpen = opensMentions ?? (found.mentioning.count > found.about.count)
+        let mentions = found.mentioning.sorted(by: store.sort)
+        List {
+            if !path.isEmpty || description != nil {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if !path.isEmpty { way(path) }
+                        if let description { Text(description).foregroundStyle(.secondary) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .listRowBackground(Color.clear)
+                    // (In from the row's round corners, which cut off what's in them.)
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                }
+                .listSectionSpacing(4)
+            }
+            if !found.named.isEmpty {
+                Section { ForEach(found.named) { NoteLink(note: $0) } }
+            }
+            if !nested.isEmpty {
+                Section("Nested tags") {
+                    let isCut = isCut(nested.count, showsAll: showsAllNested)
+                    ForEach(isCut ? Array(nested.prefix(Self.folded)) : nested, id: \.self) { child in
+                        NavigationLink(value: Route.tag(child)) { PlaceRow(title: child, symbol: "tag", count: store.tagCount(child) > 0 ? store.tagCount(child) : nil) }
+                            .favouriteMenu(.tag(child))
+                    }
+                    if isCut { Button("Show all \(nested.count)") { showsAllNested = true } }
+                }
+            }
+            NoteSections(notes: found.about.sorted(by: store.sort))
+            if !mentions.isEmpty {
+                Section {
+                    Button { opensMentions = !isOpen } label: {
+                        HStack {
+                            Text("Mentioned in").foregroundStyle(.primary)
+                            Spacer()
+                            Text("\(mentions.count)").foregroundStyle(.secondary).monospacedDigit()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                                .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(isOpen ? "Hides them" : "Shows them")
+                    if isOpen {
+                        let isCut = isCut(mentions.count, showsAll: showsAllMentions)
+                        ForEach(isCut ? Array(mentions.prefix(Self.folded)) : mentions) { NoteLink(note: $0) }
+                        if isCut { Button("Show all \(mentions.count)") { showsAllMentions = true } }
+                    }
+                }
+            }
+        }
+        .pageTitle(tag)
+        .overlay {
+            if found.about.isEmpty, found.mentioning.isEmpty, found.named.isEmpty, nested.isEmpty { ContentUnavailableView("No notes", systemImage: "tag") }
+        }
+    }
+
+    /// What it's part of, from the top: each opens its page.
+    private func way(_ path: [String]) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 6) {
+                ForEach(Array(path.enumerated()), id: \.offset) { index, name in
+                    if index > 0 { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
+                    Button(name) { store.linkedRoute = .tag(name) }
+                        .buttonStyle(.borderless)
+                        .accessibilityHint("Opens the tag this one is in")
+                }
+            }
+            .font(.subheadline)
+        }
+        .scrollIndicators(.hidden)
     }
 }
 

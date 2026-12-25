@@ -2672,18 +2672,6 @@ final class VaultStore: ObservableObject {
 
     private func sortNewest(_ notes: inout [Note]) { notes.sort { sort == .created ? $0.created > $1.created : $0.modified > $1.modified } }
 
-    /// What a tag's page lists.
-    struct TagNotes {
-        /// The notes that share the tag's name: its project's, or your own on it.
-        var named: [Note] = []
-        /// Those about it: with the tag, or one nested in it, in their properties.
-        var about: [Note] = []
-        /// Of those, which nested tags they're here by.
-        var nested: [Note.ID: String] = [:]
-        /// Those with the tag only in their text.
-        var mentioning: [Note] = []
-    }
-
     /// The notes on a tag's page, newest first; as last worked out while nothing's changed.
     func notes(taggedWith tag: String) -> TagNotes {
         if tagNotes.version != listVersion { tagNotes = (listVersion, [:]) }
@@ -2691,22 +2679,7 @@ final class VaultStore: ObservableObject {
         if let known = tagNotes.of[key] { return known }
         let started = Date()
         defer { Trace.mark("notes of #\(tag) in \(String(format: "%.1f", Date().timeIntervalSince(started) * 1000)) ms") }
-        let within = Set(topicTree.nested(in: tag).map { $0.lowercased() })
-        // (Tags nested with slashes too: `work/plans` is in `work`.)
-        func isWithin(_ other: String) -> Bool { within.contains(other) || other.hasPrefix(key + "/") }
-        var found = TagNotes()
-        found.named = notesNamed(as: tag)
-        let named = Set(found.named.map(\.id))
-        for (id, tags) in topicsByNote where !named.contains(id) {
-            let inside = tags.filter { isWithin($0.lowercased()) }
-            guard !inside.isEmpty || tags.contains(where: { $0.lowercased() == key }), let note = notesByID[id] else { continue }
-            found.about.append(note)
-            if !inside.isEmpty { found.nested[id] = inside.joined(separator: ", ") }
-        }
-        let about = Set(found.about.map(\.id))
-        for (id, tags) in indexedTags where !named.contains(id) && !about.contains(id) && tags.contains(where: { $0.lowercased() == key }) {
-            if let note = notesByID[id] { found.mentioning.append(note) }
-        }
+        var found = TagNotes(tag: tag, tree: topicTree, named: notesNamed(as: tag), inProperties: topicsByNote, all: indexedTags) { notesByID[$0] }
         sortNewest(&found.about)
         sortNewest(&found.mentioning)
         tagNotes.of[key] = found
@@ -2715,41 +2688,18 @@ final class VaultStore: ObservableObject {
 
     private var tagNotes: (version: Int, of: [String: TagNotes]) = (-1, [:])
 
-    /// The notes with a tag's name, or another it goes by, as their title: a project's first,
-    /// then the nearest the vault's top.
     private func notesNamed(as tag: String) -> [Note] {
-        let names = Set(([tag] + topicTree.aliases(of: tag)).map(Self.tagKey))
-        let templates = settings.templatesFolder.lowercased()
-        let ids = names.flatMap { notesByTagName[$0] ?? [] }.filter { templates.isEmpty || !$0.lowercased().hasPrefix(templates + "/") }
-        return ids.sorted {
-            let a = pages?.projects.contains($0) == true, b = pages?.projects.contains($1) == true
-            return a != b ? a : $0.count != $1.count ? $0.count < $1.count : $0 < $1
-        }.prefix(3).compactMap { notesByID[$0] }
+        TagNotes.named(as: tag, tree: topicTree, among: notesByTagName, templatesFolder: settings.templatesFolder) { pages?.projects.contains($0) == true }
+            .compactMap { notesByID[$0] }
     }
 
     private var notesByTagName: [String: [Note.ID]] {
         if let known = tagNamesCache, known.version == listVersion { return known.names }
-        let names = notes.reduce(into: [String: [Note.ID]]()) { $0[Self.tagKey($1.title), default: []].append($1.id) }
+        let names = TagNotes.titles(of: notes)
         tagNamesCache = (listVersion, names)
         return names
     }
     private var tagNamesCache: (version: Int, names: [String: [Note.ID]])?
-
-    /// A name as a tag in lower case would be written: `Service design` as `service-design`.
-    /// (Every note's title is asked for this, so a plain one is done without `cleaned`.)
-    private static func tagKey(_ name: String) -> String {
-        var key: [UInt8] = []
-        for byte in name.utf8 {
-            switch byte {
-            case 65...90: key.append(byte + 32)
-            case 97...122, 48...57, 45, 95, 47: key.append(byte)
-            case 32: if key.last != 32 { key.append(32) }
-            case 38, 128...: return TopicTree.cleaned(name).lowercased()
-            default: break
-            }
-        }
-        return String(decoding: key.map { $0 == 32 ? 45 : $0 }, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "-/"))
-    }
 
     private var subjectNotes: (version: Int, queries: Int, of: [String: SubjectNotes]) = (-1, -1, [:])
 
