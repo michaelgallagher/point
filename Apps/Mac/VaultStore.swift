@@ -2778,6 +2778,25 @@ final class VaultStore: ObservableObject {
         guard let page = unwrittenPage(of: id), let subject = Subject(pageID: page) else { return nil }
         let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         return "---\n\(kinds.property): \(subject.kind)\ncreated: \(day)\nupdated: \(day)\n---\n"
+    /// Everyone notes say took part, or with a note of their own, with the other names they go
+    /// by: who a title might name. Not those who only wrote something.
+    var peopleMet: [(name: String, others: [String])] {
+        if let known = peopleMetCache, known.version == listVersion { return known.people }
+        var names: [String: String] = [:]
+        for name in peopleByNote.values.joined() where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+        for name in pages?.written ?? [] { names[name.lowercased()] = name }
+        // One linked by another of their names is the same person as by their own.
+        var met: [String: (name: String, others: [String])] = [:]
+        for (key, name) in names {
+            guard let all = otherNames[key], let own = all.first else { met[key] = (name, []); continue }
+            met[own.lowercased()] = (own, Array(all.dropFirst()))
+        }
+        let people = met.values.sorted { $0.name < $1.name }
+        peopleMetCache = (listVersion, people)
+        return people
+    }
+    private var peopleMetCache: (version: Int, people: [(name: String, others: [String])])?
+
     }
 
     /// Its file's been made: it's a note like any other, in the tabs that showed its page.

@@ -9,7 +9,8 @@ import VaultKit
 /// with ⋯ while the header's pointed at. Tab from the title comes here: Tab and the arrows move
 /// along, Return opens one, and Tab past the end goes to the text.
 /// A note with no tags is offered one or two (see `TopicSuggester`), dashed with a sparkle:
-/// a click adds one. A note with no properties has the row too, to give it some.
+/// a click adds one. One with nobody in `people` is offered whoever its title names, the same way
+/// (see `PeopleSuggester`). A note with no properties has the row too, to give it some.
 struct PropertyChipsRow: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
@@ -28,6 +29,7 @@ struct PropertyChipsRow: View {
     /// The choice property whose choices are being edited, while that sheet shows.
     @State private var editingChoices: String?
     @StateObject private var topics = TopicSuggester()
+    @StateObject private var people = PeopleSuggester()
 
     private static let addID = "+"
 
@@ -42,12 +44,13 @@ struct PropertyChipsRow: View {
                                   typeKey: typeKey, asks: isBare ? [typeKey] : [])
         let tags = shown.tags.flatMap(\.property).map { PropertyValue.items(of: $0, as: .tags) } ?? []
         let offered = topics.offered(having: TopicSuggester.topics(in: frontmatter))
+        let named = people.offered(having: PeopleSuggester.people(in: frontmatter))
         let showsTags = shown.tags != nil || !offered.isEmpty || editing == PropertyChips.tagsKey
         // (The description is under the title already.)
         let description = PropertyChips.description(in: frontmatter)?.id, rest = shown.rest.filter { $0.id != description }
-        let ids = shown.facts.map(\.id) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
+        let ids = shown.facts.map(\.id) + named.map(Self.id(ofPerson:)) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
         VStack(alignment: .leading, spacing: 10) {
-            if !shown.facts.isEmpty || !showsTags {
+            if !shown.facts.isEmpty || !named.isEmpty || !showsTags {
                 PropertyFlow(spacing: 0) {
                     ForEach(Array(shown.facts.enumerated()), id: \.element.id) { index, chip in
                         // (What's between two stays with the first, so no line starts with it.)
@@ -56,6 +59,7 @@ struct PropertyChipsRow: View {
                             if index + 1 < shown.facts.count { Text("·").foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityHidden(true) }
                         }
                     }
+                    ForEach(named, id: \.self) { person($0, order: expected.order).padding(.leading, $0 == named.first && shown.facts.isEmpty ? 0 : 6) }
                     if !showsTags { tools(shown, rest: rest, order: expected.order) }
                 }
             }
@@ -76,27 +80,30 @@ struct PropertyChipsRow: View {
         .font(.system(size: NSFont.systemFontSize))
         // Tags straight under the title: a pill fills its line, so it needs the room a fact's
         // words have around them. Then the title, facts, tags and what's below are evenly apart.
-        .padding(.top, shown.facts.isEmpty && showsTags ? 6 : 0)
+        .padding(.top, shown.facts.isEmpty && (showsTags || !named.isEmpty) ? 6 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { isPointedAt = $0 }
         // The keyboard's here, not in the note's text, while something here has it.
         .background {
             if focused != nil {
-                ChipKeys(press: { key in press(key, among: ids, offered: offered, order: expected.order) }, leave: { if editing == nil { focused = nil } })
+                ChipKeys(press: { key in press(key, among: ids, offered: offered, named: named, order: expected.order) }, leave: { if editing == nil { focused = nil } })
             }
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugChip"))) { note in
             switch note.object as? String {
             case "suggested": if let first = offered.first { TopicSuggester.add(first, to: session, order: expected.order) }
+            case "person": if let first = named.first { PeopleSuggester.add(first, to: session, store: model.store, order: expected.order) }
             case "point": isPointedAt = true
             case let id: editing = id
             }
         }
         #endif
         .task(id: TopicsKey(note: session.note.id, title: session.note.title, isLoaded: session.isLoaded)) {
-            await topics.work(out: session, store: model.store)
+            async let tags: Void = topics.work(out: session, store: model.store)
+            async let names: Void = people.work(out: session, store: model.store)
+            _ = await (tags, names)
         }
         .onChange(of: entries) { _, _ in focused = ids.first }
         // A link in a property, just followed here from another note: one that's left out is shown.
@@ -158,6 +165,18 @@ struct PropertyChipsRow: View {
         }
     }
 
+    private static func id(ofPerson name: String) -> String { "person: " + name }
+
+    private func person(_ name: String, order: [String]) -> some View {
+        TagChip(tag: name, isSuggestion: true, help: "Add \(name) to this note’s people: the title names them", isFocused: focused == Self.id(ofPerson: name)) {
+            PeopleSuggester.add(name, to: session, store: model.store, order: order)
+        }
+        .contextMenu {
+            Button("Add to People") { PeopleSuggester.add(name, to: session, store: model.store, order: order) }
+            Button("Don’t Suggest for This Note") { people.turnDown(name, for: session.note.id, store: model.store) }
+        }
+    }
+
     // MARK: Adding, and what's left out
 
     /// + and ⋯, last, while the header's pointed at. (Their room is always kept.)
@@ -211,7 +230,7 @@ struct PropertyChipsRow: View {
     /// A property's name in a sentence: `date read` as "Date read".
     static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
-    private func press(_ key: ChipKeys.Key, among ids: [String], offered: [TopicSuggestion], order: [String]) {
+    private func press(_ key: ChipKeys.Key, among ids: [String], offered: [TopicSuggestion], named: [String], order: [String]) {
         guard let focused, let index = ids.firstIndex(of: focused) else { return self.focused = nil }
         switch key {
         case .next where index + 1 < ids.count: self.focused = ids[index + 1]
@@ -227,6 +246,9 @@ struct PropertyChipsRow: View {
                 // On to the next place, as this one goes.
                 self.focused = index + 1 < ids.count ? ids[index + 1] : Self.addID
                 TopicSuggester.add(taken, to: session, order: order)
+            } else if let name = named.first(where: { Self.id(ofPerson: $0) == focused }) {
+                self.focused = index + 1 < ids.count ? ids[index + 1] : Self.addID
+                PeopleSuggester.add(name, to: session, store: model.store, order: order)
             } else {
                 editing = focused
             }
