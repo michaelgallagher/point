@@ -89,7 +89,7 @@ struct TagPage: View {
             }
             .font(PanePath.font)
             .padding(.leading, -PanePath.padding)
-            let size = 24 * store.typography.bodySize / 15 * scale
+            let size = LightLook.now.titleSize(for: store.noteTypography) * scale
             HStack(alignment: .firstTextBaseline, spacing: size * 0.3) {
                 Image(systemName: "tag").font(.system(size: size * 0.8, weight: .medium)).foregroundStyle(.secondary).accessibilityHidden(true)
                 Text(tag).font(.system(size: size, weight: .semibold)).textSelection(.enabled)
@@ -389,7 +389,7 @@ private struct PageRow<Content: View>: View {
         Button(action: action) {
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(isHovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous).inset(by: 0))
+                .background(Color.primary.opacity(isHovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: controlCorner(6), style: .continuous).inset(by: 0))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -416,7 +416,7 @@ private struct PageWord: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, PanePath.padding)
                 .frame(height: 22)
-                .background(Color.primary.opacity(isHovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .background(Color.primary.opacity(isHovering ? 0.06 : 0), in: RoundedRectangle(cornerRadius: chipCorner(5), style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -442,7 +442,7 @@ private struct TagDescription: View {
     var body: some View {
         TextField("Add a description", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: store.typography.bodySize * model.textScale))
+            .font(.system(size: store.noteTypography.bodySize * model.textScale))
             .foregroundStyle(.secondary)
             .focused($isWriting)
             .opacity(isEmpty && !isAskedFor ? 0 : 1)

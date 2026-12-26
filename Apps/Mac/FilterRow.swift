@@ -343,6 +343,7 @@ private struct ClearFiltersButton: View {
 /// An icon that's one of the row's buttons, shaped as they are: the row starts in line with
 /// the title above it, whether a chip or an icon is first.
 private struct PillIcon: View {
+    @ObservedObject private var lightness = Lightness.shared
     let symbol: String
     var isOn = false
     @State private var isHovering = false
@@ -352,14 +353,15 @@ private struct PillIcon: View {
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             .frame(width: 28, height: FilterChip.height)
-            .background(isOn ? Color.accentColor.opacity(0.15) : Color.primary.opacity(isHovering ? 0.1 : 0.05), in: Capsule())
-            .contentShape(Capsule())
+            .background { if isOn { FilterFace() } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : lightness.look.fillsFilters ? 0.05 : 0)) } }
+            .contentShape(ChipShape.filter)
             .onHover { isHovering = $0 }
     }
 }
 
 /// The look of the row's buttons: quiet, and coloured while filtering.
 private struct PillLabel: View {
+    @ObservedObject private var lightness = Lightness.shared
     let text: String
     let isOn: Bool
     var arrow = true
@@ -373,6 +375,7 @@ private struct PillLabel: View {
             Text(text)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .raisedInChip()
             if arrow {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
@@ -384,8 +387,8 @@ private struct PillLabel: View {
         .padding(.trailing, hasRemove ? Self.removeWidth : 8)
         .frame(height: FilterChip.height)
         .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-        .background(isOn ? AnyShapeStyle(Color.accentColor.opacity(0.15)) : AnyShapeStyle(Color.primary.opacity(isHovering ? 0.1 : 0.05)), in: Capsule())
-        .contentShape(Capsule())
+        .background { if isOn { FilterFace(isLit: isHovering) } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : lightness.look.fillsFilters ? 0.05 : 0)) } }
+        .contentShape(ChipShape.filter)
         .onHover { isHovering = $0 }
     }
 }
@@ -430,7 +433,10 @@ private struct PropertyPill: View {
         Button { isOpen.toggle() } label: { PillLabel(text: label, isOn: !terms.isEmpty, arrow: terms.isEmpty, hasRemove: !terms.isEmpty) }
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) {
-                if !terms.isEmpty {
+                if !terms.isEmpty, LightLook.now.isOneShape {
+                    ChipRemove(help: "Remove") { model.clearFilter(of: property) }
+                        .accessibilityLabel("Remove \(label)")
+                } else if !terms.isEmpty {
                     Button { model.clearFilter(of: property) } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .semibold))
@@ -471,12 +477,12 @@ private struct PropertyValuesList: View {
     /// All, chosen before anything's ticked: there's no filter yet to say it of.
     @State private var wantsAll = false
 
-    private static let rowHeight: CGFloat = 26
+    private static var rowHeight: CGFloat { menuRow(26) }
     private static let mostRows = 12
     /// The rows' and the field's room from the pop-out's edge, and their corners: together,
     /// the pop-out's own corner, so the two curves run side by side.
-    private static let inset: CGFloat = 8
-    fileprivate static let cornerRadius: CGFloat = 9
+    fileprivate static var inset: CGFloat { Corners.popoverInset(8) }
+    fileprivate static var cornerRadius: CGFloat { menuCorner(9) }
 
     /// A value to pick; nil for having none.
     private struct Row: Identifiable {
@@ -655,6 +661,7 @@ private struct PropertyValuesList: View {
                                          depth: row.above.count, hasArrows: isNested,
                                          unfold: row.unfolds ? { fold(row) } : nil, isUnfolded: unfolded.contains(row.id)) { pick(row) }
                                     .frame(height: Self.rowHeight)
+                                    .lightsWhenPointedAt(index, $highlighted)
                             }
                         }
                         .padding(.horizontal, Self.inset)
@@ -664,7 +671,7 @@ private struct PropertyValuesList: View {
                     .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + (hasField ? 1 : 2) * Self.inset)
                     .lineWhenScrolled(isShown: hasField)
                     .onChange(of: highlighted) { index in
-                        if let index, rows.indices.contains(index) { scroller.scrollTo(rows[index].id) }
+                        if let index, rows.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(rows[index].id) }
                     }
                 }
             }
@@ -714,7 +721,7 @@ private struct MatchChoice: View {
         }
         .font(.caption)
         // In line with the tick boxes (drawn a point inside their width).
-        .padding(.leading, 8 + ValueRow.sidePadding + 1)
+        .padding(.leading, PropertyValuesList.inset + ValueRow.sidePadding + 1)
         .frame(height: 30)
     }
 
@@ -725,8 +732,8 @@ private struct MatchChoice: View {
                 .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .padding(.horizontal, 7)
                 .frame(height: 18)
-                .background(Color.primary.opacity(isOn ? 0.09 : 0), in: Capsule())
-                .contentShape(Capsule())
+                .background(Color.primary.opacity(isOn ? 0.09 : 0), in: ChipShape.filter)
+                .contentShape(ChipShape.filter)
         }
         .buttonStyle(.plain)
         // Reached by the keyboard, underlined: the system's ring is as big as the choice.
@@ -754,7 +761,6 @@ private struct ValueRow: View {
     var unfold: (() -> Void)?
     var isUnfolded = false
     let action: () -> Void
-    @State private var isHovering = false
 
     static let arrowWidth: CGFloat = 16
     static let indent: CGFloat = 16
@@ -763,7 +769,7 @@ private struct ValueRow: View {
     static let spacing: CGFloat = 6
 
     var body: some View {
-        let isLit = isHovering || isHighlighted
+        let isLit = isHighlighted
         let arrowRoom = hasArrows ? CGFloat(depth) * Self.indent + Self.arrowWidth : 0
         Button(action: action) {
             HStack(spacing: Self.spacing) {
@@ -816,7 +822,6 @@ private struct ValueRow: View {
                 .accessibilityLabel((isUnfolded ? "Fold " : "Unfold ") + label)
             }
         }
-        .onHover { isHovering = $0 }
     }
 }
 

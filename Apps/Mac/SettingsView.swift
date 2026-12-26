@@ -459,8 +459,8 @@ private struct TypographySettings: View {
 
         Section {
             LabeledContent("Body text and headings") {
-                Button("Restore defaults") { typography = Typography() }
-                    .disabled(typography == Typography())
+                Button("Restore defaults") { typography = .usual }
+                    .disabled(typography == .usual)
             }
         }
     }

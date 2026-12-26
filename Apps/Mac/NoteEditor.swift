@@ -94,7 +94,7 @@ struct NoteEditor: View {
                 // The header (path, title, properties) is inside the editor, so it scrolls
                 // away with the text instead of taking up room above it.
                 EditorView(session: session, model: model, paneID: paneID, tabID: tabID, offersTemplates: offersTemplates,
-                           showsMarkdown: model.showsMarkdown(inPane: paneID), showsInvisibles: model.store.showsInvisibles, textScale: model.textScale, typography: model.store.typography,
+                           showsMarkdown: model.showsMarkdown(inPane: paneID), showsInvisibles: model.store.showsInvisibles, textScale: model.textScale, typography: model.store.noteTypography,
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
                            hidesNotes: isReading && reader.showsNotes,
                            barBelowTitleBar: isBelowOtherSide ? topBarCover : max(topBarCover - model.topBarHeight, 0),
@@ -136,7 +136,7 @@ private struct NoteHeader: View {
     }
 
     /// Whether the line above the title shows: the note's folders.
-    private var showsPath: Bool { session.note.id.contains("/") }
+    private var showsPath: Bool { LightLook.now.showsPath && session.note.id.contains("/") }
 
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -268,7 +268,7 @@ private struct TitleField: View {
         TextField("Title", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
             // The title is 24pt for 15pt text, and follows the text size chosen.
-            .font(.system(size: (size ?? 24 * model.store.typography.bodySize / 15) * model.textScale, weight: .semibold,
+            .font(.system(size: (size ?? LightLook.now.titleSize(for: model.store.noteTypography)) * model.textScale, weight: .semibold,
                           design: isSerif ? .serif : .default))
             .lineLimit(1...3)
             .focused($isEditing)

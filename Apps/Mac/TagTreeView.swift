@@ -207,7 +207,7 @@ struct DescriptionField: View {
     var body: some View {
         TextField("Add a description", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: model.store.typography.bodySize * model.textScale))
+            .font(.system(size: model.store.noteTypography.bodySize * model.textScale))
             .foregroundStyle(.secondary)
             .focused($isWriting)
             .onSubmit { isWriting = false }
@@ -352,7 +352,7 @@ struct TopicChooser: View {
         var id: String { (isNew ? "new:" : "topic:") + (topic ?? "") }
     }
 
-    private static let rowHeight: CGFloat = 26
+    private static var rowHeight: CGFloat { menuRow(26) }
 
     private var choices: [Choice] {
         let store = model.store, tree = store.topicTree, counts = store.topicCounts
@@ -400,7 +400,7 @@ struct TopicChooser: View {
             .controlSize(.small)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(isPopover ? 12 : 20)
+        .padding(isPopover ? Corners.popoverInset(12) : 20)
         .frame(width: isPopover ? 320 : 400)
     }
 
@@ -409,24 +409,25 @@ struct TopicChooser: View {
         return VStack(alignment: .leading, spacing: 8) {
             Text(edit.question).font(.callout.weight(.medium)).foregroundStyle(.secondary).lineLimit(2)
             TextField("Find a tag", text: $typed)
-                .textFieldStyle(.roundedBorder)
                 .focused($isTyping)
                 .onAppear { DispatchQueue.main.async { isTyping = true } }
                 .onChange(of: typed) { _, new in highlighted = new.isEmpty ? -1 : 0 }
                 .onSubmit { if choices.indices.contains(highlighted) { pick(choices[highlighted]) } }
                 .onKeyPress(.downArrow) { move(1, among: choices.count) }
                 .onKeyPress(.upArrow) { move(-1, among: choices.count) }
+                .modifier(FindField())
             ScrollViewReader { scroller in
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                             TopicChoiceRow(label: choice.label, place: choice.place, symbol: choice.isNew ? "plus" : nil, isHighlighted: index == highlighted) { pick(choice) }
                                 .frame(height: Self.rowHeight)
+                                .lightsWhenPointedAt(index, $highlighted)
                         }
                     }
                 }
                 .frame(height: Self.rowHeight * 9)
-                .onChange(of: highlighted) { _, index in if choices.indices.contains(index) { scroller.scrollTo(choices[index].id) } }
+                .onChange(of: highlighted) { _, index in if choices.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(choices[index].id) } }
             }
             .overlay { if choices.isEmpty { Text(typed.isEmpty ? "Type a tag’s name" : "No tags").foregroundStyle(.secondary) } }
             if !isPopover {
@@ -436,7 +437,7 @@ struct TopicChooser: View {
                 }
             }
         }
-        .padding(isPopover ? 12 : 20)
+        .padding(isPopover ? Corners.popoverInset(12) : 20)
         .frame(width: isPopover ? 320 : 400)
     }
 
@@ -453,6 +454,13 @@ struct TopicChooser: View {
     }
 }
 
+/// As the field in every other picker (today, the system's).
+private struct FindField: ViewModifier {
+    func body(content: Content) -> some View {
+        if LightLook.now.isOneShape { content.modifier(PopoutField(finds: true)) } else { content.textFieldStyle(.roundedBorder) }
+    }
+}
+
 /// A tag to choose, with where it is after its name, cut short first.
 struct TopicChoiceRow: View {
     let label: String
@@ -460,10 +468,9 @@ struct TopicChoiceRow: View {
     var symbol: String?
     let isHighlighted: Bool
     let action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
-        let isLit = isHovering || isHighlighted
+        let isLit = isHighlighted
         Button(action: action) {
             HStack(spacing: 6) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .semibold)) }
@@ -475,11 +482,10 @@ struct TopicChoiceRow: View {
             .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .padding(.horizontal, 8)
             .frame(maxHeight: .infinity)
-            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: menuCorner(5), style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .help(place.isEmpty ? label : place + " › " + label)
     }
 }

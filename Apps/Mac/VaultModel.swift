@@ -637,6 +637,13 @@ final class VaultModel: ObservableObject {
     weak var window: NSWindow? {
         didSet {
             measureTopBar()
+            // The look being tried changed: everything is drawn again, then the bar's height is
+            // measured (the title bar takes its new one after this).
+            lightnessWatch = Lightness.shared.changed.sink { [weak self] in
+                self?.objectWillChange.send()
+                DispatchQueue.main.async { self?.measureTopBar() }
+            }
+            actualSizeWatch = Lightness.shared.wantsActualSize.sink { [weak self] in self?.textScale = 1 }
             // Again once the window has its toolbar (the sidebar button's), which can come
             // after the window does and makes the top row taller.
             DispatchQueue.main.async { [weak self] in self?.measureTopBar() }
@@ -718,6 +725,8 @@ final class VaultModel: ObservableObject {
     /// doesn't resize the window (the person is resizing it). Kept until the next change, as
     /// the view reacts to the change after it's made.
     private(set) var lastToggleWasAutomatic = false
+
+    private var lightnessWatch: AnyCancellable?, actualSizeWatch: AnyCancellable?
 
     /// The top bars' height and inset, from where the window buttons are.
     private func measureTopBar() {

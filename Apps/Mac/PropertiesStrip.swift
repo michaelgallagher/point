@@ -18,7 +18,7 @@ struct PropertiesStrip: View {
     static let chevronWidth: CGFloat = 12
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: LightLook.now.headerGap ?? 8) {
             PropertyChipsRow(frontmatter: frontmatter, session: session, entries: entries, showsRest: $showsRest)
 
             if let key = frontmatter.repeatedKeys.first {
@@ -312,8 +312,8 @@ private struct SuggestionChips: View {
                         .padding(.vertical, 1)
                         // Tab's, in the accent colour; the rest outlined. The same size either
                         // way, so nothing moves as the first changes.
-                        .background(Capsule().fill(Color.accentColor.opacity(isTabs ? 0.15 : 0)))
-                        .overlay(Capsule().strokeBorder(isTabs ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.4)))
+                        .background(ChipShape.tag.fill(Color.accentColor.opacity(isTabs ? 0.15 : 0)))
+                        .overlay(ChipShape.tag.strokeBorder(isTabs ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.4)))
                         .foregroundStyle(isTabs ? Color.primary : Color.secondary)
                 }
                 .buttonStyle(.plain)
@@ -733,6 +733,11 @@ struct PropertyFlow: Layout {
     var spacing: CGFloat = 4
     /// The last view takes the rest of its row.
     var fillsLast = false
+    /// Between rows, if not as between views.
+    var lineSpacing: CGFloat?
+    /// Views kept together: if they don't all fit in what's left of a row, they start the next.
+    /// The view before them is what parts them from the rest, put out of sight if they do.
+    var together: Range<Int>?
 
     /// Each view's size, measured once a layout pass rather than in each step of it (a text
     /// field is slow to measure, and the strip is laid out anew for each note opened).
@@ -747,7 +752,7 @@ struct PropertyFlow: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
         let rows = arrange(cache, width: proposal.width ?? .infinity)
         let width = rows.map { $0.width }.max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let height = rows.map(\.height).reduce(0, +) + (lineSpacing ?? spacing) * CGFloat(max(rows.count - 1, 0))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
@@ -758,10 +763,14 @@ struct PropertyFlow: Layout {
             for index in row.indices {
                 var size = cache[index]
                 if fillsLast, index == subviews.count - 1 { size.width = max(size.width, bounds.maxX - x) }
+                if let together, index == together.lowerBound - 1, !row.indices.contains(together.lowerBound) {
+                    subviews[index].place(at: CGPoint(x: -10_000, y: y), proposal: ProposedViewSize(size))
+                    continue
+                }
                 subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
                 x += cache[index].width + spacing
             }
-            y += row.height + spacing
+            y += row.height + (lineSpacing ?? spacing)
         }
     }
 
@@ -783,7 +792,10 @@ struct PropertyFlow: Layout {
     private func arrange(_ sizes: [CGSize], width: CGFloat) -> [Row] {
         var rows: [Row] = [Row()]
         for (index, size) in sizes.enumerated() {
-            let needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            var needed = rows[rows.count - 1].indices.isEmpty ? size.width : rows[rows.count - 1].width + spacing + size.width
+            if let together, index == together.lowerBound, together.upperBound <= sizes.count {
+                needed += sizes[together].dropFirst().reduce(0) { $0 + spacing + $1.width }
+            }
             if needed > width, !rows[rows.count - 1].indices.isEmpty {
                 rows.append(Row())
             }

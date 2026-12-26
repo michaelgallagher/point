@@ -41,6 +41,8 @@ struct ListTable: NSViewRepresentable {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size: the bar's text's, scaled as the note's text is.
     var pageHeadingSize: CGFloat? = nil
+    /// The top bar's height, for headings as tall as it.
+    var pageBarHeight: CGFloat? = nil
     /// A list note's: how far its heading row is held down, kept in sight as the note scrolls.
     var stick: ListStick? = nil
     /// Columns' widths until they're changed by hand, for those that shouldn't have the usual ones.
@@ -71,17 +73,18 @@ struct ListTable: NSViewRepresentable {
         /// A list note's: the note's text size, with room above and below each row's text,
         /// and the heading row as tall as a row (as the bar above it is), line to line.
         /// Everything comes from the text size, so the rows grow and shrink with ⌘+ and ⌘−.
-        static func page(fontSize: CGFloat, headingSize: CGFloat) -> Metrics {
+        /// (As tall as the top bar instead, if given its height.)
+        static func page(fontSize: CGFloat, headingSize: CGFloat, barHeight: CGFloat? = nil) -> Metrics {
             let font = NSFont.systemFont(ofSize: fontSize)
             let line = ceil(font.ascender - font.descender + font.leading)
             let pad = (fontSize * 0.5).rounded()
             return Metrics(font: font, headingFont: .systemFont(ofSize: headingSize, weight: .semibold),
-                           headerHeight: line + pad * 2, rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, textLift: 1.5, isPage: true)
+                           headerHeight: max(line + pad * 2, barHeight ?? 0), rowHeight: line + pad * 2, rowGap: 0, rowPad: pad, textLift: 1.5, isPage: true)
         }
     }
 
     var metrics: Metrics {
-        pageFontSize.map { Metrics.page(fontSize: $0, headingSize: pageHeadingSize ?? ListPanel.barFontSize(scale: 1)) } ?? .fitted
+        pageFontSize.map { Metrics.page(fontSize: $0, headingSize: pageHeadingSize ?? ListPanel.barFontSize(scale: 1), barHeight: pageBarHeight) } ?? .fitted
     }
 
     /// The room between columns, and how far a column's text is in from its edge: where a list
@@ -95,7 +98,9 @@ struct ListTable: NSViewRepresentable {
     /// The lines that bound a list note's list and its parts (above and below its bar, under
     /// its headings and its last row): a touch darker than the lines between rows.
     static var boundLineColor: NSColor {
-        NSColor(name: nil) { appearance in
+        // (As the top bar's own line, where they match it.)
+        if LightLook.now.listBarsMatchTop { return .separatorColor }
+        return NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.2) : NSColor(white: 0, alpha: 0.17)
         }
     }
@@ -1069,7 +1074,7 @@ final class ListHeaderCell: NSTableHeaderCell {
         let textWidth = min(ceil(size.width), room)
         if let shade {
             NSColor.labelColor.withAlphaComponent(shade).setFill()
-            NSBezierPath(roundedRect: shadeRect(withFrame: cellFrame), xRadius: 6, yRadius: 6).fill()
+            NSBezierPath(roundedRect: shadeRect(withFrame: cellFrame), xRadius: controlCorner(6), yRadius: controlCorner(6)).fill()
         }
         text.draw(with: NSRect(x: x, y: cellFrame.midY - size.height / 2, width: textWidth, height: ceil(size.height)),
                   options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: attributes)

@@ -34,7 +34,7 @@ struct TopicPicker: View {
         var id: Action { action }
     }
 
-    private static let rowHeight: CGFloat = 26
+    private static var rowHeight: CGFloat { menuRow(26) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -121,6 +121,7 @@ struct TopicPicker: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 TopicChoiceRow(label: row.label, place: row.place, symbol: row.symbol, isHighlighted: index == highlighted) { take(row) }
                     .frame(height: Self.rowHeight)
+                    .lightsWhenPointedAt(index, $highlighted)
             }
         }
     }
@@ -164,11 +165,12 @@ struct TopicPicker: View {
                         TopicChoiceRow(label: row.label, place: row.place, symbol: parent.map(Row.Action.choose) == row.action ? "checkmark" : nil,
                                        isHighlighted: index == highlighted) { take(row) }
                             .frame(height: Self.rowHeight)
+                            .lightsWhenPointedAt(index, $highlighted)
                     }
                 }
             }
             .frame(height: Self.rowHeight * 6)
-            .onChange(of: highlighted) { _, index in if rows.indices.contains(index) { scroller.scrollTo(rows[index].id) } }
+            .onChange(of: highlighted) { _, index in if rows.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(rows[index].id) } }
         }
         TextField("What is it? (optional)", text: $about)
             .onSubmit { if parent != nil { add(name) } }

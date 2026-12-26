@@ -2159,6 +2159,10 @@ final class FrameLog: NSObject {
         Trace.mark("layout: sidebar \(model.showsNoteList) \(Int(model.sidebarWidth)) for \(model.layoutClass.rawValue), window \(Int(model.window?.frame.width ?? 0)), notes \(Int(model.sidebarSplit.notesWidth)), margins \(model.panes.map { model.showsMargin(inPane: $0.id) }) room \(model.panes.map { model.sidesWithMarginRoom.contains($0.id) })")
     case "togglemargin": model.toggleMargin()
     case "split": model.toggleSplit()
+    case "light": Lightness.shared.isOn.toggle() // Between today's look and the lighter one.
+    case "lightness": // The panel for it, and a picture of that to the file named.
+        LightnessTuner.show()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { DebugSnapshots.save(NSApp.windows.first { $0.title == "Lightness" }, to: URL(fileURLWithPath: rest)) }
     case "picture": // A picture of the window as it is now, to the file named.
         DebugSnapshots.save(model.window, to: URL(fileURLWithPath: rest))
     case "width": // Resizes the window, as by dragging its edge.

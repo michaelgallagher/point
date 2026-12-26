@@ -481,6 +481,8 @@ struct RelatedReadout: View {
                     .frame(maxWidth: columnWidth, alignment: .leading)
                     .padding(.horizontal, 28)
                     .frame(maxWidth: .infinity)
+            } else if LightLook.now.headerGap != nil {
+                content.frame(height: LightLook.headerLine)
             } else {
                 content.padding(.top, 4) // Set apart a little from the properties.
             }

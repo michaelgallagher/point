@@ -56,8 +56,15 @@ struct AddPropertySheet: View {
     }
 
     private static let width: CGFloat = 380
-    private static let rowHeight: CGFloat = 26
-    private static let listHeight: CGFloat = rowHeight * 7 + 12
+    private static var rowHeight: CGFloat { menuRow(26) }
+    /// How tall the value is: more than a line, once a list's values wrap.
+    @State private var valueHeight = AddPropertySheet.fieldHeight
+    private static let fieldHeight: CGFloat = 28
+    /// Seven rows, less what values on more lines have taken, so the window keeps still; from
+    /// four, the window grows.
+    private var listHeight: CGFloat {
+        max(Self.rowHeight * 7 - max(valueHeight - Self.fieldHeight, 0), Self.rowHeight * 4) + 12
+    }
 
     var body: some View {
         let options = options
@@ -89,7 +96,8 @@ struct AddPropertySheet: View {
                 }
                 GridRow {
                     label(type.isList ? "Values" : "Value")
-                    value(options: options).frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+                    value(options: options).frame(maxWidth: .infinity, minHeight: Self.fieldHeight, alignment: .leading)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { valueHeight = $0 }
                 }
             }
             list(options)
@@ -107,6 +115,9 @@ struct AddPropertySheet: View {
         }
         .padding(20)
         .frame(width: Self.width)
+        // As tall as what's in it: squeezed to the height the window had, the values' box was
+        // shorter than the values, which stuck out of it.
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear { DispatchQueue.main.async { focus = .name } }
         .onChange(of: focus) { _, _ in highlighted = nil }
         #if DEBUG
@@ -395,19 +406,20 @@ struct AddPropertySheet: View {
                                 OptionRow(label: option.label, symbol: option.symbol, count: option.count,
                                           isOn: !isNaming && option == picked, isHighlighted: index == highlighted) { take(option) }
                                     .frame(height: Self.rowHeight)
+                                    .lightsWhenPointedAt(index, $highlighted)
                             }
                         }
                         .padding(6)
                     }
                     .onChange(of: highlighted) { _, index in
-                        if let index, options.indices.contains(index) { scroller.scrollTo(options[index].id) }
+                        if let index, options.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(options[index].id) }
                     }
                 }
             }
         }
-        .frame(height: Self.listHeight)
-        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .frame(height: listHeight)
+        .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: Corners.panel(10, inset: 6, ofRows: true), style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Corners.panel(10, inset: 6, ofRows: true), style: .continuous))
     }
 
     private struct OptionRow: View {
@@ -417,10 +429,9 @@ struct AddPropertySheet: View {
         let isOn: Bool
         let isHighlighted: Bool
         let action: () -> Void
-        @State private var isHovering = false
 
         var body: some View {
-            let isLit = isHovering || isHighlighted
+            let isLit = isHighlighted
             Button(action: action) {
                 HStack(spacing: 7) {
                     if let symbol {
@@ -439,11 +450,10 @@ struct AddPropertySheet: View {
                 .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 8)
                 .frame(maxHeight: .infinity)
-                .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: menuCorner(6), style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .onHover { isHovering = $0 }
             .accessibilityAddTraits(isOn ? .isSelected : [])
         }
     }

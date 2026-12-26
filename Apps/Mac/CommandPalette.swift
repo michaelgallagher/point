@@ -87,7 +87,7 @@ struct CommandPalette: View {
             .padding(.horizontal, isPage ? 16 : 8)
             .padding(.vertical, isPage ? 12 : 6)
             .background {
-                RoundedRectangle(cornerRadius: isPage ? 12 : 8, style: .continuous)
+                RoundedRectangle(cornerRadius: isPage ? 12 : controlCorner(8), style: .continuous)
                     .fill(Color.primary.opacity(isPage ? 0.05 : 0.06))
             }
             .padding(isPage ? 0 : 8)
@@ -136,7 +136,7 @@ struct CommandPalette: View {
                                            tabNumber: item.noteID.flatMap(model.tabNumber(of:)),
                                            isViewing: item.noteID != nil && item.noteID == model.selection,
                                            isBookmarked: item.noteID.map(model.isBookmarked) ?? false,
-                                           isCompact: !isPage)
+                                           isCompact: !isPage, isChoice: isPicking)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         highlighted = offset
@@ -149,7 +149,7 @@ struct CommandPalette: View {
                     }
                     // One height, so the palette doesn't change size as it's typed in or
                     // browsed; as a page, it fills the tab.
-                    .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * PaletteRow.compactHeight + 4, fittingListHeight) : fittingListHeight)
+                    .frame(height: isPage ? nil : isPicking ? min(CGFloat(max(items.count, 1)) * menuRow(PaletteRow.compactHeight) + 4, fittingListHeight) : fittingListHeight)
                     .frame(maxHeight: isPage ? .infinity : nil)
                     .lineWhenScrolled(isShown: !isPage)
                     .overlay {
@@ -812,9 +812,9 @@ private struct PaletteChrome: ViewModifier {
             // As wide as it may be, within a narrow window or side.
             content
                 .frame(maxWidth: maxWidth)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.1)) }
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous).strokeBorder(Color.primary.opacity(0.1)) }
                 // One shadow for the whole panel, not one per row.
                 .compositingGroup()
                 .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
@@ -849,6 +849,8 @@ struct PaletteRow: View {
     var isBookmarked = false
     /// In the floating palette: closer together than on a start page.
     var isCompact = false
+    /// One of a few to choose from, a step into a command, as in a menu.
+    var isChoice = false
 
     static let compactHeight: CGFloat = 26
 
@@ -896,8 +898,8 @@ struct PaletteRow: View {
         .foregroundStyle(isHighlighted ? .white : .primary)
         .padding(.horizontal, 10)
         .padding(.vertical, isCompact ? 4 : 6)
-        .frame(minHeight: isCompact ? Self.compactHeight : nil)
-        .background(RoundedRectangle(cornerRadius: isCompact ? 8 : 6, style: .continuous).fill(isHighlighted ? Color.accentColor : .clear))
+        .frame(minHeight: !isCompact ? nil : isChoice ? menuRow(Self.compactHeight) : Self.compactHeight)
+        .background(RoundedRectangle(cornerRadius: controlCorner(isCompact ? 8 : 6), style: .continuous).fill(isHighlighted ? Color.accentColor : .clear))
     }
 
     /// Whether picking it goes a step further rather than doing something.
@@ -1353,9 +1355,9 @@ struct PaletteScopeBar: View {
                     .font(.callout)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(isOn ? Color.accentColor.opacity(0.15) : .clear))
+                    .background { if isOn { FilterFace() } }
                     .foregroundStyle(isOn ? Color.accentColor : Color.secondary)
-                    .contentShape(Capsule())
+                    .contentShape(ChipShape.filter)
                 }
                 .buttonStyle(.plain)
             }

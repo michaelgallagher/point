@@ -1443,10 +1443,14 @@ final class VaultStore: ObservableObject {
         }
     }
     /// The body's size and line height, and each heading's size and style.
-    @Published var typography: Typography = UserDefaults.standard.data(forKey: "typography")
-        .flatMap { try? JSONDecoder().decode(Typography.self, from: $0) } ?? Typography() {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(typography), forKey: "typography") }
+    /// (Kept under a new name since the lighter look, so sizes chosen for the one before don't
+    /// carry over. They're still there, as "typography".)
+    @Published var typography: Typography = UserDefaults.standard.data(forKey: "noteTypography")
+        .flatMap { try? JSONDecoder().decode(Typography.self, from: $0) } ?? .usual {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(typography), forKey: "noteTypography") }
     }
+    /// The type as notes are drawn: as set in Settings, with the look's marks.
+    var noteTypography: Typography { LightLook.now.typography(from: typography) }
     /// The widest a note's text column gets, in points (Settings › Text). Wider windows
     /// centre it.
     @Published var textColumnWidth: Double = UserDefaults.standard.object(forKey: "textColumnWidth") as? Double ?? 720 {

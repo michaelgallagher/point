@@ -49,9 +49,13 @@ struct PropertyChipsRow: View {
         // (The description is under the title already.)
         let description = PropertyChips.description(in: frontmatter)?.id, rest = shown.rest.filter { $0.id != description }
         let ids = shown.facts.map(\.id) + named.map(Self.id(ofPerson:)) + (showsTags ? [PropertyChips.tagsKey] : []) + offered.map(Self.id) + [Self.addID]
-        VStack(alignment: .leading, spacing: 10) {
-            if !shown.facts.isEmpty || !named.isEmpty || !showsTags {
-                PropertyFlow(spacing: 0) {
+        VStack(alignment: .leading, spacing: LightLook.now.headerGap ?? 10) {
+            // On one line, the tags follow the facts, in the same flow.
+            let isOneLine = LightLook.now.isPropertiesOneLine
+            if !shown.facts.isEmpty || !named.isEmpty || !showsTags || isOneLine {
+                // (As words, tags stay together: on the facts' line if they all fit, else on the next.)
+                let before = shown.facts.count + named.count + 1
+                PropertyFlow(spacing: 0, lineSpacing: LightLook.now.headerGap, together: isOneLine && before > 1 && !tags.isEmpty ? before..<before + tags.count : nil) {
                     ForEach(Array(shown.facts.enumerated()), id: \.element.id) { index, chip in
                         // (What's between two stays with the first, so no line starts with it.)
                         HStack(spacing: 0) {
@@ -60,15 +64,24 @@ struct PropertyChipsRow: View {
                         }
                     }
                     ForEach(named, id: \.self) { person($0, order: expected.order).padding(.leading, $0 == named.first && shown.facts.isEmpty ? 0 : 6) }
-                    if !showsTags { tools(shown, rest: rest, order: expected.order) }
+                    if showsTags, isOneLine {
+                        if before > 1, !tags.isEmpty { Text("·").foregroundStyle(.tertiary).padding(.horizontal, 6).accessibilityHidden(true) }
+                        ForEach(tags, id: \.self) { tag in
+                            tagChip(tag, among: tags).padding(.trailing, LightLook.now.tags == .word ? 9 : 5)
+                        }
+                        tagsPrompt(shown, tags: tags).padding(.leading, shown.facts.isEmpty ? 0 : 8)
+                        ForEach(offered) { suggestion($0, order: expected.order).padding(.leading, 4) }
+                    }
+                    if !showsTags || isOneLine { tools(shown, rest: rest, order: expected.order) }
+                }
+                .popover(isPresented: isOneLine ? isEditing(PropertyChips.tagsKey) : .constant(false), attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 120, height: TagChip.height))), arrowEdge: .bottom) {
+                    editor(of: shown.tags ?? .init(key: PropertyChips.tagsKey, property: nil, isPrompt: true), order: expected.order)
                 }
             }
-            if showsTags {
-                PropertyFlow(spacing: 5) {
+            if showsTags, !isOneLine {
+                PropertyFlow(spacing: LightLook.now.headerGap ?? 5) {
                     ForEach(tags, id: \.self) { tagChip($0, among: tags) }
-                    if tags.isEmpty, shown.tags != nil {
-                        FactView(look: .init(text: "tags", help: "Add tags", isPrompt: true), isFocused: focused == PropertyChips.tagsKey, isOpen: editing == PropertyChips.tagsKey) { editing = PropertyChips.tagsKey }
-                    }
+                    tagsPrompt(shown, tags: tags)
                     ForEach(offered) { suggestion($0, order: expected.order) }
                     tools(shown, rest: rest, order: expected.order)
                 }
@@ -80,7 +93,7 @@ struct PropertyChipsRow: View {
         .font(.system(size: NSFont.systemFontSize))
         // Tags straight under the title: a pill fills its line, so it needs the room a fact's
         // words have around them. Then the title, facts, tags and what's below are evenly apart.
-        .padding(.top, shown.facts.isEmpty && (showsTags || !named.isEmpty) ? 6 : 0)
+        .padding(.top, shown.facts.isEmpty && (showsTags || !named.isEmpty) ? LightLook.now.headerGap.map { _ in 2 } ?? 6 : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onHover { isPointedAt = $0 }
@@ -146,6 +159,13 @@ struct PropertyChipsRow: View {
             }
     }
 
+    /// Asks for tags, where a template left them empty.
+    @ViewBuilder private func tagsPrompt(_ shown: PropertyChips, tags: [String]) -> some View {
+        if tags.isEmpty, shown.tags != nil {
+            FactView(look: .init(text: "tags", help: "Add tags", isPrompt: true), isFocused: focused == PropertyChips.tagsKey, isOpen: editing == PropertyChips.tagsKey) { editing = PropertyChips.tagsKey }
+        }
+    }
+
     private func set(tags: [String]) {
         let key = frontmatter.properties.first { $0.key.lowercased() == PropertyChips.tagsKey }?.key ?? PropertyChips.tagsKey
         session.setProperty(key, to: tags, isList: true)
@@ -196,7 +216,7 @@ struct PropertyChipsRow: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .overlay { if focused == Self.addID { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) } }
+                .overlay { if focused == Self.addID { ChipShape.tag.strokeBorder(Color.accentColor, lineWidth: 2) } }
                 .help("Add tags or a property")
                 .accessibilityLabel("Add tags or a property")
                 .popover(isPresented: Binding(get: { new != nil }, set: { if !$0 { editing = nil } }), arrowEdge: .bottom) {
@@ -223,7 +243,8 @@ struct PropertyChipsRow: View {
         Image(systemName: name)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(.secondary)
-            .frame(width: 22, height: TagChip.height)
+            // (No taller than a line of words, so it doesn't push one down.)
+            .frame(width: 22, height: LightLook.now.headerGap == nil ? TagChip.height : LightLook.headerLine)
             .contentShape(Rectangle())
     }
 
@@ -305,7 +326,7 @@ struct PropertyChipsRow: View {
             look.dot = Self.statusColour(values.first ?? "")
         } else if isPeople {
             look.name = "with"
-            look.isAccented = true
+            look.isAccented = LightLook.now.colorsProperties
         } else if kind?.type == .rating {
             look.text = String(repeating: "★", count: max(0, min(Int(Double(values.first ?? "") ?? 0), 10)))
         } else if type == .checkbox {
@@ -383,11 +404,11 @@ struct FactView: View {
             .fixedSize(horizontal: false, vertical: true)
             // Lit a little past its edges, so the line's spacing is the words'.
             .background {
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                RoundedRectangle(cornerRadius: chipCorner(5), style: .continuous)
                     .fill(Color.primary.opacity(isHovering || isOpen ? 0.07 : 0))
-                    .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(nsColor: .findHighlightColor).opacity(isRevealed ? 0.8 : 0)) }
+                    .overlay { RoundedRectangle(cornerRadius: chipCorner(5), style: .continuous).fill(Color(nsColor: .findHighlightColor).opacity(isRevealed ? 0.8 : 0)) }
                     .animation(.easeOut(duration: isRevealed ? 0.1 : 0.6), value: isRevealed)
-                    .overlay { if isFocused { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
+                    .overlay { if isFocused { RoundedRectangle(cornerRadius: chipCorner(5), style: .continuous).strokeBorder(Color.accentColor, lineWidth: 2) } }
                     .padding(.horizontal, -4)
                     .padding(.vertical, -1)
             }
@@ -402,11 +423,14 @@ struct FactView: View {
 
 /// A tag's icon and name, as its pill has them. (Only a tag written in a note's text has a hash.)
 struct TagLabel: View {
+    @ObservedObject private var lightness = Lightness.shared
     let name: String
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "tag").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
+            if lightness.look.tags == .pill {
+                Image(systemName: "tag").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
             Text(name).lineLimit(1).truncationMode(.tail)
         }
     }
@@ -417,11 +441,12 @@ struct TagLabel: View {
 /// so the pill stays the size it was and none after it move.
 struct PillRemove: ViewModifier {
     static let size: CGFloat = 16
-    static let trailing: CGFloat = (TagChip.height - size) / 2
+    static var trailing: CGFloat { (TagChip.height - size) / 2 }
 
     let help: String
     /// While the pill's pointed at.
     let isShown: Bool
+    var isBlue = true
     let remove: (() -> Void)?
     /// Whether the pointer is on the ×.
     @State private var isOver = false
@@ -429,7 +454,12 @@ struct PillRemove: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .trailing) {
-                if let remove {
+                if let remove, LightLook.now.isOneShape {
+                    ChipRemove(help: help, isBlue: isBlue, action: remove)
+                        .opacity(isShown || ChipRemove.showsHovers ? 1 : 0)
+                        .allowsHitTesting(isShown)
+                        .accessibilityHidden(true) // It's an action of the pill's, below.
+                } else if let remove {
                     Button(action: remove) {
                         Image(systemName: "xmark")
                             .font(.system(size: 9, weight: .medium))
@@ -483,12 +513,14 @@ struct PillToken: View {
         Group {
             if let link { link.text } else if isTag { TagLabel(name: text) } else { Text(text).lineLimit(1) }
         }
+        .raisedInChip()
+        .foregroundStyle(isTag && LightLook.now.isOneShape ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
         .padding(.leading, isTag ? TagChip.iconInset : TagChip.textInset)
         .padding(.trailing, TagChip.textInset)
         .frame(height: TagChip.height)
         .modifier(PillFade(isFaded: isHovering))
-        .background(Capsule().fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)))
-        .modifier(PillRemove(help: "Remove “\(link?.label ?? text)”", isShown: isHovering, remove: remove))
+        .background { if isTag, LightLook.now.tags != .pill { ChipFace(isLit: isHovering) } else { ChipShape.tag.fill(isTag ? TagChip.fill : Color.primary.opacity(0.07)) } }
+        .modifier(PillRemove(help: "Remove “\(link?.label ?? text)”", isShown: isHovering, isBlue: isTag, remove: remove))
         .onHover { isHovering = $0 }
         .animation(.easeOut(duration: 0.12), value: isHovering)
     }
@@ -508,7 +540,7 @@ struct PopoutField: ViewModifier {
         }
         .padding(.horizontal, 8)
         .frame(minHeight: 28)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: menuCorner(8), style: .continuous))
     }
 }
 
@@ -550,11 +582,11 @@ struct MonthPicker: NSViewRepresentable {
 /// A tag, on the pale blue one has in a note's text (see `PointLayoutManager`), with a tag icon.
 /// Or one suggested: dashed, with a sparkle.
 struct TagChip: View {
-    static let height: CGFloat = 22
+    static let height = LightLook.chipHeight
     /// From a pill's ends to an icon, and to words: words need more, to look as far from a
-    /// round end as a small icon does.
-    static let iconInset: CGFloat = 9
-    static let textInset: CGFloat = 12
+    /// round end as a small icon does. (A chip has no icon, and its ends aren't round.)
+    static var iconInset: CGFloat { LightLook.now.tags == .pill ? 9 : 8 }
+    static var textInset: CGFloat { LightLook.now.tags == .pill ? 12 : 8 }
     static let fill = Color(nsColor: NSColor(name: nil) { appearance in
         var fill = NSColor.selectedTextBackgroundColor
         appearance.performAsCurrentDrawingAppearance {
@@ -571,6 +603,10 @@ struct TagChip: View {
     var remove: (() -> Void)?
     let action: () -> Void
     @State private var isHovering = false
+
+    /// A tag as a word alone, without its pill (one suggested keeps its outline).
+    private var isWord: Bool { !isSuggestion && LightLook.now.tags == .word }
+    private var isChip: Bool { !isSuggestion && LightLook.now.tags == .chip }
 
     var body: some View {
         chip
@@ -589,24 +625,31 @@ struct TagChip: View {
                     TagLabel(name: tag)
                 }
             }
-            .font(.system(size: 12.5))
-            .foregroundStyle(isSuggestion ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-            .padding(.leading, Self.iconInset)
-            .padding(.trailing, Self.textInset)
+            .offset(y: isChip && LightLook.now.isOneShape ? -PaneTab.titleRaise : 0)
+            .font(.system(size: isWord ? NSFont.systemFontSize : LightLook.now.tags == .chip ? 12 : 12.5))
+            .foregroundStyle(isChip || isWord && LightLook.now.colorsProperties ? AnyShapeStyle(Color.accentColor)
+                             : isSuggestion || isWord ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            .padding(.leading, isWord ? 0 : Self.iconInset)
+            .padding(.trailing, isWord ? 0 : Self.textInset)
             .frame(height: Self.height)
             .frame(maxWidth: 260, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
-            .modifier(PillFade(isFaded: isHovering && remove != nil))
+            .modifier(PillFade(isFaded: (isHovering || isChip && ChipRemove.showsHovers) && remove != nil))
             .background {
                 if isSuggestion {
-                    Capsule().strokeBorder(Color.secondary.opacity(isHovering ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                    ChipShape.tag.strokeBorder(Color.secondary.opacity(isHovering ? 0.7 : 0.4), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+                } else if isWord {
+                    // Lit a little past its edges, as a fact is.
+                    RoundedRectangle(cornerRadius: chipCorner(5), style: .continuous).fill(Color.primary.opacity(isHovering ? 0.07 : 0)).padding(.horizontal, -4)
+                } else if isChip {
+                    ChipFace(isLit: isHovering)
                 } else {
                     Capsule().fill(Self.fill)
                     Capsule().fill(Color.primary.opacity(isHovering ? 0.06 : 0))
                 }
             }
-            .overlay { if isFocused { Capsule().strokeBorder(Color.accentColor, lineWidth: 2) } }
-            .contentShape(Capsule())
+            .overlay { if isFocused { ChipShape.tag.strokeBorder(Color.accentColor, lineWidth: 2) } }
+            .contentShape(ChipShape.tag)
         }
         .buttonStyle(.plain)
         .help(help ?? "Open “\(tag)”")
@@ -655,7 +698,7 @@ private struct OtherProperties: View {
                         .contextMenu { menu(property) }
                 }
             }
-            .padding(6)
+            .padding(Corners.popoverInset(6))
             .frame(width: 280)
             .onChange(of: focused) { old, new in if old != nil, new != nil { hasMoved = true } }
         }
@@ -682,7 +725,7 @@ private struct OtherProperties: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    RoundedRectangle(cornerRadius: menuCorner(5), style: .continuous)
                         .fill(isRevealed ? Color(nsColor: .findHighlightColor).opacity(0.8) : Color.primary.opacity(isHovering || isFocused ? 0.07 : 0))
                 }
                 .contentShape(Rectangle())
@@ -736,7 +779,7 @@ private struct ChipEditor: View {
             }
             if isTopics, !isPlacingTopic { suggested }
         }
-        .padding(12)
+        .padding(Corners.popoverInset(12))
         .frame(width: type == .date ? nil : isTopics ? 320 : 280, alignment: .leading)
     }
 
@@ -821,18 +864,20 @@ private struct ChipChoices: View {
                 .onChange(of: typed) { _, new in highlighted = new.isEmpty || self.rows.isEmpty ? nil : 0 }
                 .onSubmit {
                     let new = typed.trimmingCharacters(in: .whitespaces)
-                    if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]) } else if !new.isEmpty { pick(new) }
+                    if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]) } else if !new.isEmpty { pick(new) } else if highlighted == rows.count, !value.isEmpty { pick(nil) }
                 }
-                .onKeyPress(.downArrow) { move(1, among: rows.count) }
-                .onKeyPress(.upArrow) { move(-1, among: rows.count) }
+                .onKeyPress(.downArrow) { move(1, among: rows.count + (typed.isEmpty && !value.isEmpty ? 1 : 0)) }
+                .onKeyPress(.upArrow) { move(-1, among: rows.count + (typed.isEmpty && !value.isEmpty ? 1 : 0)) }
                 .modifier(PopoutField(finds: true))
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element) { index, choice in
                         ChipChoiceRow(label: choice, isOn: choice.caseInsensitiveCompare(value) == .orderedSame, isHighlighted: highlighted == index) { pick(choice) }
+                            .lightsWhenPointedAt(index, $highlighted)
                     }
                     if !value.isEmpty, typed.isEmpty {
-                        ChipChoiceRow(label: "None", isOn: false, isQuiet: true, isHighlighted: false) { pick(nil) }
+                        ChipChoiceRow(label: "None", isOn: false, isQuiet: true, isHighlighted: highlighted == rows.count) { pick(nil) }
+                            .lightsWhenPointedAt(rows.count, $highlighted)
                     }
                 }
             }
@@ -854,10 +899,9 @@ private struct ChipChoiceRow: View {
     var isQuiet = false
     let isHighlighted: Bool
     let action: () -> Void
-    @State private var isHovering = false
 
     var body: some View {
-        let isLit = isHovering || isHighlighted
+        let isLit = isHighlighted
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).opacity(isOn ? 1 : 0).frame(width: 12)
@@ -867,11 +911,10 @@ private struct ChipChoiceRow: View {
             .foregroundStyle(isLit ? AnyShapeStyle(.white) : isQuiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .padding(.horizontal, 6)
             .frame(height: Self.height)
-            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: menuCorner(5), style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

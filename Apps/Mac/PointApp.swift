@@ -35,6 +35,10 @@ struct PointApp: App {
             CommandMenu("Debug") {
                 Button("Tune Bar Blur…") { BarBlurTuner.show() }
                 Button("Widths…") { WidthsTuner.show() }
+                Divider()
+                Button("Lightness…") { LightnessTuner.show() }
+                Button("Switch Between the Lighter Look and the One Before") { Lightness.shared.isOn.toggle() }
+                    .keyboardShortcut("l", modifiers: [.control, .option, .command])
             }
             #endif
         }

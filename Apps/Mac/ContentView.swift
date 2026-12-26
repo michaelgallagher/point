@@ -336,14 +336,14 @@ private struct NoteList: View {
 
     /// The filter field's height, its corners and the space around it: shaped like the tabs'
     /// rail and a selected sidebar row (see `TopBar.controlHeight`).
-    private static let fieldHeight = TopBar.controlHeight
+    private static var fieldHeight: CGFloat { TopBar.controlHeight }
     private static let fieldPadding: CGFloat = 10
     /// How far the sort arrows sit inside their square (measured): taken off the room on
     /// each side of it, so the arrows are as far from the field and the column's edge as the
     /// field is from the other edge.
     private static let sortInset: CGFloat = 8
     /// The bar at the foot: the field, and as much room above it as below.
-    private static let footHeight = fieldHeight + fieldPadding * 2
+    private static var footHeight: CGFloat { fieldHeight + fieldPadding * 2 }
     /// At the top, the room above the field (the bar above has its own) and below it.
     private static let topControlsGap: CGFloat = 2
     private static let topControlsPadding: CGFloat = topControlsGap + 8
@@ -725,7 +725,7 @@ private struct FilterField: View {
         .padding(.leading, 10)
         .padding(.trailing, 8)
         .frame(height: height)
-        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: TopBar.controlCornerRadius, style: .continuous))
+        .background(Color.primary.opacity(LightLook.now.fillsSearchField ? 0.06 : 0), in: RoundedRectangle(cornerRadius: TopBar.controlCornerRadius, style: .continuous))
     }
 
     @State private var deleteMonitor: Any?
@@ -743,8 +743,10 @@ struct FilterChip: View {
     var term: String?
     let remove: () -> Void
     @State private var anchor = MenuAnchor.Holder()
+    @State private var isHovering = false
 
-    static let height: CGFloat = 22
+    static let height = LightLook.chipHeight
+    @ObservedObject private var lightness = Lightness.shared
 
     init(label: String, negated: Bool, help: String, remove: @escaping () -> Void) {
         self.label = label
@@ -766,26 +768,32 @@ struct FilterChip: View {
             Text(label)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .padding(.leading, 8)
+                .raisedInChip()
+                .padding(.leading, chipInset(8))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .background(MenuAnchor(holder: anchor))
                 .onTapGesture { showMenu() }
                 .help(help)
-            Button(action: removeIt) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 9, weight: .semibold))
-                    .frame(width: 18, height: Self.height)
-                    .contentShape(Rectangle())
+            if LightLook.now.isOneShape {
+                ChipRemove(help: "Remove", isBlue: !negated, action: removeIt)
+            } else {
+                Button(action: removeIt) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .frame(width: 18, height: Self.height)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Remove")
+                .padding(.trailing, 2)
             }
-            .buttonStyle(.plain)
-            .help("Remove")
-            .padding(.trailing, 2)
         }
         .font(.callout)
         .frame(height: Self.height)
         .foregroundStyle(negated ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
-        .background(Color.accentColor.opacity(negated ? 0.08 : 0.15), in: Capsule())
+        .background { FilterFace(isFaint: negated, isLit: isHovering) }
+        .onHover { isHovering = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(label)
         .accessibilityAction(named: "Remove") { removeIt() }
@@ -905,7 +913,11 @@ private struct FilterTokenView: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .foregroundStyle(negated ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
-            .background(Color.accentColor.opacity(negated ? 0.08 : 0.15), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .background {
+                if LightLook.now.isOneShape { ChipFace(isFaint: negated) } else {
+                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.accentColor.opacity(negated ? 0.08 : 0.15))
+                }
+            }
             .background(MenuAnchor(holder: anchor))
             .contentShape(Rectangle())
             .onTapGesture { showMenu() }
@@ -953,9 +965,9 @@ private struct FilterSuggestionList: View {
                 .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .padding(.horizontal, 8)
                 .frame(height: 24)
-                .background(isOn ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(isOn ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: menuCorner(7), style: .continuous))
                 .contentShape(Rectangle())
-                .onHover { if $0 { highlighted = index } }
+                .lightsWhenPointedAt(index, $highlighted)
                 .onTapGesture { pick(suggestion) }
                 .accessibilityAddTraits(suggestion.isPicked ? [.isButton, .isSelected] : .isButton)
             }
@@ -963,7 +975,7 @@ private struct FilterSuggestionList: View {
         .padding(5)
         .frame(maxWidth: .infinity, alignment: .leading)
         // Floating over the list as a menu does, so in glass as menus are.
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Corners.panel(12, inset: 5, ofRows: true), style: .continuous))
     }
 }
 

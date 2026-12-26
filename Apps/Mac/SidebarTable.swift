@@ -561,7 +561,7 @@ struct SidebarTable: NSViewRepresentable {
         static let countHeight: CGFloat = 26
 
         static func noteHeight(hasTags: Bool, density: VaultModel.SidebarDensity) -> CGFloat {
-            hasTags ? density.twoLineHeight : density.rowHeight
+            hasTags ? LightLook.now.twoLineHeight(density: density) : LightLook.now.rowHeight(places: false, density: density)
         }
 
         /// In the sidebar's list of notes (one column or two), comfortable, a note's whole
@@ -830,6 +830,7 @@ struct SidebarTable: NSViewRepresentable {
             let width: CGFloat
             let wraps: Bool
             let density: VaultModel.SidebarDensity
+            var look = LightLook.now
             let dateStyle: VaultModel.ListDateStyle
             let sort: NoteSort
             let listDate: VaultModel.ListDate
@@ -885,19 +886,21 @@ struct SidebarTable: NSViewRepresentable {
         private var mentionHeights: [Note.ID: CGFloat] = [:]
         private var noteHeightsInputs: HeightInputs?
 
-        private func measuredHeight(ofRow row: Int, in tableView: NSTableView, _ context: HeightContext,
+        private func measuredHeight(ofRow index: Int, in tableView: NSTableView, _ context: HeightContext,
                                     secondLines hasSecondLine: (Note.ID) -> Bool) -> CGFloat {
             let density = context.density
-            switch rows[row] {
-            case .dateGroup: return density.headerHeight + (dividesAbove(row) ? Self.groupLineRoom : 0)
-            case .header(.unplacedTopics): return density.rowHeight + 14
+            func row(places: Bool) -> CGFloat { context.look.rowHeight(places: places, density: density) }
+            switch rows[index] {
+            case .dateGroup: return density.headerHeight + (dividesAbove(index) ? Self.groupLineRoom : 0)
+            case .header(.unplacedTopics): return row(places: false) + 14
             case .header: return density.headerHeight
             case .topic(_, let above): return SidebarRowView.topicHeight(depth: above.count, density: density)
             case .foundTopic(let name, _): return SidebarRowView.topicHeight(depth: 1, density: density) + (model.store.topicTree.parent(of: name) == nil ? 0 : 13)
             case .divider: return density.dividerHeight
-            case .place, .person, .trashed, .image: return density.rowHeight
+            case .place: return row(places: parent.content != .notes)
+            case .person, .trashed, .image: return row(places: false)
             case .count: return Self.countHeight
-            case .older: return density.rowHeight
+            case .older: return row(places: false)
             case .note(let id):
                 // Two lines only for a note that has something under its title: its kind's
                 // detail, or tags.
@@ -1833,7 +1836,9 @@ struct SidebarRowView: View {
     /// Where a tag's name starts, after the room for its arrow, so names in one tag line up.
     static func topicStart(depth: Int) -> CGFloat { topicArrowStart(depth: depth) + arrowWidth + 4 }
     static func topicHeight(depth: Int, density: VaultModel.SidebarDensity) -> CGFloat {
-        density == .compact ? (depth == 0 ? 27 : 23) : depth == 0 ? 32 : depth == 1 ? 27 : 25
+        if let row = LightLook.now.noteRow { return CGFloat(row) - (depth == 0 ? 0 : 1) }
+        if LightLook.now.isOneShape, density == .comfortable { return depth == 0 ? 28 : 27 }
+        return density == .compact ? (depth == 0 ? 27 : 23) : depth == 0 ? 32 : depth == 1 ? 27 : 25
     }
     /// Where a folder's or tag's unfold arrow is, indented by depth: under its parent's icon,
     /// as in Finder. Every place's row leaves room for one, so icons line up.
@@ -1869,10 +1874,24 @@ struct SidebarRowView: View {
 
     var body: some View {
         // Dark's colours are white and light grey, as on the system's blue highlight.
-        if isEmphasized {
-            content.environment(\.colorScheme, .dark)
-        } else {
-            content
+        Group {
+            if isEmphasized {
+                content.environment(\.colorScheme, .dark)
+            } else {
+                content
+            }
+        }
+        .offset(y: -raise)
+    }
+
+    /// A row of words alone sits as high in its highlight as a tab's title does in its tab:
+    /// centred by the line's own box, it reads low. One with an icon or an arrow stays in the
+    /// middle: a shape off centre shows more than words do, and the words belong level with it.
+    private var raise: CGFloat {
+        guard LightLook.now.isOneShape else { return 0 }
+        switch row {
+        case .note, .person, .trashed: return PaneTab.titleRaise
+        default: return 0
         }
     }
 
@@ -2002,9 +2021,9 @@ struct SidebarRowView: View {
                 Image(systemName: model.symbol(for: place))
                     // White on the selection's blue (the tree's); otherwise blue, as in Finder.
                     .foregroundStyle(isEmphasized ? AnyShapeStyle(.primary)
-                                     : place.isTag || place.isPropertyValue ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
+                                     : place.isTag || place.isPropertyValue || !LightLook.now.colorsPlaceIcons ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
                     .frame(width: Self.iconWidth)
-                NameAndCount(name: name(of: place, depth: depth), count: place == .allNotes ? nil : "\(model.store.sidebarCount(of: place))")
+                NameAndCount(name: name(of: place, depth: depth), count: place == .allNotes || !LightLook.now.showsPlaceCounts ? nil : "\(model.store.sidebarCount(of: place))")
             }
             .padding(.leading, Self.arrowStart(depth: depth))
             .padding(.trailing, 8)

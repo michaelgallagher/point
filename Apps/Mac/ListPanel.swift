@@ -1,4 +1,5 @@
 import AppKit
+import EditorKit
 import IndexKit
 import MarkdownKit
 import SwiftUI
@@ -27,15 +28,18 @@ struct ListPanel: View {
     /// The size of the bar's text and the table's headings: the callout size, scaled with the
     /// note's text by ⌘+ and ⌘−.
     static func barFontSize(scale: Double) -> CGFloat {
-        (NSFont.preferredFont(forTextStyle: .callout).pointSize * CGFloat(scale)).rounded()
+        ((LightLook.now.listBarsMatchTop ? PaneTab.fontSize : NSFont.preferredFont(forTextStyle: .callout).pointSize) * CGFloat(scale)).rounded()
     }
+
+    /// The height of its bar and its headings, where they match the top bar.
+    @MainActor static func barHeight(in model: VaultModel) -> CGFloat? { LightLook.now.listBarsMatchTop ? model.topBarHeight : nil }
 
     var body: some View {
         let found = store.noteIDs(matching: list.query)
         let ids = found ?? lastIDs
-        let fontSize = (CGFloat(store.typography.bodySize) * CGFloat(model.textScale)).rounded()
+        let fontSize = (CGFloat(store.noteTypography.bodySize) * CGFloat(model.textScale)).rounded()
         let barFontSize = Self.barFontSize(scale: model.textScale)
-        let metrics = ListTable.Metrics.page(fontSize: fontSize, headingSize: barFontSize)
+        let metrics = ListTable.Metrics.page(fontSize: fontSize, headingSize: barFontSize, barHeight: Self.barHeight(in: model))
         VStack(alignment: .leading, spacing: 0) {
             // What it lists, in line with the title and the text.
             ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write, page: .init(part: .summary))
@@ -504,10 +508,13 @@ private struct BarTextButtonStyle: ButtonStyle {
     /// Its text's colour: New's is the accent colour.
     var tint: Color = .primary
     /// How far its text is in from its shading's ends, and its corners.
-    static let padding: CGFloat = 8, cornerRadius: CGFloat = 6
+    static let padding: CGFloat = 8
+    static var cornerRadius: CGFloat { controlCorner(6) }
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration, height: (fontSize * 2).rounded(), tint: tint)
+        // (In a bar that matches the top bar, as tall for its text as the buttons there.)
+        let ratio = LightLook.now.listBarsMatchTop ? TopBar.controlHeight / PaneTab.fontSize : 2
+        Face(configuration: configuration, height: (fontSize * ratio).rounded(), tint: tint)
     }
 
     private struct Face: View {
@@ -552,10 +559,13 @@ private struct ChipLabel: View {
         HStack(spacing: (fontSize * 0.4).rounded()) {
             Image(systemName: systemImage)
                 .font(.system(size: (fontSize * 0.9).rounded(), weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(LightLook.now.isOneShape ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             Text(text)
                 .lineLimit(1)
-            if let remove {
+                .foregroundStyle(LightLook.now.isOneShape ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+            if let remove, LightLook.now.isOneShape {
+                ChipRemove(help: "Remove", action: remove)
+            } else if let remove {
                 Button(action: remove) {
                     Image(systemName: "xmark")
                         .font(.system(size: (fontSize * 0.7).rounded(), weight: .semibold))
@@ -573,10 +583,17 @@ private struct ChipLabel: View {
         .fixedSize()
         .padding(.leading, BarTextButtonStyle.padding)
         // The × has room of its own: a little less beyond it.
-        .padding(.trailing, remove == nil ? BarTextButtonStyle.padding : 4)
-        .frame(height: ListFilters.tokenHeight)
-        .background(RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous)
-            .fill(Color.primary.opacity(isHovered && open != nil && !isOverRemove ? 0.12 : 0.07)))
+        .padding(.trailing, remove == nil ? BarTextButtonStyle.padding : LightLook.now.isOneShape ? 0 : 4)
+        .frame(height: LightLook.now.isOneShape ? FilterChip.height : ListFilters.tokenHeight)
+        .background {
+            // One of its filters: as one in use over a list is.
+            let isPointedAt = isHovered && open != nil && !isOverRemove
+            if LightLook.now.isOneShape {
+                ChipFace(isLit: isHovered)
+            } else {
+                RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous).fill(Color.primary.opacity(isPointedAt ? 0.12 : 0.07))
+            }
+        }
         .contentShape(RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous))
         .onHover { isHovered = $0 }
         .onTapGesture { open?() }
@@ -597,12 +614,12 @@ private struct AddFilterButton: View {
     @State private var isHovered = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: BarTextButtonStyle.cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: chipCorner(BarTextButtonStyle.cornerRadius), style: .continuous)
         Button(action: action) {
             ListFilters.barLabel(title, systemImage: systemImage, fontSize: ListFilters.tokenFontSize)
                 .foregroundStyle(isHovered ? .primary : .secondary)
                 .padding(.horizontal, BarTextButtonStyle.padding)
-                .frame(height: ListFilters.tokenHeight)
+                .frame(height: LightLook.now.isOneShape ? FilterChip.height : ListFilters.tokenHeight)
                 .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.4 : 0.18), lineWidth: 1))
                 .contentShape(shape)
         }
@@ -794,7 +811,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick, firstWidths: firstWidths)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, pageBarHeight: ListPanel.barHeight(in: model), stick: stick, firstWidths: firstWidths)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))

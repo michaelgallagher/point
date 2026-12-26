@@ -27,7 +27,7 @@ enum TopBar {
 
     /// How far the bar starts past the window buttons while the sidebar is hidden: the sidebar
     /// button (see `SidebarSplitController`), then the gap.
-    static let sidebarButtonWidth: CGFloat = iconSize + buttonSpacing
+    static var sidebarButtonWidth: CGFloat { iconSize + buttonSpacing }
     /// A side narrower than this can't spare the room for its bar's buttons. The sidebar
     /// button goes while the sidebar's hidden (⌘S and the View menu still show it),
     /// and the split button goes into the side's "…" menu. In a split, each side by its own
@@ -45,9 +45,9 @@ enum TopBar {
     static let dividerGap: CGFloat = 16
     private static let sidebarSymbolWidth: CGFloat = 20
     /// How far the sidebar symbol is inside its square.
-    static let sidebarSymbolInset: CGFloat = (iconSize - sidebarSymbolWidth) / 2
+    static var sidebarSymbolInset: CGFloat { (iconSize - sidebarSymbolWidth) / 2 }
     /// The sidebar button's square from the sidebar's edge.
-    static let sidebarButtonInset: CGFloat = dividerGap - (iconSize - sidebarSymbolWidth) / 2
+    static var sidebarButtonInset: CGFloat { dividerGap - (iconSize - sidebarSymbolWidth) / 2 }
 
     /// The top bar's background, in every layout: the page's own colour.
     static let barColor = Color(nsColor: .textBackgroundColor)
@@ -59,19 +59,23 @@ enum TopBar {
     /// The height of every control's outline in the bars, and the filter field: as tall as a
     /// selected sidebar row (a medium one, as measured from the window on macOS 26), so all
     /// of them line up. The tab row, a hovered button and the field share it, and its corners.
-    static let controlHeight: CGFloat = 32
-    static let controlCornerRadius: CGFloat = 8
+    /// (Smaller in a slim bar: see `LightLook`. There it's taken from the row itself, up to 30:
+    /// the bar's 40, and taller would touch its edges.)
+    static var controlHeight: CGFloat {
+        LightLook.now.isBarSlim ? min(max(CGFloat(LightLook.now.placeRow ?? 28), 24), 30) : 32
+    }
+    @MainActor static var controlCornerRadius: CGFloat { controlCorner(LightLook.now.isBarSlim ? 6 : 8) }
 
     /// A bar's icons: the symbol alone, in a square this size, shaded on hover.
-    static let iconSize: CGFloat = controlHeight
-    static let iconFontSize: CGFloat = 15
+    static var iconSize: CGFloat { controlHeight }
+    static var iconFontSize: CGFloat { LightLook.now.isBarSlim ? 13 : 15 }
     /// The sidebar button's symbol, a wide box of thin lines, reads small at 15 points beside
     /// the window buttons; a little larger, it's nearer the system's own sidebar button.
-    static let sidebarIconFontSize: CGFloat = 17
+    static var sidebarIconFontSize: CGFloat { LightLook.now.isBarSlim ? 15 : 17 }
     /// Back and forward's width each in a narrow bar: the chevrons are thin, and at the full
     /// square they look far apart.
-    static let narrowArrowWidth: CGFloat = 28
-    static let iconCornerRadius: CGFloat = controlCornerRadius
+    static var narrowArrowWidth: CGFloat { LightLook.now.isBarSlim ? 24 : 28 }
+    @MainActor static var iconCornerRadius: CGFloat { controlCornerRadius }
 
     /// How much of a side the top bar covers: the title bar's row alone.
     @MainActor static func cover(for pane: VaultModel.NotePane, in model: VaultModel) -> CGFloat {
@@ -123,7 +127,9 @@ struct NoteListTopBar: View {
         HStack(spacing: TopBar.buttonSpacing) {
             // The name, and under it how many notes there are (how many the filter leaves, while
             // anything filters).
-            VStack(alignment: .leading, spacing: 1) {
+            // (On one line in a slim bar.)
+            let stack = LightLook.now.isBarSlim ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+            stack {
                 Text(model.title(for: model.place == .allNotes ? .inbox : model.place))
                     .font(.headline)
                     .lineLimit(1)
@@ -470,8 +476,8 @@ struct PaneTabs: View {
 
     /// The rail around the tabs: as tall as a selected sidebar row, the bar's buttons and the
     /// filter field (`TopBar.controlHeight`), the tabs just inside it.
-    static let height: CGFloat = TopBar.controlHeight
-    static let cornerRadius: CGFloat = TopBar.controlCornerRadius
+    static var height: CGFloat { TopBar.controlHeight }
+    static var cornerRadius: CGFloat { TopBar.controlCornerRadius }
     /// The rail's fill, under the tabs that aren't current.
     static let railColor = Color.primary.opacity(0.05)
     /// Between a tab and the rail around it.
@@ -574,7 +580,7 @@ struct PaneTabs: View {
             })
             .frame(width: shown, alignment: .leading)
             // The rail: a light, see-through grey track the tabs sit in.
-            .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(Self.railColor))
+            .background(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous).fill(LightLook.now.tabs == .rail ? Self.railColor : .clear))
             // While the pointer's anywhere over the row, the window holds still. Tracked here,
             // outside the scroll view: AppKit doesn't move the tracking areas of the views
             // inside as SwiftUI scrolls them, so the row's far end, scrolled into sight, had
@@ -717,9 +723,11 @@ struct TabLayout {
     static let widest: CGFloat = 200
 
     private static let font = NSFont.systemFont(ofSize: PaneTab.fontSize)
+    /// As words alone, the current one is a little heavier: each has room to be.
+    private static let currentWordsFont = NSFont.systemFont(ofSize: PaneTab.fontSize, weight: .medium)
 
     static func textWidth(_ text: String) -> CGFloat {
-        ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        ceil((text as NSString).size(withAttributes: [.font: LightLook.now.tabs == .words ? currentWordsFont : font]).width)
     }
 
     init(titles: [String]) {
@@ -833,8 +841,8 @@ struct PaneTab: View {
     @State private var isOverClose = false
 
     /// Just inside the rail.
-    static let height: CGFloat = PaneTabs.height - PaneTabs.inset * 2
-    static let cornerRadius: CGFloat = PaneTabs.cornerRadius - PaneTabs.inset
+    static var height: CGFloat { PaneTabs.height - PaneTabs.inset * 2 }
+    static var cornerRadius: CGFloat { PaneTabs.cornerRadius - PaneTabs.inset }
     static let fontSize: CGFloat = 13
     /// Before the title: as far in as the ×'s right edge is from the tab's end (the ×, 8 points
     /// wide, is centred in its square), so the two look evenly placed.
@@ -842,14 +850,14 @@ struct PaneTab: View {
     /// After the title, the same, for a tab without the ×.
     static let trailingPadding: CGFloat = 11
     /// The close button's room at the tab's end, shown on hover over the end of the title.
-    static let closeWidth: CGFloat = closeGap + closeSize + closeTrailing
+    static var closeWidth: CGFloat { closeGap + closeSize + closeTrailing }
     /// Between the title and the ×.
     static let closeGap: CGFloat = 5
     /// The close button's square, shaded with the pointer on it, as Safari's is.
     static let closeSize: CGFloat = 18
-    static let closeCornerRadius: CGFloat = 4
+    static var closeCornerRadius: CGFloat { max(cornerRadius - closeTrailing, 4) }
     /// After the close button: as far from the tab's end as from its top and bottom.
-    static let closeTrailing: CGFloat = (height - closeSize) / 2
+    static var closeTrailing: CGFloat { (height - closeSize) / 2 }
     /// The title, raised from the middle: centred by its line height, which counts room for
     /// descenders, it looked low.
     static let titleRaise: CGFloat = 1
@@ -867,7 +875,7 @@ struct PaneTab: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: Self.fontSize))
+            .font(.system(size: Self.fontSize, weight: isCurrent && LightLook.now.tabs == .words ? .medium : .regular))
             .foregroundStyle((isCurrent && isActiveSide) || isHovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
             .lineLimit(1)
             .offset(y: -Self.titleRaise)
@@ -906,7 +914,9 @@ struct PaneTab: View {
             }
             .background {
                 let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                if isCurrent {
+                if isCurrent, LightLook.now.tabs != .rail {
+                    if LightLook.now.tabs == .plain { shape.fill(TopBar.selectedTabColor.opacity(isActiveSide ? 1 : 0.6)) }
+                } else if isCurrent {
                     shape
                         .fill(Self.selectedColor)
                         .opacity(isActiveSide ? 1 : 0.6)
@@ -1199,6 +1209,8 @@ struct FilterMenuButton: View {
 /// A bar's icon as drawn: just the symbol, no glass or bezel, on a rounded square shaded on
 /// hover (as Safari's and Finder's toolbar icons are without Liquid Glass).
 struct BarIconFace: View {
+    /// Drawn again as the bar's size changes.
+    @ObservedObject private var lightness = Lightness.shared
     let symbol: String
     var enabled = true
     var isHovering = false
