@@ -89,6 +89,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [Exploration: a flatter header](plan/exploration-flat-header.md) (13 November): no glass, row-shaped tabs above a path bar, the compact title bar.
 - [Narrow-window tabs, for the glass header](plan/narrow-tabs-for-glass.md) (15 November): the narrow-tab strategies from the flat header (branch `header-narrow-tabs`), tried on the glass header (branch `glass-narrow-tabs`).
 - [Exploration: no visible tabs](plan/exploration-no-visible-tabs.md) (25 October): tabs without a tab bar.
+- [Lightness](plan/lightness.md) (25 December): feeling ultra-light while staying powerful. Its first version is the Mac app's look.
 - [Exploration: radically minimal](plan/exploration-minimal.md) (19 October).
 - [M3.5, Mac refinements](plan/m3.5-mac-refinements.md) (18–24 October): parts A to H.
 

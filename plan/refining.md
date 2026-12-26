@@ -103,6 +103,19 @@ Built 25 December; ticked once Mike has tried it on his phone.
 - Tags are arranged and described on the Mac only, for now. What's on a tag's page is worked out by the same code on both (`TagNotes`).
 - [ ] The new header, if it suits the phone.
 
+## 7. Ticking nested tags in a filter
+
+Found by Mike, 26 December: with a tag ticked, it's hard to tell what ticking one inside it does. The rule below is agreed (Mike, 26 December), to build on its own once lightness is in `main`.
+
+**Now:** a ticked tag brings in everything under it, and those get a pale tick. Ticking one of them too adds "or this", which changes nothing, as it was in already: the filter says "design or type-design", with the same notes. Matching "all", the same click narrows to that one.
+
+**Ticking inside a ticked tag narrows to it.**
+- [ ] The tag inside takes the place of the one above, which shows a dash: some of it. The filter says just "type-design".
+- [ ] Ticking another beside it adds that one.
+- [ ] Clicking the dash goes back to the whole tag, and unticks those inside.
+- [ ] No pale ticks: they look like ticks to take off.
+- [ ] A tag and one inside it are never both ticked, so it's the same for "any" and "all".
+
 ## Later, each needing its own plan
 - [Designed views](designed-views.md): meetings by date, sources, blog by stage.
 - The Settings panel, and Spaces.
