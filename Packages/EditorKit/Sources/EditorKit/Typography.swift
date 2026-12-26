@@ -10,6 +10,31 @@ public struct Typography: Equatable, Codable, Sendable {
     /// Headings 1 to 6.
     public var headings: [HeadingStyle] = HeadingStyle.defaults
 
+    /// How a tag is drawn. Being tried, so not kept with the rest (see plan/lightness.md).
+    public enum TagShape: String, Codable, CaseIterable, Sendable {
+        /// On a pale blue pill.
+        case pill
+        /// On a paler blue, with an outline and slightly rounded corners.
+        case chip
+        /// A blue word.
+        case word
+    }
+    public var tagShape = TagShape.pill
+
+    /// What's drawn for a bulleted item's marker, whatever the file has. Being tried too.
+    public enum Bullet: String, Codable, CaseIterable, Sendable {
+        case dot
+        /// An en dash, in the grey a numbered item's number has.
+        case dash
+    }
+    public var bullet = Bullet.dot
+
+    /// A highlighted item, a highlight, a tag and code in the text, all as tall as each other
+    /// and at one height on the line, rather than each its own. Being tried too.
+    public var hasEvenMarks = false
+
+    private enum CodingKeys: String, CodingKey { case bodySize, lineHeight, headings }
+
     public init() {}
 
     public enum Weight: String, Codable, CaseIterable, Sendable {

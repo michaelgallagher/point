@@ -625,6 +625,11 @@ struct MarkdownStyler {
         case .tag:
             // Drawn as a pill by the layout manager, with a little room on each side for it.
             storage.addAttributes(pointing([.pointTag: true]), range: range)
+            // As a word alone, it needs no room for a pill.
+            if theme.typography.tagShape != .pill {
+                storage.addAttribute(.foregroundColor, value: PlatformColor.linkColor, range: range)
+                if theme.typography.tagShape == .word { break }
+            }
             if range.location > 0, text.character(at: range.location - 1) != 10 {
                 storage.addAttribute(.kern, value: theme.tagSpace, range: NSRange(location: range.location - 1, length: 1))
             } else if theme.keepsTagsInsideMargin {

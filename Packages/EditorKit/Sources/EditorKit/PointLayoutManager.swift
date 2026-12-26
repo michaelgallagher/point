@@ -389,6 +389,30 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         return MarkdownStyler.notesInset
     }
 
+    /// The top and height of anything drawn behind text, on the line it's in, so an item's
+    /// highlight, a highlight, a tag and code are all one height, level with each other. Around
+    /// the capitals, with a little more room below them (letters' tails need it), and short of
+    /// the line's own height, so two on lines in a row never touch.
+    private func markSpan(atGlyph glyph: Int, storage: NSTextStorage, origin: CGPoint) -> (top: CGFloat, height: CGFloat) {
+        var glyphs = NSRange()
+        let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+        // By the line's largest text, not the marked text's own: code is a little smaller.
+        var font = theme.body
+        storage.enumerateAttribute(.font, in: characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { value, _, _ in
+            if let other = value as? PlatformFont, other.pointSize > font.pointSize { font = other }
+        }
+        let multiple = storage.attribute(.pointLineHeight, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) as? CGFloat ?? theme.lineHeightMultiple
+        let text = font.ascender - font.descender
+        let lineHeight = (text + font.leading).rounded(.up) + (text * (multiple - 1)).rounded()
+        let height = min((text * 1.15).rounded(), lineHeight - 2)
+        // (The line's baseline: a glyph raised off it, in a footnote's number, is put back.)
+        let raised = storage.attribute(.baselineOffset, at: characterIndexForGlyph(at: glyph), effectiveRange: nil) as? CGFloat ?? 0
+        let baseline = origin.y + line.minY + location(forGlyphAt: glyph).y + raised
+        return ((baseline - (font.capHeight + height) / 2 + 0.5).rounded(), height)
+    }
+    /// The corners of a mark on the text. (A tag, which can be clicked, has a chip's.)
+    private static let markCorner: CGFloat = 5
+
     /// A highlighted list item's background: its colour, faint, from just before its marker to
     /// the end of the text column, on each line the item takes.
     private func drawListHighlight(_ color: PlatformColor, for range: NSRange, storage: NSTextStorage, container: NSTextContainer, origin: CGPoint) {
@@ -409,6 +433,13 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let rect = CGRect(x: origin.x + left, y: origin.y + bounds.minY + lowered,
                           width: bounds.maxX - container.lineFragmentPadding - notesInset(at: range.location, storage: storage) - left + 4, height: bounds.height)
         color.withAlphaComponent(0.14).setFill()
+        if theme.typography.hasEvenMarks {
+            let first = markSpan(atGlyph: glyphs.location, storage: storage, origin: origin)
+            let last = markSpan(atGlyph: NSMaxRange(glyphs) - 1, storage: storage, origin: origin)
+            let box = CGRect(x: rect.minX, y: first.top, width: rect.width, height: last.top + last.height - first.top)
+            PlatformBezierPath(roundedRect: box, xRadius: Self.markCorner, yRadius: Self.markCorner).fill()
+            return
+        }
         PlatformBezierPath(roundedRect: rect.insetBy(dx: 0, dy: 1), xRadius: 5, yRadius: 5).fill()
     }
 
@@ -423,6 +454,12 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             guard part.length > 0 else { return }
             let bounds = boundingRect(forGlyphRange: part, in: container)
             guard bounds.width > 0.5 else { return }
+            if theme.typography.hasEvenMarks {
+                let span = markSpan(atGlyph: part.location, storage: storage, origin: origin)
+                let box = CGRect(x: origin.x + bounds.minX - 2, y: span.top, width: bounds.width + 4, height: span.height)
+                PlatformBezierPath(roundedRect: box, xRadius: Self.markCorner, yRadius: Self.markCorner).fill()
+                return
+            }
             let character = characterIndexForGlyph(at: part.location)
             let font = storage.attribute(.font, at: min(character, storage.length - 1), effectiveRange: nil) as? PlatformFont ?? theme.body
             let baseline = origin.y + line.minY + location(forGlyphAt: part.location).y
@@ -437,6 +474,7 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
 
     /// A tag's background: fully rounded, in the system highlight colour.
     private func drawTagPill(for range: NSRange, storage: NSTextStorage, container: NSTextContainer, origin: CGPoint) {
+        guard theme.typography.tagShape != .word else { return }
         let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         guard glyphs.length > 0 else { return }
         let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? PlatformFont ?? theme.body
@@ -449,6 +487,25 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         let trailing = storage.attribute(.kern, at: NSMaxRange(range) - 1, effectiveRange: nil) as? CGFloat ?? 0
         let rect = CGRect(x: origin.x + bounds.minX - theme.tagSpace, y: baseline - font.ascender - theme.tagRise,
                           width: bounds.width - trailing + theme.tagSpace * 2, height: height)
+        if theme.typography.tagShape == .chip {
+            // Its outline kept inside it, and on whole points, so it's sharp. Around the letters
+            // evenly: the font leaves more room above its capitals than below its baseline.
+            var top = (baseline - font.capHeight - 4).rounded(), bottom = (baseline - font.descender + 1).rounded()
+            if theme.typography.hasEvenMarks {
+                let span = markSpan(atGlyph: glyphs.location, storage: storage, origin: origin)
+                top = span.top
+                bottom = span.top + span.height
+            }
+            let box = CGRect(x: (rect.minX + 1).rounded(), y: top, width: (rect.width - 2).rounded(), height: bottom - top)
+            let corner = ChipLook.cornerRadius(height: box.height)
+            ChipLook.fill.setFill()
+            PlatformBezierPath(roundedRect: box, xRadius: corner, yRadius: corner).fill()
+            ChipLook.outline.setStroke()
+            let outline = PlatformBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: corner - 0.5, yRadius: corner - 0.5)
+            outline.lineWidth = 1
+            outline.stroke()
+            return
+        }
         // The highlight colour, a quarter of the way towards the page colour, so pills stay light.
         let fill = PlatformColor.selectedTextBackgroundColor.blended(withFraction: 0.25, of: .textBackgroundColor) ?? .selectedTextBackgroundColor
         fill.setFill()
@@ -577,6 +634,14 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         case .bullet:
             // A highlighted item's bullet is in its colour.
             let highlight = storage.attribute(.pointListHighlight, at: index, effectiveRange: nil) as? PlatformColor
+            if theme.typography.bullet == .dash {
+                // In the body's own weight, though the item may start in bold; centred where a dot
+                // is, so the line under an item with others nested in it still meets its middle.
+                let dash = "–" as NSString
+                let attributes: [NSAttributedString.Key: Any] = [.font: theme.body, .foregroundColor: highlight ?? PlatformColor.secondaryLabelColor]
+                dash.draw(at: CGPoint(x: x + theme.markerAxis - dash.size(withAttributes: attributes).width / 2, y: baseline - theme.body.ascender), withAttributes: attributes)
+                break
+            }
             (highlight ?? PlatformColor.textColor).setFill()
             PlatformBezierPath(ovalIn: bulletRect(x: x, baseline: baseline, font: font)).fill()
         case .ordered(let number):
