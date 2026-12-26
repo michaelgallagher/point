@@ -2276,7 +2276,9 @@ struct SidebarNoteRow: View {
                         .padding(.horizontal, Self.listLabelPadding)
                         .padding(.vertical, 2)
                         .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(isEmphasized ? Color.white.opacity(0.25) : Color.primary.opacity(0.07)))
+                            .fill(isEmphasized ? Color.white.opacity(0.25) : Color.primary.opacity(0.07))
+                            // The shape's in the row's middle; only the words are raised.
+                            .offset(y: LightLook.now.isOneShape ? PaneTab.titleRaise : 0))
                         // Centred on the title's capitals, not sharing its baseline: on the
                         // baseline, the smaller text and its shading sat low.
                         .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + Self.listLabelLift }
