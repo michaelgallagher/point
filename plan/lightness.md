@@ -1,6 +1,6 @@
 # Lightness
 
-*25 December 2026. An exploration; version 1 went into `main` on 26 December. Part of [the plan](../PLAN.md).*
+*25 December 2026. Version 1 is the Mac app's look, in `main` since 26 December; what's left is under [Next](#next). Part of [the plan](../PLAN.md).*
 
 **The goal** (Mike): a notes app that feels ultra-light but is secretly crazy powerful. Not at the cost of being annoying to use.
 
@@ -10,7 +10,7 @@
 
 Bike feels light, but it isn't more minimal: it has a title bar, a toolbar, a status bar and a sidebar. Measured from both windows:
 
-| | Bike | Point |
+| | Bike | Point, before |
 |---|---|---|
 | Space left of the page | 175 of 794 points (22%) | about 605 of 1,250 (48%), in two columns |
 | Sidebar rows | 24 points | 32 (Comfortable) |
@@ -26,30 +26,31 @@ macOS's own sidebar rows are 24, 32 or 40 points, with 32 the default. An ordina
 
 ## Version 1: the same shape, lighter
 
-Built 25 December, in debug builds only. **Debug › Lightness…** opens a panel; **⌃⌥⌘L** switches between today's look and the lighter one, live, in every window. Each part has its own control, so it can be judged by itself.
+Built 25 December and settled by Mike on 26 December.
 
-| Part | Today | Lighter, to start from |
+| Part | Before | Now |
 |---|---|---|
-| Places' rows | 32 | 28 (24 to 36) |
-| Notes' and tags' rows | 32 | 28 (24 to 36); 24 was tight |
-| Places' icons | blue | grey |
-| Counts beside places | shown | hidden |
+| Rows for places, notes and tags | 32 | 28 (Compact: 24; its tags 27) |
 | Top bar | standard | slim |
-| Tabs | in a rail | plain, or words only |
+| Tabs | in a rail | in a rail |
+| Places' icons and counts | blue, shown | the same |
 | Filters not in use | grey pills | words |
-| Folder above a note's title | shown | hidden |
-| Title | 24 points | 19 |
-| Text | from Settings | 15 points, 1.25 (now 1.3) |
-| Headings | from Settings | 17, 15, then the text's size |
-| Facts and tags | two lines, tags in pills | chips on a line of their own, or words (see below); each line 28 points from the next |
-| Tags in the text | in pills | chips |
 | Filters in use | blue pills | chips |
-| Corners of controls and highlights | 5 to 9 points | 6 |
+| Folder above a note's title | shown | hidden |
+| Title | 24 points, going with the text | 18, set by itself |
+| Text | 15 points, 1.3 | 14 points, 1.3 |
+| Headings | 26, 18, then the text's size | 18, 16, then the text's size |
+| Tags under the title | in pills | chips, on a line of their own |
+| Tags in the text | in pills | chips |
+| Bulleted items | dots | en dashes |
+| Corners of controls and highlights | 5 to 9 points | 9 |
 | A list note's bar and headings | 31 points, 12-point type | as the top bar: 40 points, 13-point type, its line |
 
-How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes read `LightLook.now`. `LightLook.lighter` is the look Point has, and a release build always has it; `LightLook.today` is the one before, kept for debug builds to compare with.
+Settings still says the density, and the size of the text, title and headings, and the line height. Changing the text's size leaves the title and larger headings at the points they had. Sizes set before this look aren't used, but are kept.
 
-**Settled for `main`, 26 December:** 28-point rows, blue icons and counts, the slim bar with tabs in their rail, chips under the title, dashes, no folder above the title, an 18-point title over 14-point text at 1.3, with headings of 18 and 16, then the text's size. Settings still says the text's size, line height, headings and the density, and now the title's size too (changing the text's leaves the title and larger headings at the points they had); only what they start from changed. Sizes set before the lighter look aren't used, but are kept.
+**To compare,** in debug builds: **Debug › Lightness…** opens a panel with a control for each part, and **⌃⌥⌘L** switches to the look before and back. (Text and headings stay at the sizes in Settings.) ⌘+ and ⌘− scale type, and debug builds keep their own zoom; the panel says when a window isn't at 100%.
+
+How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes read `LightLook.now`. `LightLook.lighter` is the look Point has, and a release build always has it; `LightLook.today` is the one before, kept for debug builds to compare with.
 
 ## One shape
 
@@ -70,36 +71,27 @@ How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes
 
 The iPhone needn't match: there, Liquid Glass and the system's shapes are right.
 
-Not changed yet: sheets and the tag page's cards. The 16 and 19 are measured from pictures on macOS 27, so check them again after a big macOS update.
-
 ## Tags under the title
 
-Undecided (Mike, 25 December): a shape there may be more than it needs. Two versions to compare, in the panel:
-
-- **Chips,** always on a line of their own, so boxes and words don't wrap together.
-- **Words,** on the line with the date and people if they all fit, else on the next, together.
-
-**Suggested: words.** Everything under the title is about the note, so a tag there needs no shape to say what it is. In the text and over a list it does.
-
-**Judging type sizes:** ⌘+ and ⌘− scale them, and debug builds keep their own zoom. The panel says when a window isn't at 100%.
+**Chips** (settled 26 December), always on a line of their own, so boxes and words don't wrap together. The other version was plain words, on the line with the date and people.
 
 ## Dashes for lists
 
-*Mike's idea, 25 December.* A bulleted item is drawn with an en dash rather than a dot, in the grey that numbers have. Only how it's drawn: the file keeps its own marker (`-`, `*` or `+`). The dash sits where the dot did, so nothing moves, and the line under an item with others nested in it still meets its middle. "Lists" in the panel switches between the two.
+*Mike's idea, 25 December.* A bulleted item is drawn with an en dash rather than a dot, in the grey that numbers have. Only how it's drawn: the file keeps its own marker (`-`, `*` or `+`). The dash sits where the dot did, so nothing moves, and the line under an item with others nested in it still meets its middle.
 
 ## Tabs in a slim bar
 
-The top bar is one row, so tabs don't need a bar of their own: they lose their rail, and get 28 points rather than 32. With one tab open, "words only" reads as an old-school window title. To find out: whether the current tab is clear enough without a box, and whether many tabs still work in a narrow window.
+Tabs keep their rail, and are 28 points tall rather than 32. No rail, and words alone, were tried: they're in the panel, not in use.
 
 ## Taking things away
 
-Hide first, delete later. The lighter look starts with things hidden; whatever is missed in use goes back on. What isn't missed after a week can go for good.
+Hide first, delete later. Hidden so far: the folder above a title, and the shapes behind filters not in use. Whatever is missed in use goes back on.
 
 **Filters are used a lot, so they stay.** What can change is how much they show when they're not in use. Ideas, none built:
 - Show only the filters in use, with the rest behind the search field: click into it, and they appear.
 - The search field itself appears only when asked for (⇧⌘F, or the bar's button), as the filters already do.
 
-**Whole features that could go.** Not yet (Mike, 25 December): nothing here is to be removed for now. The test: hidden or barely used after two months of daily use, and something else does the job.
+**Whole features that could go.** Not yet (Mike, 25 December): nothing here is to be removed for now. The test: hidden or barely used after two months of daily use, and something else does the job. Suggested: look at the list again in late January 2027.
 
 | Feature | Instead | View |
 |---|---|---|
@@ -128,6 +120,18 @@ To keep: filters, tags, people, coloured list items, list notes, tables, earlier
 
 ## Next
 
-1. Mike uses the lighter look for a day of real work, and notes what's better, worse or missed.
-2. Settle the row heights, the tabs, and tags under the title; drop the options that lose. The Lightness panel stays until then.
-3. Then filters and properties, from the ideas above.
+**To check**
+- [ ] **Speed,** on a big vault: opening the app, switching notes, scrolling the lists. Not measured since this look went in, and any lag is a bug.
+- [ ] **By eye:** Compact density, dark mode (hover colours most of all), the search suggestions, and the palette's pickers.
+
+**To fix**
+- [ ] A list note's table sometimes has an extra blank line under a one-line title. Older than this look.
+- [ ] Sheets and the cards on a tag's page still have their old corners and sizes.
+
+**To tidy, after a week or two of daily use**
+- [ ] Take out the look before, the Lightness panel, and the options that lost (`LightLook.today` and its branches).
+
+**After a big macOS update**
+- Measure again what's matched to macOS 27's own: the corners of the window (16) and its drop-downs (19), the selected row's corner (about 8), and the 24-point rows in menus.
+
+**Then** filters and properties, from the ideas above.

@@ -14,6 +14,7 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 | 4 | One column | `one-column` | **Shelved 24 December.** An experiment, not to be merged |
 | 5 | Search that lands, and small fixes | `small-fixes` | Independent, and quick to judge |
 | 6 | Tags on the iPhone | `iphone-tags` | After the Mac's design has settled |
+| 7 | Ticking nested tags in a filter | | Next. Small, and changes what filters do |
 
 **Sketches for piece 4 can start while piece 3 is being built.** They don't touch the same code.
 
@@ -105,7 +106,7 @@ Built 25 December; ticked once Mike has tried it on his phone.
 
 ## 7. Ticking nested tags in a filter
 
-Found by Mike, 26 December: with a tag ticked, it's hard to tell what ticking one inside it does. The rule below is agreed (Mike, 26 December), to build on its own once lightness is in `main`.
+Found by Mike, 26 December: with a tag ticked, it's hard to tell what ticking one inside it does. The rule below is agreed (Mike, 26 December), to build on its own. (It was waiting for [lightness](lightness.md), which is in `main` now.)
 
 **Now:** a ticked tag brings in everything under it, and those get a pale tick. Ticking one of them too adds "or this", which changes nothing, as it was in already: the filter says "design or type-design", with the same notes. Matching "all", the same click narrows to that one.
 
