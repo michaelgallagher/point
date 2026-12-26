@@ -128,8 +128,11 @@ struct LightLook: Hashable, Codable, Sendable {
         return type
     }
 
-    /// A title's size, before the text's scale.
-    func titleSize(for typography: Typography) -> Double { titleSize ?? (isOneShape ? 19 : 24) * typography.bodySize / 15 }
+    /// A title's size, before the text's scale: as set in Settings. (Before the lighter look, it
+    /// went with the text's.)
+    @MainActor func titleSize(in store: VaultStore) -> Double {
+        titleSize ?? (isOneShape ? store.noteTitleSize : 24 * store.noteTypography.bodySize / 15)
+    }
 }
 
 extension Typography {
@@ -137,9 +140,9 @@ extension Typography {
     /// (18 and 16 points, then the text's size).
     static let usual: Typography = {
         var type = Typography()
-        type.bodySize = 15
+        type.bodySize = 14
         type.lineHeight = 1.3
-        type.headings = [.init(size: 18.0 / 15, weight: .semibold), .init(size: 16.0 / 15, weight: .semibold)]
+        type.headings = [.init(size: 18.0 / 14, weight: .semibold), .init(size: 16.0 / 14, weight: .semibold)]
             + Array(repeating: .init(size: 1, weight: .semibold), count: 4)
         return type
     }()
@@ -387,7 +390,7 @@ struct FilterFace: View {
                     }
                     Section("Text") {
                         if abs(textScale - 1) > 0.01 {
-                            let size = lightness.chosen.textSize ?? 15
+                            let size = lightness.chosen.textSize ?? 14
                             LabeledContent("Zoomed to \(textScale.formatted(.percent.precision(.fractionLength(0)))): \(size.formatted())-point text shows at \((size * textScale).rounded().formatted())") {
                                 Button("Actual size") { lightness.wantsActualSize.send() }
                             }
@@ -398,8 +401,8 @@ struct FilterFace: View {
                             Text("Dashes").tag(Typography.Bullet.dash)
                         }
                         Toggle("Folder above the title", isOn: look.showsPath)
-                        row("Title", look.titleSize, 19, 14...32)
-                        row("Text", look.textSize, 15, 12...24)
+                        row("Title", look.titleSize, 18, 14...32)
+                        row("Text", look.textSize, 14, 12...24)
                         row("Line height", look.lineHeight, 1.3, 1...1.6, step: 0.05)
                         Picker("Headings", selection: look.headings) {
                             Text("As in Settings").tag(LightLook.Headings.asSet)

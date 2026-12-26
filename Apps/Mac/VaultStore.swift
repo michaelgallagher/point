@@ -1449,6 +1449,11 @@ final class VaultStore: ObservableObject {
         .flatMap { try? JSONDecoder().decode(Typography.self, from: $0) } ?? .usual {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(typography), forKey: "noteTypography") }
     }
+    /// A note's title, and a tag's page's, in points.
+    @Published var noteTitleSize: Double = UserDefaults.standard.object(forKey: "noteTitleSize") as? Double ?? VaultStore.usualTitleSize {
+        didSet { UserDefaults.standard.set(noteTitleSize, forKey: "noteTitleSize") }
+    }
+    static let usualTitleSize = 18.0
     /// The type as notes are drawn: as set in Settings, with the look's marks.
     var noteTypography: Typography { LightLook.now.typography(from: typography) }
     /// The widest a note's text column gets, in points (Settings › Text). Wider windows

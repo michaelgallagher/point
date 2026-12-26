@@ -267,8 +267,8 @@ private struct TitleField: View {
     var body: some View {
         TextField("Title", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
-            // The title is 24pt for 15pt text, and follows the text size chosen.
-            .font(.system(size: (size ?? LightLook.now.titleSize(for: model.store.noteTypography)) * model.textScale, weight: .semibold,
+            // As set in Settings, at the window's zoom.
+            .font(.system(size: (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale, weight: .semibold,
                           design: isSerif ? .serif : .default))
             .lineLimit(1...3)
             .focused($isEditing)

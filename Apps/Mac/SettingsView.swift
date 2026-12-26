@@ -342,7 +342,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            TypographySettings(typography: $store.typography)
+            TypographySettings(typography: $store.typography, titleSize: $store.noteTitleSize)
             Section("Headings") {
                 Toggle("Leave out the date", isOn: $store.leavesDateOutOfHeadings)
                 Text("When a note’s name starts with its date and the line below shows it. The name itself doesn’t change.")
@@ -401,6 +401,26 @@ private struct ClipperKeySettings: View {
 /// weight and slant, each shown in its own style.
 private struct TypographySettings: View {
     @Binding var typography: Typography
+    @Binding var titleSize: Double
+    /// Each heading's points before the text's size was changed here; nil for one that's the
+    /// text's size. Forgotten once a heading's size is chosen.
+    @State private var ownPoints: [Double?]?
+
+    /// The text's size. Headings are kept as proportions of it, but shown here in points, so
+    /// one that differs from the text keeps its points; one the text's size stays the text's.
+    /// Larger text takes a heading up with it, and gives it back its own size on the way down.
+    private var bodySize: Binding<Double> {
+        Binding(get: { typography.bodySize }, set: { size in
+            var type = typography
+            let own = ownPoints ?? type.headings.indices.map { type.headings[$0].size == 1 ? nil : points($0).rounded() }
+            ownPoints = own
+            for (index, points) in own.enumerated() where type.headings.indices.contains(index) {
+                type.headings[index].size = points.map { max($0, size) / size } ?? 1
+            }
+            type.bodySize = size
+            typography = type
+        })
+    }
 
     var body: some View {
         Section("Body text") {
@@ -409,7 +429,7 @@ private struct TypographySettings: View {
                     Text("\(Int(typography.bodySize)) pt")
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
-                    Stepper("Size", value: $typography.bodySize, in: 10...28, step: 1)
+                    Stepper("Size", value: bodySize, in: 10...28, step: 1)
                         .labelsHidden()
                 }
             }
@@ -428,7 +448,18 @@ private struct TypographySettings: View {
                 .foregroundStyle(.secondary)
         }
 
-        Section("Headings") {
+        Section("Title and headings") {
+            LabeledContent {
+                HStack(spacing: 4) {
+                    Text("\(Int(titleSize)) pt")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    Stepper("Title size", value: $titleSize, in: 10...48, step: 1)
+                        .labelsHidden()
+                }
+            } label: {
+                Text("Note title").font(.system(size: titleSize, weight: .semibold)).lineLimit(1)
+            }
             ForEach(0..<6, id: \.self) { index in
                 LabeledContent {
                     HStack {
@@ -458,9 +489,13 @@ private struct TypographySettings: View {
         }
 
         Section {
-            LabeledContent("Body text and headings") {
-                Button("Restore defaults") { typography = .usual }
-                    .disabled(typography == .usual)
+            LabeledContent("Body text, title and headings") {
+                Button("Restore defaults") {
+                    ownPoints = nil
+                    typography = .usual
+                    titleSize = VaultStore.usualTitleSize
+                }
+                .disabled(typography == .usual && titleSize == VaultStore.usualTitleSize)
             }
         }
     }
@@ -470,6 +505,7 @@ private struct TypographySettings: View {
 
     private func setPoints(_ index: Int, _ points: Double) {
         let points = min(max(points.rounded(), 8), 60)
+        ownPoints = nil
         typography.headings[index].size = points / typography.bodySize
     }
 

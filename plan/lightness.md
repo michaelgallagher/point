@@ -49,7 +49,7 @@ Built 25 December, in debug builds only. **Debug › Lightness…** opens a pane
 
 How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes read `LightLook.now`. `LightLook.lighter` is the look Point has, and a release build always has it; `LightLook.today` is the one before, kept for debug builds to compare with.
 
-**Settled for `main`, 26 December:** 28-point rows, blue icons and counts, the slim bar with tabs in their rail, chips under the title, dashes, no folder above the title, a 19-point title over 15-point text at 1.3. Settings still says the text's size, line height, headings and the density; only what they start from changed. Sizes set before the lighter look aren't used, but are kept.
+**Settled for `main`, 26 December:** 28-point rows, blue icons and counts, the slim bar with tabs in their rail, chips under the title, dashes, no folder above the title, an 18-point title over 14-point text at 1.3, with headings of 18 and 16, then the text's size. Settings still says the text's size, line height, headings and the density, and now the title's size too (changing the text's leaves the title and larger headings at the points they had); only what they start from changed. Sizes set before the lighter look aren't used, but are kept.
 
 ## One shape
 

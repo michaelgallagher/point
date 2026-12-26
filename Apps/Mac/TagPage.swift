@@ -89,7 +89,7 @@ struct TagPage: View {
             }
             .font(PanePath.font)
             .padding(.leading, -PanePath.padding)
-            let size = LightLook.now.titleSize(for: store.noteTypography) * scale
+            let size = LightLook.now.titleSize(in: store) * scale
             HStack(alignment: .firstTextBaseline, spacing: size * 0.3) {
                 Image(systemName: "tag").font(.system(size: size * 0.8, weight: .medium)).foregroundStyle(.secondary).accessibilityHidden(true)
                 Text(tag).font(.system(size: size, weight: .semibold)).textSelection(.enabled)
