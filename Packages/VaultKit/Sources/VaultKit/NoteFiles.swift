@@ -75,7 +75,7 @@ public enum NoteFiles {
         let name = title.map { NoteNames.name(for: $0, text: text, typeProperty: typeProperty, created: created) } ?? NoteNames.untitledName(created: created)
         let url = availableNamedURL(for: name, in: folder, taken: taken)
         let body = title.map { NoteNames.settingTitle($0, in: text) } ?? text
-        try Data(body.utf8).write(to: url, options: .withoutOverwriting)
+        try FileIDs.create(Data(body.utf8), at: url)
         return url
     }
 
@@ -84,7 +84,7 @@ public enum NoteFiles {
         let title = sanitizedTitle(title)
         guard !title.isEmpty else { throw FileError.emptyTitle }
         let url = availableURL(for: title, in: folder)
-        try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+        try FileIDs.create(Data(text.utf8), at: url)
         return url
     }
 

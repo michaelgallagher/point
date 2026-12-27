@@ -262,7 +262,7 @@ public enum VaultImages {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let name = availableName(forNote: note.name, ext: ext, in: folder)
         let url = folder.appendingPathComponent(name)
-        try data.write(to: url, options: .withoutOverwriting)
+        try FileIDs.create(data, at: url)
         return image(named: name, in: folder, vault: root)
     }
 

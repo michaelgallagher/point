@@ -312,7 +312,7 @@ public enum WebImages {
                 taken.insert(name)
                 let url = folder.appendingPathComponent(name)
                 do {
-                    try download.data.write(to: url, options: .withoutOverwriting)
+                    try FileIDs.create(download.data, at: url)
                     saved[address] = VaultImages.image(named: name, in: folder, vault: root)
                 } catch CocoaError.fileWriteFileExists where attempts < 20 {
                     attempts += 1 // Made meanwhile (by iCloud, say): the next number.

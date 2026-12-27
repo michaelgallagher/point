@@ -86,7 +86,7 @@ public enum NoteWriter {
         var coordinationError: NSError?
         var writeError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &coordinationError) { url in
-            do { try Data(text.utf8).write(to: url, options: .withoutOverwriting) } catch { writeError = error }
+            do { try FileIDs.create(Data(text.utf8), at: url) } catch { writeError = error }
         }
         if let error = coordinationError ?? writeError { throw error }
     }
@@ -104,7 +104,7 @@ public enum NoteWriter {
         for number in 1...1_000 {
             let copy = number == 1 ? first : first.deletingLastPathComponent().appendingPathComponent("\(stem) \(number).md")
             do {
-                try data.write(to: copy, options: .withoutOverwriting)
+                try FileIDs.create(data, at: copy)
                 return copy
             } catch let error as CocoaError where error.code == .fileWriteFileExists {
                 continue

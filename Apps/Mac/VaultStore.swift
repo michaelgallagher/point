@@ -238,6 +238,7 @@ final class VaultStore: ObservableObject {
                 hasLookedForConflicts = true
                 surfaceConflicts(notes.filter(\.isDownloaded).map(\.url))
             }
+            lookForSharedFileIDs()
             forgetDeletedNotes()
             propertyTypes = PropertyTypes.load(vault: root) // Obsidian may have changed them.
             loadBookmarks() // The iPhone may have.
@@ -277,6 +278,7 @@ final class VaultStore: ObservableObject {
         watcher?.stop()
         conflictWatcher?.stop()
         hasLookedForConflicts = false
+        warnedOfSharedIDs = []
         root?.stopAccessingSecurityScopedResource()
         _ = url.startAccessingSecurityScopedResource()
         root = url
@@ -438,6 +440,34 @@ final class VaultStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
             await self?.reload()
+        }
+    }
+
+    // MARK: Notes iCloud takes for one another
+
+    /// The notes last warned of, not to say it again at each read of the vault.
+    private var warnedOfSharedIDs: [[Note.ID]] = []
+    private var lookingForSharedIDs: Task<Void, Never>?
+
+    /// Looks for notes with the same file ID (see `FileIDs`), after each full read of the vault:
+    /// iCloud syncs only one of them, and says nothing. Point doesn't make them, but another app
+    /// can. Said as an alert, naming them, as it means notes that are only on this Mac.
+    private func lookForSharedFileIDs() {
+        lookingForSharedIDs?.cancel()
+        guard let root else { return }
+        let notes = notes, generation = vaultGeneration
+        lookingForSharedIDs = Task { [weak self] in
+            let shared = await Task.detached(priority: .utility) { FileIDs.shared(among: notes, trashOf: root) }.value
+            guard let self, !Task.isCancelled, generation == vaultGeneration else { return }
+            let ids = shared.map { $0.map(\.id) }
+            guard ids != warnedOfSharedIDs else { return }
+            warnedOfSharedIDs = ids
+            guard !ids.isEmpty else { return }
+            let most = 8
+            Self.showProblem("Some notes aren’t syncing",
+                             detail: "iCloud takes these notes for the same file, so only one of each reaches your other devices. They’re all safe on this Mac. Don’t move, rename or delete them, or empty the trash, until it’s put right.\n\n"
+                                + ids.prefix(most).map { "• " + $0.map { String($0.dropLast(3)) }.joined(separator: "\n   and ") }.joined(separator: "\n")
+                                + (ids.count > most ? "\n\nAnd \(ids.count - most) more." : ""))
         }
     }
 
@@ -1265,7 +1295,7 @@ final class VaultStore: ObservableObject {
             let title = url.deletingPathExtension().lastPathComponent
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let text = Templates.dailyNoteText(title: title, in: root, settings: settings)
-            try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+            try FileIDs.create(Data(text.utf8), at: url)
             let id = String(url.resolvingSymlinksInPath().path.dropFirst(root.resolvingSymlinksInPath().path.count + 1))
             add(Note(id: id, url: url, title: title, modified: Date(), created: Date(), isDownloaded: true))
             return id
