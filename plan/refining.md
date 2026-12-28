@@ -85,7 +85,15 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 
 The branch `one-column` keeps what was built, unmerged: a pale tint, one left edge, larger titles, and People from A to Z with letters down the side. The one-column sidebar stays as it was, for narrow windows.
 
-**Worth keeping in mind for two columns:** the tint and the coloured icons, and People as everyone named, authors included, to answer "what have I read by…". Neither is planned.
+**Worth keeping in mind for two columns:** the tint and the coloured icons, and People as everyone named, authors included, to answer "what have I read by…". The tint isn't planned.
+
+**People, brought to the ordinary sidebar** (built 28 December, for Mike to try):
+- [ ] Sorted by how many notes name each, most first; or by name. From the list's sort button, or View › Sort People By.
+- [ ] By name, letters down the side to press or draw along, as on the branch.
+- [ ] Or by surname, in heavier type, with names written as they are. Read by the system's name parser, with its known slips caught; "de la Cruz" is under D. If some need putting right by hand, a `surname` property could do it: not built.
+- [ ] By name or surname, people are under their letters, and the letter stays at the top as the list scrolls, as months do.
+- [ ] What's plainly no one's name (organisations, websites) is in its own section after the people, which folds.
+- [ ] Filtered, the count is of people ("3 of 40 people"), not notes.
 
 ## 5. Search that lands, and small fixes
 
