@@ -65,7 +65,7 @@ How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes
 - **Corners run side by side:** a box inside another has the outer one's corner, less the gap between them. macOS draws the window (16) and its drop-downs (about 19), so 9 comes from those: a button in the slim bar is 6 in from the window's edge, which would give 10, but macOS's own selected row beside it has about 8, so 9 sits between. A drop-down's field and rows have 8, and are 11 in. Point's own panels work outwards: the palette is 17 (9 + 8), the search suggestions 13 (8 + 5). (`Corners` in `Apps/Mac/Lightness.swift`. 6 was tried first, and looked wrong in both places.)
 - **Text sits a point high in a highlight,** in tabs and in rows of words alone (notes, people): centred by its line's box, it reads low. A row with an icon or an arrow (folders, tags) stays in the middle, words and all: a shape off centre shows more. (`PaneTab.titleRaise`, used by both.)
 - **One × for every chip** (`ChipRemove`): in the chip's blue, on more of that blue when pointed at, its corners (5) running along the chip's (8, 3 away). A chip pointed at gets bluer too. Never grey over blue: it looked drab. The words in a chip with no symbol before them are a point high, as a tab's are.
-- **A chip is a tag, or a filter in use.** Pale blue with a thin blue outline, the same under a title, in the text, over a list, and in a list note's filters.
+- **A chip is a tag, or a filter in use.** A filter is pale blue with a thin blue outline, over a list and in a list note. A tag is the same shape in a warm grey, under a title and in the text (27 December: both were blue, and looked alike).
 - **A blue word is a link:** people, other notes.
 - **A grey word is something to press:** a filter not in use, a menu. It's shaded when pointed at.
 
@@ -104,9 +104,7 @@ Hide first, delete later. Hidden so far: the folder above a title, and the shape
 
 To keep: filters, tags, people, coloured list items, list notes, tables, earlier versions, daily copies.
 
-**Properties,** likewise:
-- One quiet line, as built.
-- The line shows the date and people; the rest shows when the header is pointed at.
+**Properties:** built as a card that folds into a line. See [Properties](properties.md).
 
 ## Doubted, so not next
 
@@ -134,4 +132,4 @@ To keep: filters, tags, people, coloured list items, list notes, tables, earlier
 **After a big macOS update**
 - Measure again what's matched to macOS 27's own: the corners of the window (16) and its drop-downs (19), the selected row's corner (about 8), and the 24-point rows in menus.
 
-**Then** filters and properties, from the ideas above.
+**Then** filters, from the ideas above.
