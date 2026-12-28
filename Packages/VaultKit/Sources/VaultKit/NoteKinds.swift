@@ -19,7 +19,8 @@ import Foundation
 /// offered for new notes, but is still known: `type` offers it, and its symbol shows.
 /// A kind can also say how its notes look in note lists: `detail`, the properties whose
 /// values show under the title (the first that has any), and `read`, the property whose
-/// absence marks a note unread.
+/// absence marks a note unread. And `properties`, whether they start `"open"` under its title or
+/// `"folded"` into a line (without it, open for a type whose template has many).
 /// Nothing here is written into notes beyond `type` itself, so other apps read them as before.
 public struct NoteKinds: Sendable, Equatable {
     public struct Kind: Codable, Sendable, Equatable, Identifiable {
@@ -38,17 +39,20 @@ public struct NoteKinds: Sendable, Equatable {
         /// The property that says a note of this kind has been read (`read`): while it isn't
         /// set, note lists mark the note unread.
         public var read: String?
+        /// Whether its notes' properties start `open` or `folded` (see `PropertyFolding`).
+        public var properties: String?
 
         public var id: String { name }
 
         public init(name: String, symbol: String? = nil, folder: String? = nil, templates: [String]? = nil,
-                    detail: [String]? = nil, read: String? = nil) {
+                    detail: [String]? = nil, read: String? = nil, properties: String? = nil) {
             self.name = name
             self.symbol = symbol
             self.folder = folder
             self.templates = templates
             self.detail = detail
             self.read = read
+            self.properties = properties
         }
 
         /// Its symbol, or a plain page.

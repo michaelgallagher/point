@@ -9,31 +9,57 @@ struct PropertyChipsTests {
         PropertyChips(try #require(Frontmatter.parse("---\n\(yaml)\n---\nText")), title: title, order: order ?? self.order, prompts: prompts, asks: asks)
     }
 
-    @Test func followsTheNotesOwnOrderWithItsTagsApart() throws {
+    @Test func saysWhatANoteIsThenFollowsItsOwnOrderWithItsTagsApart() throws {
         let found = try chips("role: Chair\ntags: [housing]\npeople: [Sam Lee]\ntype: Meeting\ndate: 2026-12-18")
-        #expect(found.facts.map(\.key) == ["role", "people", "date"])
+        #expect(found.facts.map(\.key) == ["type", "role", "people", "date"])
         #expect(found.tags?.property?.values == ["housing"])
         #expect(found.chips.allSatisfy { !$0.isPrompt })
-        #expect(found.rest.map(\.key) == ["type"])
+        #expect(found.rest.isEmpty)
         #expect(found.missing.isEmpty)
     }
 
-    @Test func asksForWhatIsThereAndEmptyAndOffersTheRest() throws {
+    @Test func namesOneOrTwoEmptyOnesAndCountsMore() throws {
         let found = try chips("type: Meeting\ndate: 2026-12-18\ntags:")
-        #expect(found.facts.map(\.key) == ["date"])
-        #expect(found.tags?.isPrompt == true)
+        #expect(found.facts.map(\.key) == ["type", "date"])
+        #expect(found.tags?.isPrompt == true && found.emptyCount == 0)
         #expect(found.missing == ["people"])
-        let many = try chips("a:\nb:\nc:\nd:", order: ["a", "b", "c", "d"], prompts: ["a", "b", "c", "d"])
-        #expect(many.facts.map(\.key) == ["a", "b", "c"] && many.rest.map(\.key) == ["d"])
-        // A note that doesn't say what it is can be asked, though its type isn't in the line.
+        // Whatever its type expects, or with no type at all.
+        let any = try chips("social:\ncreated:\nstatus: draft", order: [], prompts: [])
+        #expect(any.facts.map(\.key) == ["social", "created", "status"])
+        #expect(any.facts.map(\.isPrompt) == [true, true, false])
+        let many = try chips("a: 1\nb:\nc:\ntags:", order: [], prompts: [])
+        #expect(many.facts.map(\.key) == ["a"] && many.tags == nil)
+        #expect(many.emptyCount == 3 && many.firstEmpty == "b")
+        // A note that doesn't say what it is can be asked.
         #expect(try chips("created: 2026-12-01", asks: ["type"]).facts.map(\.id) == ["type"])
     }
 
-    @Test func leavesRecordsTheTitleAndEmptyOnesToTheList() throws {
-        let found = try chips("title: planning\ncreated: 2026-12-01\nupdated: 2026-12-02\nsocial:\nstatus: draft", order: [], prompts: [])
+    @Test func leavesRecordsAndTheTitleToTheCard() throws {
+        let found = try chips("title: planning\ncreated: 2026-12-01\nupdated: 2026-12-02\nstatus: draft", order: [], prompts: [])
         #expect(found.chips.map(\.key) == ["status"])
-        #expect(found.rest.count == 4)
-        #expect(try chips("title: Another name", order: [], prompts: []).chips.map(\.key) == ["title"])
+        #expect(found.rest.count == 3)
+        #expect(try chips("title: Another name", order: [], prompts: []).chips.isEmpty)
+    }
+
+    @Test func saysANoteIsUnreadApartFromWhatsEmpty() throws {
+        func reading(_ yaml: String) throws -> PropertyChips {
+            PropertyChips(try #require(Frontmatter.parse("---\n\(yaml)\n---\n")), title: "", readKey: "read")
+        }
+        let empty = try reading("format: Book\nauthor:\ntags:\nread:")
+        #expect(empty.unread?.key == "read" && empty.emptyCount == 0)
+        #expect(empty.facts.map(\.key) == ["format", "author"])
+        #expect(try reading("format: Book").unread?.property == nil)
+        #expect(try reading("format: Book").unread != nil)
+        let read = try reading("format: Book\nread: 2026-12-10")
+        #expect(read.unread == nil && read.facts.map(\.key) == ["format", "read"])
+    }
+
+    @Test func theCardHasEveryPropertyFromWhatItIsToWhenItWasMade() throws {
+        let note = try #require(Frontmatter.parse("---\ncreated: 2026-12-01\ntype: Media\ntitle: small repairs\ndescription: Short\nauthor:\nupdated:\naliases: [SR]\n---\n"))
+        let card = PropertyChips.Card(note, title: "Small repairs")
+        #expect(card.rows.map(\.key) == ["type", "author", "aliases"])
+        #expect(card.dates.map(\.key) == ["created", "updated"])
+        #expect(PropertyChips.Card(note, title: "Repairs").rows.map(\.key).prefix(2) == ["type", "title"])
     }
 
     @Test func aDescriptionOrElseAShortVersionIsTheLineUnderTheTitle() throws {
@@ -87,5 +113,53 @@ struct UpdatedStampTests {
         #expect(stamped("---\nupdated: YYYY-MM-DD\n---\nNew", saved: "---\nupdated: YYYY-MM-DD\n---\nOld") == nil)
         #expect(stamped("---\ntype: A\n---\nNew", saved: "---\ntype: A\n---\nOld") == nil)
         #expect(stamped("New", saved: "Old") == nil)
+    }
+}
+
+struct PropertyFoldingTests {
+    private let kinds = NoteKinds(kinds: [.init(name: "Media"), .init(name: "Meeting"), .init(name: "Recipe", properties: "open"), .init(name: "Post", properties: "folded")])
+    private let templates = ["media": (1...8).map(String.init), "meeting": ["type", "date"], "post": (1...9).map(String.init)]
+
+    @Test func startsOpenForTypesWithManyOrThatSaySo() {
+        var folding = PropertyFolding()
+        folding.setStarts(kinds, templates: templates)
+        #expect(["media", "Meeting", "Recipe", "Post", "", "Other"].map(folding.isOpen) == [true, false, true, false, false, false])
+    }
+
+    @Test func remembersAChoiceUntilTheStartChanges() throws {
+        var folding = PropertyFolding()
+        folding.setStarts(kinds, templates: templates)
+        folding.choose(false, for: "Media")
+        folding.choose(true, for: "Meeting")
+        folding = try JSONDecoder().decode(PropertyFolding.self, from: JSONEncoder().encode(folding))
+        #expect(!folding.isOpen("media") && folding.isOpen("Meeting"))
+        folding.setStarts(kinds, templates: templates)
+        #expect(!folding.isOpen("Media"))
+        folding.setStarts(NoteKinds(kinds: [.init(name: "Media", properties: "folded")]), templates: [:])
+        #expect(!folding.isOpen("Media"))
+        folding.choose(true, for: "Media")
+        folding.setStarts(NoteKinds(kinds: [.init(name: "Media", properties: "open")]), templates: [:])
+        folding.choose(false, for: "Media")
+        #expect(!folding.isOpen("Media"))
+    }
+}
+
+struct PropertyEntryTests {
+    @Test func readsANameWithOrWithoutItsValue() {
+        #expect(PropertyEntry(" pub ") == PropertyEntry("pub") && PropertyEntry("pub").value == nil)
+        let both = PropertyEntry("published: 2019")
+        #expect(both.name == "published" && both.value == "2019")
+        #expect(PropertyEntry("published:").value == nil)
+        let link = PropertyEntry("https://example.org/a:b")
+        #expect(link.name == "source" && link.value == "https://example.org/a:b")
+        #expect(PropertyEntry("source: https://example.org").value == "https://example.org")
+    }
+
+    @Test func givesValuesOfTheRightType() {
+        #expect(PropertyEntry.values("a, #b", as: .tags) == ["a", "b"])
+        #expect(PropertyEntry.values("soon", as: .number) == nil)
+        #expect(PropertyEntry.values("soon", as: .date) == nil)
+        #expect(PropertyEntry.values("today", as: .date, now: PropertyDate.parse("2026-12-10")!.date) == ["2026-12-10"])
+        #expect(["4", "true", "2026-12-10", "Sam"].map(PropertyEntry.type) == [.number, .checkbox, .date, .text])
     }
 }

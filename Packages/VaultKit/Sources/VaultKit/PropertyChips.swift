@@ -1,9 +1,9 @@
 import Foundation
 
-/// A note's properties as its header has them: a line of facts under the title (who, when,
-/// where it's from), and its tags as chips. Both follow the note's own order. What's kept for the
-/// record (`created`), the type, what repeats the title and what's empty are left out (`rest`),
-/// to show when they're asked for.
+/// A note's properties as its header has them: a line of facts under the title (what it is, then
+/// who, when, where it's from, in the note's own order), and its tags as chips. What's kept for
+/// the record (`created`) and the title are left out (`rest`): the card, which is the line
+/// unfolded, has them (`Card`). What's empty is never hidden: one or two are named, more are counted.
 public struct PropertyChips: Equatable, Sendable {
     public struct Chip: Equatable, Sendable, Identifiable {
         /// The note's own spelling, or the template's for one it lacks.
@@ -23,7 +23,13 @@ public struct PropertyChips: Equatable, Sendable {
     public var facts: [Chip]
     /// The note's tags, or a prompt for them.
     public var tags: Chip?
-    /// What the header leaves out, in the note's order.
+    /// How many are empty, when there are too many to name.
+    public var emptyCount = 0
+    /// The first of those, where the card opens for them.
+    public var firstEmpty: String?
+    /// What says the note's been read, when it hasn't: its own property, or the one to give it.
+    public var unread: Chip?
+    /// What the line leaves out, in the note's order.
     public var rest: [Frontmatter.Property]
     /// What its type expects and it doesn't have, to offer when adding one.
     public var missing: [String]
@@ -33,7 +39,8 @@ public struct PropertyChips: Equatable, Sendable {
 
     /// Kept by Point and the clipper, or for finding the note, not read each time.
     static let recordKeeping: Set<String> = ["created", "updated", "modified", "cssclasses", "aliases", "alias"]
-    static let mostPrompts = 3
+    /// The most empty properties to name, not count.
+    static let mostNamed = 2
     public static let tagsKey = "tags"
     /// A sentence or two, too long for the line of facts: shown on its own under the title.
     public static let description = "description"
@@ -46,27 +53,36 @@ public struct PropertyChips: Equatable, Sendable {
 
     /// - Parameters:
     ///   - order: the type's properties, in its template's order.
-    ///   - prompts: which of those to ask for: in place, for one the note has with nothing in
-    ///     it, else among `missing`.
+    ///   - prompts: which of those to offer when the note lacks them (`missing`).
     ///   - typeKey: the property that says what type a note is.
     ///   - asks: asked for whether or not the note has them (a note with none, for its type).
-    public init(_ frontmatter: Frontmatter, title: String, order: [String] = [], prompts: [String] = [], typeKey: String = "type", asks: [String] = []) {
+    ///   - readKey: the property that says a note of its type has been read: empty, it's `unread`,
+    ///     not something to fill in.
+    public init(_ frontmatter: Frontmatter, title: String, order: [String] = [], prompts: [String] = [], typeKey: String = "type", asks: [String] = [], readKey: String? = nil) {
         let wanted = Set((prompts + asks).map { $0.lowercased() })
         let present = Set(frontmatter.properties.map { $0.key.lowercased() })
-        let descriptionKey = Self.description(in: frontmatter)?.key.lowercased()
+        let descriptionID = Self.description(in: frontmatter)?.id, readKey = readKey?.lowercased()
+        let empty = frontmatter.properties.filter { $0.id != descriptionID && $0.key.lowercased() != readKey && Self.isEmpty($0) }
+        let namesEmpty = empty.count <= Self.mostNamed
         var facts = asks.filter { !present.contains($0.lowercased()) }.map { Chip(key: $0, property: nil, isPrompt: true) }
-        var tags: Chip?, rest: [Frontmatter.Property] = [], asked = facts.count
+        var tags: Chip?, rest: [Frontmatter.Property] = []
         for property in frontmatter.properties {
             let key = property.key.lowercased(), isEmpty = Self.isEmpty(property)
-            let isLeftOut = key == descriptionKey || (key == typeKey.lowercased() && !asks.contains { $0.lowercased() == key }) || Self.isRecord(property, title: title)
-            if isLeftOut || (isEmpty && (!wanted.contains(key) || asked >= Self.mostPrompts)) || (key == Self.tagsKey && tags != nil) {
+            if key == readKey, isEmpty {
+                unread = Chip(key: property.key, property: property, isPrompt: true)
+                continue
+            }
+            let isLeftOut = property.id == descriptionID || (key == Self.tagsKey && tags != nil)
+                || (isEmpty ? !namesEmpty : key == "title" || Self.isRecord(property))
+            if isLeftOut {
                 rest.append(property)
                 continue
             }
-            if isEmpty { asked += 1 }
             let chip = Chip(key: property.key, property: property, isPrompt: isEmpty)
-            if key == Self.tagsKey { tags = chip } else { facts.append(chip) }
+            if key == Self.tagsKey { tags = chip } else if key == typeKey.lowercased(), property.occurrence == 1 { facts.insert(chip, at: 0) } else { facts.append(chip) }
         }
+        if let readKey, !present.contains(readKey) { unread = Chip(key: readKey, property: nil, isPrompt: true) }
+        if !namesEmpty { (emptyCount, firstEmpty) = (empty.count, empty.first?.id) }
         (self.facts, self.tags, self.rest) = (facts, tags, rest)
         missing = order.filter { wanted.contains($0.lowercased()) && !present.contains($0.lowercased()) }
     }
@@ -76,14 +92,32 @@ public struct PropertyChips: Equatable, Sendable {
     }
 
     /// YAML inside YAML, which only the text can edit.
-    static func isNested(_ property: Frontmatter.Property) -> Bool {
+    public static func isNested(_ property: Frontmatter.Property) -> Bool {
         !property.isList && property.values.isEmpty && property.range.length > property.key.utf16.count + 3
     }
 
-    private static func isRecord(_ property: Frontmatter.Property, title: String) -> Bool {
-        let key = property.key.lowercased()
-        if recordKeeping.contains(key) || isNested(property) { return true }
-        return key == "title" && property.values.first?.caseInsensitiveCompare(title) == .orderedSame
+    private static func isRecord(_ property: Frontmatter.Property) -> Bool {
+        recordKeeping.contains(property.key.lowercased()) || isNested(property)
+    }
+
+    /// All of a note's properties, as the card under its title has them, a row each: what the
+    /// note is, then its own in its order, then when it was made and changed.
+    public struct Card: Equatable, Sendable {
+        public var rows: [Frontmatter.Property] = []
+        /// The last of them: `created`, `updated`.
+        public var dates: [Frontmatter.Property] = []
+
+        /// (Its description has a line of its own, under the title, and a `title` that's the
+        /// note's own name says nothing new.)
+        public init(_ frontmatter: Frontmatter, title: String, typeKey: String = "type") {
+            let descriptionID = PropertyChips.description(in: frontmatter)?.id
+            let kept: Set<String> = ["created", "updated", "modified"]
+            for property in frontmatter.properties where property.id != descriptionID {
+                let key = property.key.lowercased()
+                if key == "title", property.values.first?.caseInsensitiveCompare(title) == .orderedSame { continue }
+                if kept.contains(key) { dates.append(property) } else if key == typeKey.lowercased(), property.occurrence == 1 { rows.insert(property, at: 0) } else { rows.append(property) }
+            }
+        }
     }
 
     /// Where a property being added goes among a note's own, to keep the template's order: just
