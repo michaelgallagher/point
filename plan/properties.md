@@ -39,5 +39,7 @@ Part of [the plan](../PLAN.md).
 - **Gone:** the ⋯ pop-out and the Add Property window.
 
 **A list note (decided 27 December, Mike):** what's about the note comes first (the card, bookmarks, the recall line), then a gap, then the filters right on top of their table. The filters look as they did. Framing the list in a box, and putting the filters in its bar, were sketched and turned down.
+- Lines of filters are 7 points apart, and filters on a line 6, which looks even (28 December). The same over the notes list.
+- **Its headings over its rows (fixed 28 December):** a long list opened with its bar and headings drawn down over the rows, until the note was scrolled. The header starts out 2,000 points tall, and a list taller than that was centred in it for a moment, so the headings were held down from the wrong place. The header now always starts from its top, and the headings are placed again when anything above the list changes height, not only as the note scrolls (`ListStick.moved`). (Placing them again without keeping the header at the top wasn't enough: one opening in three still went wrong.)
 
 **Unchanged:** the reader's own header, and the iPhone.
