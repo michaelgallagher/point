@@ -557,20 +557,6 @@ enum DebugSnapshots {
             }),
             ("0-shortcuts", { model.isShowingShortcuts = true }),
             ("0b-shortcuts-closed", { model.isShowingShortcuts = false }),
-            ("0d-add-property", {
-                // The Add Property window, drawn offscreen.
-                let host = NSHostingView(rootView: AddPropertySheet().environmentObject(model))
-                host.frame = NSRect(origin: .zero, size: host.fittingSize)
-                let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
-                window.isReleasedWhenClosed = false // Closed by hand below, and kept by this code.
-                window.contentView = host
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
-                    host.cacheDisplay(in: host.bounds, to: rep)
-                    try? rep.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("0d-add-property.png"))
-                    window.close()
-                }
-            }),
             ("0c-settings", {
                 // Settings, drawn offscreen (an app in the background can't open its window).
                 let host = NSHostingView(rootView: SettingsView().environmentObject(model.store))
@@ -2217,9 +2203,8 @@ final class FrameLog: NSObject {
         let text = model.selectedNote.flatMap { try? String(contentsOf: $0.url, encoding: .utf8) } ?? ""
         Trace.mark("topics in the file: \(TopicSuggester.topics(in: Frontmatter.parse(text)).count), \(Frontmatter.parse(text)?.properties.map(\.key) ?? [])")
     case "chip": NotificationCenter.default.post(name: .init("PointDebugChip"), object: rest)
-    case "adding": // The Add property window: "open", what it understands itself, or "picture <file>".
+    case "adding": // The card's last row: "open", or what it understands itself.
         if rest == "open" { NotificationCenter.default.post(name: .pointAddProperty, object: model) }
-        else if rest.hasPrefix("picture ") { DebugSnapshots.save(model.window?.attachedSheet, to: URL(fileURLWithPath: String(rest.dropFirst(8)))) }
         else { NotificationCenter.default.post(name: .init("PointDebugAdding"), object: rest) }
     case "rings": // Which views in the open popover would draw a focus ring, and which has the keyboard.
         if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {

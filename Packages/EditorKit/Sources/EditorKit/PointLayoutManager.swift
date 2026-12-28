@@ -472,7 +472,7 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
         }
     }
 
-    /// A tag's background: fully rounded, in the system highlight colour.
+    /// A tag's background: a chip, or fully rounded.
     private func drawTagPill(for range: NSRange, storage: NSTextStorage, container: NSTextContainer, origin: CGPoint) {
         guard theme.typography.tagShape != .word else { return }
         let glyphs = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
@@ -498,17 +498,16 @@ final class PointLayoutManager: NSLayoutManager, NSLayoutManagerDelegate {
             }
             let box = CGRect(x: (rect.minX + 1).rounded(), y: top, width: (rect.width - 2).rounded(), height: bottom - top)
             let corner = ChipLook.cornerRadius(height: box.height)
-            ChipLook.fill.setFill()
+            ChipLook.tag.withAlphaComponent(ChipLook.fill).setFill()
             PlatformBezierPath(roundedRect: box, xRadius: corner, yRadius: corner).fill()
-            ChipLook.outline.setStroke()
+            ChipLook.tag.withAlphaComponent(ChipLook.tagOutline).setStroke()
             let outline = PlatformBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: corner - 0.5, yRadius: corner - 0.5)
             outline.lineWidth = 1
             outline.stroke()
             return
         }
-        // The highlight colour, a quarter of the way towards the page colour, so pills stay light.
-        let fill = PlatformColor.selectedTextBackgroundColor.blended(withFraction: 0.25, of: .textBackgroundColor) ?? .selectedTextBackgroundColor
-        fill.setFill()
+        // (A little stronger than a chip's, with no outline to help it.)
+        ChipLook.tag.withAlphaComponent(0.16).setFill()
         PlatformBezierPath(roundedRect: rect, xRadius: height / 2, yRadius: height / 2).fill()
     }
 

@@ -74,7 +74,8 @@ struct ListPanel: View {
 
         }
         .font(.callout)
-        .padding(.top, 4)
+        // Further from the note's properties than its filters are from its table.
+        .padding(.top, 20)
         .padding(.bottom, 10)
         .onChange(of: list.query) { _ in shownCount = Self.firstRows }
         .onChange(of: found) { found in
@@ -284,7 +285,7 @@ struct ListFilters: View {
 
     /// A token's height (a bar button's, at the callout size), and the room between the
     /// tokens and the bar.
-    static let tokenHeight: CGFloat = (tokenFontSize * 2).rounded(), barGap: CGFloat = 18
+    static let tokenHeight: CGFloat = (tokenFontSize * 2).rounded(), barGap: CGFloat = 10
     /// The tokens' text size: the callout size they're drawn in.
     static var tokenFontSize: CGFloat { NSFont.preferredFont(forTextStyle: .callout).pointSize }
 

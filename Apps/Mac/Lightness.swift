@@ -47,7 +47,7 @@ struct LightLook: Hashable, Codable, Sendable {
     /// The title's size, at the usual text scale. (Nil: 24 for 15-point text.)
     var titleSize: Double?
     var tags = Typography.TagShape.pill
-    /// People and tags in blue, or in grey with the rest.
+    /// People (and tags, as words) coloured, or in grey with the rest.
     var colorsProperties = true
     /// (Nil: from Settings, as is the line height.)
     var textSize: Double?
@@ -71,7 +71,7 @@ struct LightLook: Hashable, Codable, Sendable {
     /// each line's own spacing, as today.)
     var headerGap: CGFloat? { tags == .pill ? nil : 8 }
     static let headerLine: CGFloat = 20
-    /// A tag's chip or a filter's, clear of both the bar's buttons (28) and marks in the text (19).
+    /// A filter's chip (a tag's is a little shorter: `TagChip.height`), clear of both the bar's buttons (28) and marks in the text (19).
     static let chipHeight: CGFloat = 22
 
     static let today = LightLook()
@@ -208,29 +208,31 @@ struct ChipShape: InsettableShape {
     }
 }
 
-/// A chip's fill and outline, in SwiftUI: as a tag has in a note's text.
+/// A chip's fill and outline, in SwiftUI: a filter's, or a tag's as it has in a note's text.
 struct ChipFace: View {
     /// For a filter that leaves notes out: paler.
     var isFaint = false
     /// Pointed at: more of its own blue, as grey over it looked drab.
     var isLit = false
+    /// A tag's, not a filter's.
+    var isTag = false
+    private var tint: Color { isTag ? TagChip.tint : .accentColor }
 
     var body: some View {
         ZStack {
-            ChipShape(isPill: false).fill(Color(nsColor: ChipLook.fill))
-            ChipShape(isPill: false).fill(Color.accentColor.opacity(isLit || ChipRemove.showsHovers ? 0.07 : 0))
-            ChipShape(isPill: false).strokeBorder(Color(nsColor: ChipLook.outline), lineWidth: 1)
+            ChipShape(isPill: false).fill(tint.opacity(ChipLook.fill))
+            ChipShape(isPill: false).fill(tint.opacity(isLit || ChipRemove.showsHovers ? 0.07 : 0))
+            ChipShape(isPill: false).strokeBorder(tint.opacity(isTag ? ChipLook.tagOutline : ChipLook.filterOutline), lineWidth: 1)
         }
         .opacity(isFaint ? 0.6 : 1)
     }
 }
 
-/// The × that takes a tag or a filter away, the same on every chip: in the chip's blue, on more
+/// The × that takes a tag or a filter away, the same on every chip: in the chip's colour, on more
 /// of it when pointed at, its corners running along the chip's. At the chip's end, with its room.
 struct ChipRemove: View {
     static let size: CGFloat = 16
-    static let trailing: CGFloat = (LightLook.chipHeight - size) / 2
-    static let room: CGFloat = size + trailing
+    static let room: CGFloat = size + (LightLook.chipHeight - size) / 2
     #if DEBUG
     /// `-PointShowHovers YES`: chips and their × as when pointed at, for a picture.
     static let showsHovers = UserDefaults.standard.bool(forKey: "PointShowHovers")
@@ -241,23 +243,26 @@ struct ChipRemove: View {
     let help: String
     /// On a grey chip, or a paler one, it's grey too.
     var isBlue = true
+    var tint = Color.accentColor
+    /// The chip's.
+    var height = LightLook.chipHeight
     let action: () -> Void
     @State private var isOver = false
 
     var body: some View {
-        let isLit = isOver || Self.showsHovers
+        let isLit = isOver || Self.showsHovers, trailing = (height - Self.size) / 2
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(isBlue ? AnyShapeStyle(Color.accentColor) : isLit ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .foregroundStyle(isBlue ? AnyShapeStyle(tint) : isLit ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .frame(width: Self.size, height: Self.size)
                 .background {
-                    RoundedRectangle(cornerRadius: ChipLook.cornerRadius(height: LightLook.chipHeight) - Self.trailing, style: .continuous)
-                        .fill(isBlue ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.1))
+                    RoundedRectangle(cornerRadius: ChipLook.cornerRadius(height: height) - trailing, style: .continuous)
+                        .fill(isBlue ? tint.opacity(0.2) : Color.primary.opacity(0.1))
                         .opacity(isLit ? 1 : 0)
                 }
-                .padding(.trailing, Self.trailing)
-                .frame(height: LightLook.chipHeight)
+                .padding(.trailing, trailing)
+                .frame(height: height)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -386,7 +391,7 @@ struct FilterFace: View {
                     }
                     Section("Properties") {
                         tagShape("Tags under the title", look.tags)
-                        Toggle("People and tags in blue", isOn: look.colorsProperties)
+                        Toggle("People in blue", isOn: look.colorsProperties)
                     }
                     Section("Text") {
                         if abs(textScale - 1) > 0.01 {

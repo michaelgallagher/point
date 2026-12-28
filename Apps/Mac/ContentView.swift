@@ -5,7 +5,6 @@ import VaultKit
 struct ContentView: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var store: VaultStore
-    @State private var isAddingProperty = false
     @ObservedObject private var widths = Widths.shared
 
     /// The sidebar and the notes, in the window's own split view (see `SidebarSplitController`).
@@ -202,14 +201,6 @@ struct ContentView: View {
         }
         .sheet(item: $model.showingVersions) { note in
             EarlierVersionsSheet(note: note)
-        }
-        .sheet(isPresented: $isAddingProperty) {
-            AddPropertySheet()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .pointAddProperty)) { notification in
-            // Only the window that asked.
-            guard notification.object as AnyObject? === model, model.selectedNote != nil else { return }
-            isAddingProperty = true
         }
     }
 }

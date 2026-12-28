@@ -285,6 +285,54 @@ final class EditorSession: NSObject, ObservableObject {
     /// a moment, as the properties stand in for the frontmatter's text.
     @Published private(set) var revealedProperty: String?
 
+    /// Whether this note's properties are unfolded into the card, for now, where its type's
+    /// start folded.
+    @Published var unfoldsProperties = false
+    /// The row the card is to go to: a property, by its name or ID, or `addsProperty` for the last.
+    @Published var askedProperty: String?
+    /// The choice property whose choices are being edited, while that sheet shows.
+    @Published var editingChoices: String?
+    static let addsProperty = "+"
+
+    /// Whether the properties are being opened or folded now, by hand: only then does their box
+    /// grow or shrink, with the text below in step. (Not as notes are switched.)
+    private(set) var isFoldingProperties = false
+    private var foldings = 0
+    static let foldingTime = 0.2
+
+    /// Makes a change that opens the properties or folds them, animated unless motion's reduced.
+    func foldingProperties(_ change: () -> Void) {
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            isFoldingProperties = true
+            foldings += 1
+            let folding = foldings
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.foldingTime + 0.1) { [weak self] in
+                if self?.foldings == folding { self?.isFoldingProperties = false }
+            }
+        }
+        change()
+    }
+
+    /// Unfolds the properties, at one of them.
+    func unfoldProperties(at place: String?) {
+        askedProperty = place
+        guard !unfoldsProperties else { return }
+        foldingProperties { unfoldsProperties = true }
+    }
+
+    /// Scrolls to the note's title. (Its text runs under the window's bar, so the top is above zero.)
+    private func showTop() {
+        guard let scrollView = textView?.enclosingScrollView else { return }
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: -scrollView.contentInsets.top))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
+    /// The same from anywhere in the note (a command), with its top in sight.
+    func addProperty() {
+        showTop()
+        unfoldProperties(at: Self.addsProperty)
+    }
+
     /// Once the note's text is in its view (loading puts the cursor back at the top).
     private func applyPendingReveal() {
         guard textView != nil, let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
@@ -317,7 +365,7 @@ final class EditorSession: NSObject, ObservableObject {
         }
         if range.location < textView.bodyStart {
             let key = Frontmatter.parse(textView.string)?.properties.first { NSLocationInRange(range.location, $0.range) }?.key
-            textView.scroll(.zero)
+            showTop()
             revealedProperty = key
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                 if self?.revealedProperty == key { self?.revealedProperty = nil }
@@ -696,11 +744,11 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// Sets a property, as an undoable edit to the note's text.
     /// One the note lacks goes where `order`, its type's properties, has it, or last.
-    func setProperty(_ key: String, to values: [String], isList: Bool, order: [String] = []) {
+    func setProperty(_ key: String, to values: [String], isList: Bool, order: [String] = [], keepsEmpty: Bool = false) {
         guard let textView else { return }
         if let frontmatter, !order.isEmpty, !frontmatter.properties.contains(where: { $0.key == key }) {
             // Emptied before it was ever filled in: nothing to write.
-            guard !values.isEmpty else { return }
+            guard !values.isEmpty || keepsEmpty else { return }
             if let place = PropertyChips.place(for: key, in: frontmatter, order: order), place < frontmatter.properties.count {
                 let ns = textView.string as NSString
                 let added = frontmatter.edit(setting: key, to: values, isList: isList)
@@ -717,6 +765,8 @@ final class EditorSession: NSObject, ObservableObject {
         }
         let edit = frontmatter?.edit(setting: key, to: values, isList: isList)
             ?? Frontmatter.edit(adding: key, values: values, isList: isList)
+        // (As it is already: no step to undo.)
+        if NSMaxRange(edit.0) <= (textView.string as NSString).length, (textView.string as NSString).substring(with: edit.0) == edit.1 { return }
         textView.applyEdit(replacing: edit.0, with: edit.1)
     }
 

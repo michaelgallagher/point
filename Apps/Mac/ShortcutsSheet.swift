@@ -46,7 +46,7 @@ struct ShortcutsSheet: View {
         ]),
         ("Window", [
             (.commands([.toggleNoteList]), "Show or hide the sidebar"),
-            (.commands([.showProperties]), "Show other properties"),
+            (.commands([.showProperties]), "Show or fold properties"),
             (.commands([.showMarkdown]), "Show Markdown"),
             (.commands([.showInvisibles]), "Show invisible characters"),
             (.commands([.readerMode]), "Read a clip, or edit it"),

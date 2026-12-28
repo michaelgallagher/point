@@ -118,7 +118,36 @@ private struct NoteHeader: View {
     /// Counts up as Tab leaves the title, for the chips to take the keyboard.
     @State private var chipEntries = 0
     private var showsChips: Bool {
-        isBare || shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID)
+        isBare || showsCardAlone || shownFrontmatter != nil && !model.showsMarkdown(inPane: paneID)
+    }
+
+    /// A property's being added to a note that shows none (an empty note, or a list with only its own).
+    private var showsCardAlone: Bool {
+        session.unfoldsProperties && shownFrontmatter == nil && !isBare && !model.showsMarkdown(inPane: paneID)
+    }
+
+    /// Whether the note's properties are the card, or folded into a line. Nil when it shows none.
+    private var isUnfolded: Bool? {
+        guard let shown = shownFrontmatter, !model.showsMarkdown(inPane: paneID) else { return nil }
+        return session.unfoldsProperties || model.store.opensProperties(of: shown)
+    }
+
+    /// The arrow beside the title. A note unfolded only for now folds; else it's for its type.
+    private func toggleProperties() {
+        guard let isUnfolded else { return }
+        let isOpen = model.store.opensProperties(of: shownFrontmatter)
+        session.askedProperty = nil
+        session.foldingProperties {
+            session.unfoldsProperties = false
+            if isUnfolded == isOpen { model.store.setOpensProperties(!isOpen, of: shownFrontmatter) }
+        }
+    }
+
+    /// Adds a property from a command: in the card, which reading and Markdown don't have.
+    private func addProperty() {
+        if isReading { reader.toggleEditing(session.note.id) }
+        if model.showsMarkdown(inPane: paneID) { model.toggleMarkdown(inPane: paneID) }
+        session.addProperty()
     }
 
     /// Has no properties to show, so it's offered some. (Not an empty note, which is offered
@@ -132,7 +161,19 @@ private struct NoteHeader: View {
     private var isReading: Bool { reader.isReading(session.note.id, showsMarkdown: model.showsMarkdown(inPane: paneID)) }
 
     var body: some View {
-        if isReading { readingHeader } else { writingHeader }
+        Group {
+            if isReading { readingHeader } else { writingHeader }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .pointToggleProperties)) { note in
+            // (One left and still kept hears this too: both would fold, or fold and unfold.)
+            if session.isShowing, note.userInfo?["pane"] as? VaultModel.NotePane.ID == paneID { toggleProperties() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .pointAddProperty)) { note in
+            // Only the side being worked on, in the window that asked.
+            guard session.isShowing, note.object as AnyObject? === model, model.panes.indices.contains(model.activePane), model.panes[model.activePane].id == paneID,
+                  model.selectedNote?.id == session.note.id else { return }
+            addProperty()
+        }
     }
 
     /// Whether the line above the title shows: the note's folders.
@@ -168,7 +209,7 @@ private struct NoteHeader: View {
     }
 
     private var writingHeader: some View {
-        let subject = model.store.subject(of: session.note)
+        let subject = model.store.subject(of: session.note), list = ListDefinition(frontmatter: session.frontmatter), isList = list != nil
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 3) {
                 // Where it is, above it: the folders, each a button (the first's text in line
@@ -180,7 +221,10 @@ private struct NoteHeader: View {
                 }
                 // Its file name, which can be edited here to rename the note.
                 TitleField(note: session.note, model: model, toText: { session.focusText() }, dayBelow: dayBelow,
-                           toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } })
+                           toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } },
+                           arrow: isUnfolded.map { isOpen in
+                               PropertiesArrow(isOpen: isOpen, type: model.store.noteType(of: shownFrontmatter), turns: session.isFoldingProperties, action: toggleProperties)
+                           })
                 if !model.showsMarkdown(inPane: paneID), model.describing == session.note.id || DescriptionField.property(of: session.frontmatter) != nil {
                     DescriptionField(session: session, model: model)
                         .padding(.top, 1)
@@ -188,7 +232,7 @@ private struct NoteHeader: View {
             }
             .padding(.top, showsPath ? 10 : 16)
             // (In Markdown mode the text is next, with its own room above it.)
-            .padding(.bottom, model.showsMarkdown(inPane: paneID) ? 0 : !isBare && shownFrontmatter == nil ? 12 : 2)
+            .padding(.bottom, model.showsMarkdown(inPane: paneID) ? 0 : !isBare && !isList && shownFrontmatter == nil ? 12 : 2)
             .padding(.leading, 5) // Lines up with the text, which is inset a little.
             .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
             .padding(.horizontal, 28)
@@ -197,22 +241,23 @@ private struct NoteHeader: View {
             if let frontmatter = shownFrontmatter, !model.showsMarkdown(inPane: paneID) {
                 PropertiesStrip(frontmatter: frontmatter, session: session, paneID: paneID, entries: chipEntries)
             }
-            if isBare {
-                PropertyChipsRow(frontmatter: session.frontmatter ?? .none, session: session, entries: chipEntries, isBare: true)
+            if isBare || showsCardAlone {
+                NoteProperties(frontmatter: shownFrontmatter ?? .none, session: session, store: model.store, entries: chipEntries, isBare: true)
                     .font(.body)
-                    .padding(.top, 4)
+                    .padding(.top, 8)
                     .padding(.bottom, 8)
                     .padding(.leading, 5)
                     .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
                     .padding(.horizontal, 28)
                     .frame(maxWidth: .infinity)
             }
-            if let list = ListDefinition(frontmatter: session.frontmatter) {
-                ListPanel(list: list, session: session, model: model, store: model.store, paneID: paneID)
-            }
             if shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) {
                 BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
                 if subject == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true) }
+            }
+            // After all that's about the note itself, and apart from it: its filters are the table's.
+            if let list {
+                ListPanel(list: list, session: session, model: model, store: model.store, paneID: paneID)
             }
             if offersTemplates, session.isEmpty {
                 TemplateChoices(session: session)
@@ -252,6 +297,8 @@ private struct TitleField: View {
     var dayBelow: String?
     /// Where Tab goes: the properties, or the text.
     var toNext: (() -> Void)?
+    /// Just after the title: folds and unfolds the properties.
+    var arrow: PropertiesArrow?
     /// Reading: the title's size before text scaling, and its face.
     var size: Double?
     var isSerif = false
@@ -264,12 +311,33 @@ private struct TitleField: View {
 
     private func rest() { (draft, isWhole) = (shown, false) }
 
+    private var font: Font {
+        // As set in Settings, at the window's zoom.
+        .system(size: (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale, weight: .semibold, design: isSerif ? .serif : .default)
+    }
+
     var body: some View {
+        if let arrow {
+            // Its room is always kept, at the title's end; where it goes in that is by the title's
+            // own width, drawn again unseen, as a field takes all there is.
+            field
+                .padding(.trailing, 24)
+                .overlay(alignment: .topLeading) {
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(draft.isEmpty ? "Title" : draft).font(font).lineLimit(1).hidden().accessibilityHidden(true)
+                        arrow.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale * 0.34 }
+                        Spacer(minLength: 0)
+                    }
+                }
+        } else {
+            field
+        }
+    }
+
+    private var field: some View {
         TextField("Title", text: $draft, axis: .vertical)
             .textFieldStyle(.plain)
-            // As set in Settings, at the window's zoom.
-            .font(.system(size: (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale, weight: .semibold,
-                          design: isSerif ? .serif : .default))
+            .font(font)
             .lineLimit(1...3)
             .focused($isEditing)
             .onSubmit {
@@ -333,7 +401,7 @@ private struct NoteHeaderHost: View {
     var body: some View {
         NoteHeader(session: session, model: model, paneID: paneID, offersTemplates: offersTemplates)
             .environmentObject(model)
-            // No SwiftUI animation inside: the editor moves the text and reveals the header
+            // No SwiftUI animation inside but the properties' box (`NoteProperties`): the editor moves the text and reveals the header
             // together (see `HeaderHeightAnimator`), and the two animating apart look like a jump.
             .transaction { $0.animation = nil }
             .fixedSize(horizontal: false, vertical: true)
@@ -361,6 +429,15 @@ private final class HeaderHeightAnimator: NSObject {
 
     init(textView: MarkdownTextView) {
         self.textView = textView
+    }
+
+    /// Straight there: a step of an animation of the header's own.
+    func follow(_ height: CGFloat) {
+        guard let textView else { return }
+        timer?.invalidate()
+        timer = nil
+        textView.headerViewMinimumHeight = 0
+        textView.headerHeight = height
     }
 
     func move(to height: CGFloat) {
@@ -602,8 +679,9 @@ private struct EditorView: NSViewRepresentable {
         textView.alphaValue = 0
         let header = InNoteHostingView(rootView: NoteHeaderHost(
             session: session, model: model, paneID: paneID, offersTemplates: offersTemplates,
-            onHeight: { [weak textView, animator = HeaderHeightAnimator(textView: textView)] height in
-                animator.move(to: height)
+            onHeight: { [weak textView, weak session, animator = HeaderHeightAnimator(textView: textView)] height in
+                // The properties' box grows and shrinks itself: the text goes with it, step by step.
+                if session?.isFoldingProperties == true { animator.follow(height) } else { animator.move(to: height) }
                 // Scrolled back once the text is below the header, where it'll stay.
                 if let scroll = place?.scroll {
                     textView?.scroll(to: scroll)

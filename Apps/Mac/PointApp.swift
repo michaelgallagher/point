@@ -383,8 +383,8 @@ struct AppCommands: Commands {
                 }
             }
             Divider()
-            // What the line under its title leaves out.
-            Button("Show Other Properties") { model?.toggleProperties() }
+            // Under its title: a row for each, or folded into a line.
+            Button("Show or Fold Properties") { model?.toggleProperties() }
                 .shortcut(.showProperties, in: shortcuts)
                 .disabled(model?.selectedNote == nil)
             // For the side being worked on: the other side of a split keeps its own.

@@ -290,6 +290,7 @@ final class VaultStore: ObservableObject {
         settings = ObsidianSettings.load(vault: url)
         propertyTypes = PropertyTypes.load(vault: url)
         pointTypes = PointTypes.load(vault: url)
+        loadFolding(for: url)
         loadKinds()
         topicTree = TopicTree()
         topicsByNote = [:]
@@ -2373,7 +2374,40 @@ final class VaultStore: ObservableObject {
             }
             return found
         }.value
-        if root == self.root, kinds == self.kinds, found != kindProperties { kindProperties = found }
+        guard root == self.root, kinds == self.kinds else { return }
+        if found != kindProperties { kindProperties = found }
+        changeFolding { $0.setStarts(kinds, templates: found) }
+    }
+
+    /// Whether each type's properties start as a card under the title, or folded into a line.
+    /// Kept on this Mac for each vault, with how each type starts, so the first note shown
+    /// doesn't change as the templates are read.
+    @Published private(set) var propertyFolding = PropertyFolding()
+
+    private static func foldingKey(_ root: URL) -> String { "propertyFolding." + vaultKey(root) }
+
+    private func loadFolding(for root: URL) {
+        propertyFolding = UserDefaults.standard.data(forKey: Self.foldingKey(root)).flatMap { try? JSONDecoder().decode(PropertyFolding.self, from: $0) } ?? PropertyFolding()
+    }
+
+    private func changeFolding(_ change: (inout PropertyFolding) -> Void) {
+        var new = propertyFolding
+        change(&new)
+        guard let root, new != propertyFolding else { return }
+        propertyFolding = new
+        UserDefaults.standard.set(try? JSONEncoder().encode(new), forKey: Self.foldingKey(root))
+    }
+
+    /// What type a note says it is, as it's written.
+    func noteType(of frontmatter: Frontmatter?) -> String {
+        frontmatter?.properties.first { isNoteTypeProperty($0.key) }?.values.first ?? ""
+    }
+
+    func opensProperties(of frontmatter: Frontmatter?) -> Bool { propertyFolding.isOpen(noteType(of: frontmatter)) }
+
+    /// Unfolds the properties of every note of this one's type, or folds them, from now on.
+    func setOpensProperties(_ isOpen: Bool, of frontmatter: Frontmatter?) {
+        changeFolding { $0.choose(isOpen, for: noteType(of: frontmatter)) }
     }
 
     /// The properties of a note's kind in order, and those to ask for when it lacks them: its

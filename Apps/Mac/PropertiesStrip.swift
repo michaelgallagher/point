@@ -2,24 +2,23 @@ import IndexKit
 import SwiftUI
 import VaultKit
 
-/// A note's frontmatter under its title: a line of facts and its tags (`PropertyChipsRow`), what
-/// it leaves out in a pop-out from its "…"; then what the note's related to. (Renaming properties
-/// and putting them in another order is done in the text, in Markdown mode.)
+/// A note's frontmatter under its title: its properties (`NoteProperties`), then what the note's
+/// related to. (Renaming properties and putting them in another order is done in the text, in
+/// Markdown mode.)
 struct PropertiesStrip: View {
     @EnvironmentObject private var model: VaultModel
     let frontmatter: Frontmatter
     @ObservedObject var session: EditorSession
     /// The side it's on, for opening what came before it there.
     let paneID: VaultModel.NotePane.ID
-    /// Counts up as Tab leaves the title, for the chips to take the keyboard.
+    /// Counts up as Tab leaves the title, for the properties to take the keyboard.
     let entries: Int
-    @State private var showsRest = false
 
     static let chevronWidth: CGFloat = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: LightLook.now.headerGap ?? 8) {
-            PropertyChipsRow(frontmatter: frontmatter, session: session, entries: entries, showsRest: $showsRest)
+            NoteProperties(frontmatter: frontmatter, session: session, store: model.store, entries: entries)
 
             if let key = frontmatter.repeatedKeys.first {
                 Label("“\(key)” is here more than once, so Obsidian can’t read these properties. Remove one in either app.",
@@ -33,14 +32,109 @@ struct PropertiesStrip: View {
             if model.store.subject(of: session.note) == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID) }
         }
         .font(.body)
-        .onReceive(NotificationCenter.default.publisher(for: .pointToggleProperties)) { notification in
-            if notification.userInfo?["pane"] as? VaultModel.NotePane.ID == paneID { showsRest.toggle() }
-        }
-        .padding(.top, 4) // (Nothing below: the text has its own room above it.)
+        .padding(.top, 8) // (Nothing below: the text has its own room above it.)
         .padding(.leading, 5) // Lines up with the title and the text, which are inset a little.
         .frame(maxWidth: model.store.textColumnWidth, alignment: .leading)
         .padding(.horizontal, 28)
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// The line or the card, whichever is shown; and as one becomes the other, as tall as it's got
+/// between the two.
+private struct FoldingLayout: Layout {
+    struct IsCard: LayoutValueKey { static let defaultValue = false }
+
+    /// How tall each was last. The one that's gone isn't among the views laid out any more, and
+    /// it's what the box grows or shrinks from.
+    final class Heights: @unchecked Sendable { var card: CGFloat?, line: CGFloat? }
+
+    /// 0 folded, 1 open.
+    var openness: CGFloat
+    let heights: Heights
+
+    var animatableData: CGFloat {
+        get { openness }
+        set { openness = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let asked = ProposedViewSize(width: proposal.width, height: nil)
+        let card = subviews.last { $0[IsCard.self] }?.sizeThatFits(asked), line = subviews.last { !$0[IsCard.self] }?.sizeThatFits(asked)
+        let width = proposal.width ?? max(card?.width ?? 0, line?.width ?? 0)
+        guard let open = card?.height ?? heights.card ?? line?.height, let folded = line?.height ?? heights.line ?? card?.height else {
+            return CGSize(width: width, height: 0)
+        }
+        return CGSize(width: width, height: folded + (open - folded) * openness)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let asked = ProposedViewSize(width: bounds.width, height: nil)
+        for view in subviews {
+            view.place(at: bounds.origin, proposal: asked)
+            // (Kept here, at the width it's shown at, not as it's asked about other widths.)
+            if view[IsCard.self] { heights.card = view.sizeThatFits(asked).height } else { heights.line = view.sizeThatFits(asked).height }
+        }
+    }
+}
+
+/// A note's properties, in a box: a card with a row for each, or the card folded into a line of
+/// facts and tags. Which it starts as goes by the note's type (`PropertyFolding`).
+struct NoteProperties: View {
+    let frontmatter: Frontmatter
+    @ObservedObject var session: EditorSession
+    @ObservedObject var store: VaultStore
+    let entries: Int
+    /// A note with nothing to show: it's asked for its type.
+    var isBare = false
+    @StateObject private var topics = TopicSuggester()
+    @StateObject private var people = PeopleSuggester()
+
+    /// What the tags are worked out from anew: another note, its text arriving, or a new title.
+    private struct TopicsKey: Hashable {
+        let note: Note.ID, title: String, isLoaded: Bool
+    }
+
+    @State private var heights = FoldingLayout.Heights()
+
+    /// The box's corner, as a note's card on a tag's page, and from its edges to a row's shading,
+    /// the same all round, with the corner that follows the box's.
+    private static let corner: CGFloat = 10, inset: CGFloat = 5
+    static let rowCorner = corner - inset
+    /// What's arriving fades in, and what it replaces goes at once: the two together are a smudge.
+    private static let arriving = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+
+    var body: some View {
+        let isOpen = session.unfoldsProperties || !isBare && store.opensProperties(of: frontmatter)
+        let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
+        FoldingLayout(openness: isOpen ? 1 : 0, heights: heights) {
+            if isOpen {
+                PropertyCard(frontmatter: frontmatter, session: session, topics: topics, people: people, entries: entries)
+                    .layoutValue(key: FoldingLayout.IsCard.self, value: true)
+                    .transition(Self.arriving)
+            } else {
+                PropertyChipsRow(frontmatter: frontmatter, session: session, topics: topics, people: people, entries: entries, isBare: isBare)
+                    // (Its words where the card's first row has them.)
+                    .padding(.horizontal, PropertyCard.inset)
+                    .padding(.vertical, PropertyCard.room + (PropertyCard.line - LightLook.headerLine) / 2)
+                    .transition(Self.arriving)
+            }
+        }
+        .padding(Self.inset)
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(Color(nsColor: .separatorColor)).allowsHitTesting(false) }
+        // As wide as the text, which is in from its column a little at both sides.
+        .padding(.trailing, 5)
+        // (The header has no animation but this: see `NoteHeaderHost`. The text keeps in step.)
+        .animation(session.isFoldingProperties ? .easeOut(duration: EditorSession.foldingTime) : nil, value: isOpen)
+        .task(id: TopicsKey(note: session.note.id, title: session.note.title, isLoaded: session.isLoaded)) {
+            async let tags: Void = topics.work(out: session, store: store)
+            async let names: Void = people.work(out: session, store: store)
+            _ = await (tags, names)
+        }
+        .sheet(isPresented: Binding(get: { session.editingChoices != nil }, set: { if !$0 { session.editingChoices = nil } })) {
+            if let key = session.editingChoices { ChoicesSheet(key: key) }
+        }
     }
 }
 
@@ -332,7 +426,8 @@ private struct FieldSuggestions: ViewModifier {
     func body(content: Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             content
-            SuggestionChips(suggestions: suggestions, highlighted: highlighted, pick: pick)
+            // (Not there at all with none: its spacing made a row taller while it was edited.)
+            if !suggestions.isEmpty { SuggestionChips(suggestions: suggestions, highlighted: highlighted, pick: pick) }
         }
     }
 }
@@ -404,6 +499,17 @@ private struct SuggestionKeys: ViewModifier {
     }
 }
 
+/// For a value being edited in its row of the card, not in a pop-out: what to do when it's
+/// finished with Return, and when the keyboard goes elsewhere.
+struct RowEditing {
+    var done: () -> Void
+    var left: () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var rowEditing: RowEditing?
+}
+
 /// Text, or a number, in a field: Return or clicking away saves it.
 private struct TextValue: View {
     @EnvironmentObject private var model: VaultModel
@@ -423,13 +529,17 @@ private struct TextValue: View {
     @State private var suggested: [String] = []
     @State private var highlight = SuggestionHighlight()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.rowEditing) private var row
 
     private var displayed: String { property.values.joined(separator: ", ") }
 
     var body: some View {
         // A web address stays an ordinary field, to select and edit (in the link colour while
         // it isn't being edited), with the arrow notes put after web links, which opens it.
-        if let shownLink = link(displayed), let url = shownLink.url {
+        // (In a row, it's here only to be edited: the row shows it otherwise.)
+        if row != nil {
+            field
+        } else if let shownLink = link(displayed), let url = shownLink.url {
             let address = field.foregroundStyle(isFocused ? Color.primary : Color(nsColor: .linkColor))
             let open = Button { NSWorkspace.shared.open(url) } label: {
                 Image(systemName: "arrow.up.right.circle")
@@ -514,12 +624,13 @@ private struct TextValue: View {
             .focused($isFocused)
             .onSubmit {
                 commit()
-                dismiss()
+                if let row { row.done() } else { dismiss() }
             }
             .onChange(of: isFocused) { focused in
                 if !focused {
                     isEditing = false
                     commit()
+                    row?.left()
                 }
             }
             .onAppear {
@@ -627,6 +738,7 @@ private struct TokenEditor: View {
     @State private var matches: [String] = []
     @State private var highlight = SuggestionHighlight()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.rowEditing) private var row
 
     var body: some View {
         // The field fills the rest of its line, so a click anywhere beside the tokens goes
@@ -680,7 +792,7 @@ private struct TokenEditor: View {
             .onAppear { DispatchQueue.main.async { isFocused = true } }
             .onDisappear { add() }
             .onSubmit {
-                if draft.trimmingCharacters(in: .whitespaces).isEmpty { dismiss() } else { add() }
+                if !draft.trimmingCharacters(in: .whitespaces).isEmpty { add() } else if let row { row.done() } else { dismiss() }
             }
             .onChange(of: draft) { text in
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
@@ -690,6 +802,7 @@ private struct TokenEditor: View {
             .onChange(of: isFocused) { focused in
                 if !focused { add() }
                 match()
+                if !focused { row?.left() }
             }
             .onChange(of: items) { _ in match() }
         if #available(macOS 14, *) {
@@ -738,6 +851,8 @@ struct PropertyFlow: Layout {
     /// Views kept together: if they don't all fit in what's left of a row, they start the next.
     /// The view before them is what parts them from the rest, put out of sight if they do.
     var together: Range<Int>?
+    /// Something wider than the whole flow is measured again at its width, for its text to wrap.
+    var wrapsWide = false
 
     /// Each view's size, measured once a layout pass rather than in each step of it (a text
     /// field is slow to measure, and the strip is laid out anew for each note opened).
@@ -750,6 +865,7 @@ struct PropertyFlow: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) -> CGSize {
+        wrap(&cache, subviews, in: proposal.width)
         let rows = arrange(cache, width: proposal.width ?? .infinity)
         let width = rows.map { $0.width }.max() ?? 0
         let height = rows.map(\.height).reduce(0, +) + (lineSpacing ?? spacing) * CGFloat(max(rows.count - 1, 0))
@@ -757,6 +873,7 @@ struct PropertyFlow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout [CGSize]) {
+        wrap(&cache, subviews, in: bounds.width)
         var y = bounds.minY
         for row in arrange(cache, width: bounds.width) {
             var x = bounds.minX
@@ -771,6 +888,15 @@ struct PropertyFlow: Layout {
                 x += cache[index].width + spacing
             }
             y += row.height + (lineSpacing ?? spacing)
+        }
+    }
+
+    /// (Of those already wrapped, too: the width may have changed.)
+    private func wrap(_ cache: inout [CGSize], _ subviews: Subviews, in width: CGFloat?) {
+        guard wrapsWide, let width, width > 0, width < .infinity else { return }
+        for index in subviews.indices {
+            let whole = subviews[index].sizeThatFits(.unspecified)
+            cache[index] = whole.width > width ? subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)) : whole
         }
     }
 
