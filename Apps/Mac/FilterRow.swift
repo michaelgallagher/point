@@ -301,7 +301,7 @@ struct FilterRow: View {
             return !(FilterText.reading(term).map { shown.contains($0.property) } ?? false)
         }
         HStack(alignment: .top, spacing: 6) {
-            ChipFlowLayout(spacing: 6, lineSpacing: 6) {
+            ChipFlowLayout(spacing: 6, lineSpacing: FilterChip.lineSpacing) {
                 if tracks { UnreadPill() }
                 ForEach(offered, id: \.self) { PropertyPill(property: $0) }
                 ForEach(others, id: \.self) { FilterChip(term: $0) }

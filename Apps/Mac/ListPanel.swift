@@ -76,7 +76,7 @@ struct ListPanel: View {
         }
         .font(.callout)
         // Further from the note's properties than its filters are from its table.
-        .padding(.top, 20)
+        .padding(.top, 22)
         .padding(.bottom, 10)
         .onChange(of: list.query) { _ in shownCount = Self.firstRows }
         .onChange(of: found) { found in
@@ -244,7 +244,7 @@ struct ListFilters: View {
             if tokens == 0 {
                 Text("Every note in the vault")
                     .foregroundStyle(.secondary)
-                    .frame(height: Self.tokenHeight)
+                    .frame(height: Self.tokenLine)
             } else if tokens > 1 {
                 Button(list.matchesAny ? "Any of" : "All of") {
                     var changed = list; changed.matchesAny.toggle(); write(changed)
@@ -252,7 +252,7 @@ struct ListFilters: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(.secondary)
                 .pointingHand()
-                .frame(height: Self.tokenHeight)
+                .frame(height: Self.tokenLine)
                 .help(list.matchesAny ? "Notes meeting any of these: click for all" : "Notes meeting all of these: click for any")
             }
             tokenChips
@@ -260,7 +260,7 @@ struct ListFilters: View {
                             systemImage: tokens == 0 ? "plus" : "line.3.horizontal.decrease") {
                 sheet = tokens == 0 ? .add : .edit
             }
-            .frame(height: Self.tokenHeight)
+            .frame(height: Self.tokenLine)
         }
     }
 
@@ -286,7 +286,9 @@ struct ListFilters: View {
 
     /// A token's height (a bar button's, at the callout size), and the room between the
     /// tokens and the bar.
-    static let tokenHeight: CGFloat = (tokenFontSize * 2).rounded(), barGap: CGFloat = 10
+    static let tokenHeight: CGFloat = (tokenFontSize * 2).rounded(), barGap: CGFloat = 12
+    /// A line of tokens: no taller than they are, so lines are evenly apart (see `FilterChip.lineSpacing`).
+    static var tokenLine: CGFloat { LightLook.now.isOneShape ? FilterChip.height : tokenHeight }
     /// The tokens' text size: the callout size they're drawn in.
     static var tokenFontSize: CGFloat { NSFont.preferredFont(forTextStyle: .callout).pointSize }
 
@@ -586,7 +588,7 @@ private struct ChipLabel: View {
         .padding(.leading, BarTextButtonStyle.padding)
         // The × has room of its own: a little less beyond it.
         .padding(.trailing, remove == nil ? BarTextButtonStyle.padding : LightLook.now.isOneShape ? 0 : 4)
-        .frame(height: LightLook.now.isOneShape ? FilterChip.height : ListFilters.tokenHeight)
+        .frame(height: ListFilters.tokenLine)
         .background {
             // One of its filters: as one in use over a list is.
             let isPointedAt = isHovered && open != nil && !isOverRemove
@@ -621,7 +623,7 @@ private struct AddFilterButton: View {
             ListFilters.barLabel(title, systemImage: systemImage, fontSize: ListFilters.tokenFontSize)
                 .foregroundStyle(isHovered ? .primary : .secondary)
                 .padding(.horizontal, BarTextButtonStyle.padding)
-                .frame(height: LightLook.now.isOneShape ? FilterChip.height : ListFilters.tokenHeight)
+                .frame(height: ListFilters.tokenLine)
                 .overlay(shape.strokeBorder(Color.primary.opacity(isHovered ? 0.4 : 0.18), lineWidth: 1))
                 .contentShape(shape)
         }
@@ -900,11 +902,12 @@ struct ListResults: View {
 /// Lays its views out in rows, wrapping as they fill the width.
 private struct ListFlow: Layout {
     var spacing: CGFloat = 6
+    var lineSpacing = FilterChip.lineSpacing
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let rows = arrange(subviews.map { $0.sizeThatFits(.unspecified) }, width: proposal.width ?? .infinity)
         let width = rows.map(\.width).max() ?? 0
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(rows.count - 1, 0))
+        let height = rows.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(rows.count - 1, 0))
         return CGSize(width: proposal.width ?? width, height: height)
     }
 
@@ -917,7 +920,7 @@ private struct ListFlow: Layout {
                 subviews[index].place(at: CGPoint(x: x, y: y + (row.height - sizes[index].height) / 2), proposal: ProposedViewSize(sizes[index]))
                 x += sizes[index].width + spacing
             }
-            y += row.height + spacing
+            y += row.height + lineSpacing
         }
     }
 
