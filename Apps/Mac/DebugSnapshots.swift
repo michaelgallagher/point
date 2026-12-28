@@ -64,6 +64,7 @@ enum DebugSnapshots {
             }
         }
         safetyIfAsked(for: model)
+        leftNoteIfAsked(for: model)
         shortcutTestIfAsked(for: model)
         tabTestIfAsked(for: model)
         tabTimingIfAsked(for: model)
@@ -1610,6 +1611,86 @@ enum DebugSnapshots {
                     }
                 }
             }
+        }
+    }
+
+    /// `-PointLeftNoteTest <another note's ID>`: goes from the note open at launch to that one and
+    /// back, as the first note's editor can be kept after it's left, then sends the note each
+    /// command. Only the editor on screen may do them, and a note that's closed is changed in its
+    /// file. The first editor is held on to, so there's always one left, unless
+    /// `-PointLeftNoteFree YES`. Each step is noted in the trace.
+    private static func leftNoteIfAsked(for model: VaultModel) {
+        guard let other = UserDefaults.standard.string(forKey: "PointLeftNoteTest") else { return }
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            Trace.mark("left note test: \(ok ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        }
+        func count(_ word: String, in text: String?) -> Int { (text ?? "").components(separatedBy: word).count - 1 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+            guard let id = model.selection, id != other, let note = model.note(id), model.note(other) != nil else { return check("notes found", false) }
+            @MainActor func editors(showing: Bool) -> [EditorSession] {
+                EditorSession.live.allObjects.filter { $0.note.id == id && $0.debugTextView != nil && ($0.debugTextView?.window != nil) == showing }
+            }
+            func file() -> String { (try? String(contentsOf: note.url, encoding: .utf8)) ?? "<none>" }
+            func post(_ name: Notification.Name, _ info: [String: Any]) {
+                NotificationCenter.default.post(name: name, object: model, userInfo: info.merging(["noteID": id]) { $1 })
+            }
+            let template = FileManager.default.temporaryDirectory.appendingPathComponent("left-note-\(UUID().uuidString).md")
+            @MainActor func apply(_ text: String) {
+                try? Data(text.utf8).write(to: template)
+                model.applyTemplate(at: template, to: id)
+                try? FileManager.default.removeItem(at: template)
+            }
+            var held: [Any] = []
+            if !UserDefaults.standard.bool(forKey: "PointLeftNoteFree") {
+                for editor in editors(showing: true) { held += [editor, editor.debugTextView as Any] }
+            }
+            let steps: [@MainActor () -> Void] = [
+                { model.selection = other },
+                {
+                    let all = EditorSession.live.allObjects.filter { $0.note.id == id }
+                    Trace.mark("left note test: holding \(held.count / 2); in memory \(all.count), \(all.filter { $0.debugTextView != nil }.count) with their text")
+                    check("note left", editors(showing: true).isEmpty)
+                    check("a note that's left isn't taken as open", EditorSession.editing(id) == nil)
+                    apply("Closedword\n")
+                    check("template goes in the closed note's file", count("Closedword", in: file()) == 1)
+                    EditorSession.reveal(NSRange(location: 0, length: 0), in: id)
+                    check("a place to show waits for the note", EditorSession.hasPendingReveal(in: id))
+                },
+                { model.selection = id },
+                {
+                    let kept = editors(showing: false), before = kept.map(\.debugText)
+                    Trace.mark("left note test: \(kept.count) kept, \(editors(showing: true).count) on screen")
+                    guard let shown = editors(showing: true).first else { return check("note on screen", false) }
+                    check("the place was shown", !EditorSession.hasPendingReveal(in: id))
+                    check("commands go to the one on screen", EditorSession.editing(id) === shown)
+                    apply("Templateword\n")
+                    post(.pointInsertText, ["text": "Insertword\n"])
+                    post(.pointSetProperty, ["key": "leftprop", "values": ["Propword"], "isList": false])
+                    post(.pointAddTag, ["tag": "lefttag"])
+                    for word in ["Templateword", "Insertword", "Propword", "lefttag"] { check("\(word) once on screen", count(word, in: shown.debugText) == 1) }
+                    check("the ones kept are untouched", kept.map(\.debugText) == before)
+                },
+                {},
+                {
+                    let shown = editors(showing: true).first
+                    for word in ["Closedword", "Templateword", "Insertword", "Propword", "lefttag"] { check("\(word) once in the file", count(word, in: file()) == 1, "\(count(word, in: file()))") }
+                    check("file is as on screen", shown?.debugText == file())
+                    check("no banner", shown?.conflict == nil && shown?.saveProblem == nil)
+                    model.selection = other
+                },
+                {
+                    let copies = ((try? FileManager.default.contentsOfDirectory(atPath: note.url.deletingLastPathComponent().path)) ?? []).filter { $0.contains("(conflict ") }
+                    check("no conflict copy", copies.isEmpty, copies.joined(separator: ", "))
+                    held = []
+                    Trace.mark("left note test: done")
+                },
+            ]
+            @MainActor func run(_ index: Int) {
+                guard index < steps.count else { return }
+                steps[index]()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { run(index + 1) }
+            }
+            run(0)
         }
     }
 

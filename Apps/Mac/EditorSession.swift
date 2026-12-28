@@ -245,6 +245,11 @@ final class EditorSession: NSObject, ObservableObject {
 
     /// The note's text view, for reader mode's notes panel, which splices into it.
     var readerTextView: MarkdownTextView? { textView }
+    /// Whether it's on screen. One left for another note can be kept for a while, and still hears
+    /// commands meant for the note, which may be open again in a new one: it must do none of them.
+    var isShowing: Bool { textView?.window != nil }
+    /// Whether it does the note's commands: it's on screen, and its file is still there.
+    private var takesCommands: Bool { isShowing && !isReleased }
     /// The note's text as it is now.
     var readerText: String? { textView?.string ?? (isLoaded ? initialText : nil) }
 
@@ -287,7 +292,7 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     @objc private func revealFromNotification(_ notification: Notification) {
-        guard notification.userInfo?["note"] as? Note.ID == note.id, isLoaded, textView != nil,
+        guard notification.userInfo?["note"] as? Note.ID == note.id, isLoaded, isShowing,
               let place = Self.pendingReveals.removeValue(forKey: note.id) else { return }
         show(place)
     }
@@ -611,7 +616,7 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     @objc private func insertText(_ notification: Notification) {
-        guard !isReleased, let text = notification.userInfo?["text"] as? String, let textView,
+        guard takesCommands, let text = notification.userInfo?["text"] as? String, let textView,
               notification.userInfo?["noteID"] as? String == note.id else { return }
         textView.insertText(text, replacementRange: textView.selectedRange())
         textView.window?.makeFirstResponder(textView)
@@ -620,7 +625,7 @@ final class EditorSession: NSObject, ObservableObject {
     /// A template applied to this note: its properties merged into the note's (rather than a
     /// second block pasted at the cursor), and its body inserted at the cursor. One step to undo.
     @objc private func applyTemplate(_ notification: Notification) {
-        guard !isReleased, let rendered = notification.userInfo?["text"] as? String, let textView,
+        guard takesCommands, let rendered = notification.userInfo?["text"] as? String, let textView,
               notification.userInfo?["noteID"] as? String == note.id else { return }
         let application = Templates.merge(rendered, into: textView.string)
         // The body goes at the cursor, or after the frontmatter if the cursor is in it.
@@ -650,9 +655,9 @@ final class EditorSession: NSObject, ObservableObject {
 
     // MARK: Web images
 
-    /// The editor a note is open in, if it's open.
+    /// The editor a note is open in, if it's open (on screen, not one left and still kept).
     static func editing(_ id: Note.ID) -> EditorSession? {
-        live.allObjects.first { $0.note.id == id && $0.textView != nil && !$0.isReleased }
+        live.allObjects.first { $0.note.id == id && $0.takesCommands }
     }
 
     /// The note's text as it is in the editor, unsaved edits and all.
@@ -675,7 +680,7 @@ final class EditorSession: NSObject, ObservableObject {
     /// A Format menu command chosen in the palette, for this note: the editor takes the
     /// keyboard back and does it to the selection it had.
     @objc private func editorCommand(_ notification: Notification) {
-        guard !isReleased, let textView, notification.userInfo?["noteID"] as? String == note.id,
+        guard takesCommands, let textView, notification.userInfo?["noteID"] as? String == note.id,
               let name = notification.userInfo?["action"] as? String else { return }
         textView.window?.makeFirstResponder(textView)
         NSApp.sendAction(NSSelectorFromString(name), to: textView, from: nil)
@@ -743,20 +748,20 @@ final class EditorSession: NSObject, ObservableObject {
     }
 
     @objc private func writeListFromNotification(_ notification: Notification) {
-        guard !isReleased, notification.userInfo?["noteID"] as? String == note.id,
+        guard takesCommands, notification.userInfo?["noteID"] as? String == note.id,
               let list = notification.userInfo?["list"] as? ListDefinition else { return }
         writeList(list)
     }
 
     @objc private func setPropertyFromNotification(_ notification: Notification) {
-        guard !isReleased, let info = notification.userInfo, info["noteID"] as? String == note.id, let key = info["key"] as? String,
+        guard takesCommands, let info = notification.userInfo, info["noteID"] as? String == note.id, let key = info["key"] as? String,
               let values = info["values"] as? [String], let isList = info["isList"] as? Bool else { return }
         setProperty(key, to: values, isList: isList)
     }
 
     /// Adds a tag to the note's `tags` property (creating it if needed), unless it's there.
     @objc private func addTagFromNotification(_ notification: Notification) {
-        guard !isReleased, let tag = notification.userInfo?["tag"] as? String,
+        guard takesCommands, let tag = notification.userInfo?["tag"] as? String,
               notification.userInfo?["noteID"] as? String == note.id else { return }
         let existing = frontmatter?.properties.first { $0.key == "tags" }?.values ?? []
         guard !existing.contains(where: { $0.lowercased() == tag.lowercased() }) else { return }
