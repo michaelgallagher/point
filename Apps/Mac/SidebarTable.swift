@@ -60,6 +60,8 @@ enum SidebarSection: Hashable {
     case pinned, folders, tags, types, properties, values, notes, images
     /// Tags that notes have and that aren't in the tree yet.
     case unplacedTopics
+    /// Under People, the names that are plainly no one's: organisations, websites.
+    case otherNames
     /// The note a property's value links to (a topic's own note), above the notes giving it.
     case linkedNote
     /// A property the sidebar lists, by name, with its values (in two columns).
@@ -78,6 +80,7 @@ enum SidebarSection: Hashable {
         case .images: "Images"
         case .linkedNote: "Linked note"
         case .unplacedTopics: "Not placed yet"
+        case .otherNames: "Organisations and others"
         case .property(let name): name.prefix(1).uppercased() + name.dropFirst()
         }
     }
@@ -88,7 +91,7 @@ enum SidebarSection: Hashable {
         return title
     }
 
-    static let fixed: [SidebarSection] = [.pinned, .folders, .tags, .types, .properties, .values, .notes, .images, .linkedNote, .unplacedTopics]
+    static let fixed: [SidebarSection] = [.pinned, .folders, .tags, .types, .properties, .values, .notes, .images, .linkedNote, .unplacedTopics, .otherNames]
 }
 
 extension VaultModel {
@@ -275,15 +278,40 @@ extension VaultModel {
         return result
     }
 
-    /// People, in the sidebar: everyone the notes name, by name; then what else is in the folder.
+    /// Whether People lists people: not when it's narrowed by something only notes have.
+    var listsPeople: Bool {
+        place == store.peoplePlace && (!(isFiltering || showsOnlyUnread) || !filterText.words.isEmpty && !filterText.hasTerms)
+    }
+
+    /// Whether People is from A to Z with its letters: whole, and sorted by name.
+    var showsPeopleLetters: Bool { store.peopleSort != .mentions && !isFiltering && !showsOnlyUnread && place == store.peoplePlace }
+
+    /// People, in the sidebar: everyone the notes name, those in the most notes first or by
+    /// name or surname; then the names that are no one's, and what else is in the folder.
     private func personRows(notes: [Note], named: (String) -> Bool, collapsed: Set<SidebarSection>) -> [SidebarRow] {
         let isNarrowed = isFiltering || showsOnlyUnread
-        let people = isNarrowed && (filterText.words.isEmpty || filterText.hasTerms) ? []
-            : store.personNames.values.filter { !isNarrowed || named($0) }.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        let own = Set(people.compactMap { store.pageNote(of: .person($0))?.id })
+        let listsPeople = listsPeople, index = store.peopleIndex, sort = store.peopleSort
+        func found(_ names: [String]) -> [String] { !listsPeople ? [] : isNarrowed ? names.filter(named) : names }
+        let people = found(index.people(by: sort)), organisations = found(index.others(by: sort))
+        let own = Set((people + organisations).compactMap { store.pageNote(of: .person($0))?.id })
         let others = notes.filter { !own.contains($0.id) }
-        guard !others.isEmpty else { return people.map { .person($0) } }
-        return people.map { .person($0) } + (people.isEmpty ? [] : [.header(.notes)]) + (collapsed.contains(.notes) && !people.isEmpty ? [] : placeNoteRows(others))
+        var rows: [SidebarRow] = []
+        let lettered = index.lettered(by: sort)
+        rows.reserveCapacity(people.count + lettered.letters.count)
+        // From A to Z, each letter's are under it, as notes are under their month.
+        let starts = showsPeopleLetters ? Dictionary(uniqueKeysWithValues: lettered.starts.map { ($1, $0) }) : [:]
+        for (at, name) in people.enumerated() {
+            if let letter = starts[at] { rows.append(.dateGroup(letter, first: "")) }
+            rows.append(.person(name))
+        }
+        if !organisations.isEmpty {
+            // (Filtering, it's open, so what matches in it shows.)
+            rows.append(.header(.otherNames))
+            if isNarrowed || !collapsed.contains(.otherNames) { rows += organisations.map { .person($0) } }
+        }
+        guard !others.isEmpty else { return rows }
+        guard !rows.isEmpty else { return placeNoteRows(others) }
+        return rows + [.header(.notes)] + (collapsed.contains(.notes) ? [] : placeNoteRows(others))
     }
 
     /// What a row at the top level is called in the order they're dragged into; nil for Inbox and
@@ -411,6 +439,8 @@ struct SidebarTable: NSViewRepresentable {
     /// What filters the list (its terms, then what's typed). The filter isn't published by the
     /// model (see `FilterToolsState`), so it's handed in: a change updates the table.
     var filter: [String] = []
+    /// Goes to the people under a letter, for the letters down the side of People.
+    var letterJump: LetterJump?
     /// The folded sections, comma separated, each as the place it's folded in and its name
     /// (`folder:Projects|Notes`): folding a section in one place leaves it open in others. A
     /// name alone (as saved before) is one folded at the top level.
@@ -533,6 +563,7 @@ struct SidebarTable: NSViewRepresentable {
             guard let coordinator, let table else { return [] }
             return coordinator.noteIDs(atRows: table.selectedRowIndexes)
         }
+        letterJump?.go = { [weak coordinator = context.coordinator] in coordinator?.scroll(toLetter: $0) }
         context.coordinator.update(animated: false)
         return scrollView
     }
@@ -559,11 +590,14 @@ struct SidebarTable: NSViewRepresentable {
 
         private func markDays() {
             showsDays = model.showsDays
-            headingRows = showsDays ? HeldHeading.rows(in: rows) : []
-            (table as? SidebarTableView)?.heldRoom = showsDays ? model.sidebarDensity.headerHeight : 0
+            headingRows = holdsHeadings ? HeldHeading.rows(in: rows) : []
+            (table as? SidebarTableView)?.heldRoom = holdsHeadings ? model.sidebarDensity.headerHeight : 0
         }
 
-        /// In a list by day, the rows whose headings are held at its top as it scrolls (and
+        /// Whether the headings are held at the top: months, or people's letters.
+        private var holdsHeadings: Bool { showsDays || showsLetters }
+
+        /// In a list by day, or of people from A to Z, the rows whose headings are held at its top as it scrolls (and
         /// those that end one's notes with something else).
         private var headingRows: [Int] = []
         private let heldHeading = HeldHeading()
@@ -571,9 +605,25 @@ struct SidebarTable: NSViewRepresentable {
         /// Holds the month of the notes at the top of the list there, until the next pushes it up.
         func holdHeading() {
             guard let table, let scrollView = table.enclosingScrollView as? BarEdgeScrollView,
-                  showsDays || heldHeading.superview != nil else { return }
+                  holdsHeadings || heldHeading.superview != nil else { return }
             heldHeading.update(headings: rows.count == table.numberOfRows ? headingRows : [], rows: rows, height: model.sidebarDensity.headerHeight,
                                table: table, scrollView: scrollView)
+        }
+
+        /// Whether people are under their letters, as last shown.
+        private var showsLetters: Bool { shownCellInputs?.showsLetters == true }
+
+        /// Puts a letter (or the next with someone under it) at the top, just where it's held.
+        func scroll(toLetter letter: String) {
+            let index = model.store.peopleIndex.lettered(by: model.store.peopleSort)
+            guard showsLetters, let table, let list = table.enclosingScrollView,
+                  let letter = index.nearest(to: letter), let at = index.starts[letter], let before = index.letters.firstIndex(of: letter),
+                  // (Past everyone before it, and their letters.)
+                  case let row = at + before, row < min(rows.count, table.numberOfRows), case .dateGroup = rows[row] else { return }
+            let clip = list.contentView, top = list.contentInsets.top
+            let last = max(table.frame.height - clip.bounds.height + list.contentInsets.bottom, -top)
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(table.rect(ofRow: row).maxY - model.sidebarDensity.headerHeight - top, last)))
+            list.reflectScrolledClipView(clip)
         }
 
         private var shownPlace: SidebarPlace?
@@ -627,7 +677,8 @@ struct SidebarTable: NSViewRepresentable {
             let view = VStack(spacing: 0) {
                 ForEach(0..<min(count, rows.count), id: \.self) { row in
                     SidebarRowView(row: self.rows[row], model: self.model, collapsed: inputs.collapsed, expanded: inputs.expanded, wrapsTitles: self.wrapsTitles,
-                                   rowWidth: width, dividesAbove: self.dividesAbove(row), showsDays: self.showsDays)
+                                   rowWidth: width, dividesAbove: self.dividesAbove(row), showsDays: self.showsDays,
+                                   showsLetters: self.showsLetters)
                         .frame(width: width, height: table.rect(ofRow: row).height)
                         .background(table.selectedRow == row ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
                 }
@@ -651,8 +702,10 @@ struct SidebarTable: NSViewRepresentable {
             watchFocus(in: table.window)
             today = Calendar.current.startOfDay(for: Date())
             // Read once (each is worked out from a saved string), for the rows and their cells.
-            let cellInputs = CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
-            let cellsChanged = cellInputs != shownCellInputs
+            let cellInputs = CellInputs(collapsed: parent.collapsed, expanded: parent.expanded, showsLetters: parent.content != .places && model.showsPeopleLetters)
+            let cellsChanged = cellInputs != shownCellInputs, lettersChanged = cellInputs.showsLetters != showsLetters
+            // The letters down the side of People are in the scroll bar's place.
+            if lettersChanged { table.enclosingScrollView?.hasVerticalScroller = !cellInputs.showsLetters }
             shownCellInputs = cellInputs
             var newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
             // In two columns, how many notes show is in the column's top bar, under its name.
@@ -695,7 +748,7 @@ struct SidebarTable: NSViewRepresentable {
                 }
                 return
             }
-            if !placeChanged, cellsChanged, heightInputs == shownHeightInputs,
+            if !placeChanged, cellsChanged, !lettersChanged, heightInputs == shownHeightInputs,
                let folding = Self.foldingChange(from: rows, to: newRows) {
                 // A section or folder folded or unfolded: its rows slide in or out below it,
                 // rather than the whole list being made again at once.
@@ -1077,6 +1130,7 @@ struct SidebarTable: NSViewRepresentable {
         private struct CellInputs: Equatable {
             let collapsed: Set<SidebarSection>
             let expanded: Set<String>
+            var showsLetters = false
         }
         private var shownCellInputs: CellInputs?
         /// The start of today, looked up once an update rather than for every row.
@@ -1175,15 +1229,18 @@ struct SidebarTable: NSViewRepresentable {
             let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
             cell.show(SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded,
                                      wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
-                                     dividesAbove: dividesAbove(row), showsDays: showsDays))
+                                     dividesAbove: dividesAbove(row), showsDays: showsDays, showsLetters: showsLetters))
             return cell
         }
 
         /// Whether a date's label has a line above it, to part its notes from the group before:
         /// only after another group's notes, not at the top of the list or under a label.
         private func dividesAbove(_ row: Int) -> Bool {
-            guard case .dateGroup = rows[row], row > 0, case .note = rows[row - 1] else { return false }
-            return true
+            guard case .dateGroup = rows[row], row > 0 else { return false }
+            switch rows[row - 1] {
+            case .note, .person: return true
+            default: return false
+            }
         }
 
         /// The room above a date's label taken by its line.
@@ -1328,7 +1385,7 @@ struct SidebarTable: NSViewRepresentable {
                     entry.state = isOn ? .on : .off
                     menu.addItem(entry)
                 }
-            case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .property:
+            case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .otherNames, .property:
                 return nil
             }
             return menu
@@ -1911,6 +1968,9 @@ struct SidebarRowView: View {
     var dividesAbove = false
     /// Whether the list is by day, under months.
     var showsDays = false
+    /// Whether people are under their letters.
+    var showsLetters = false
+    private var holdsHeadings: Bool { showsDays || showsLetters }
     /// Where a tag's arrow is: each level's under the name of what it's in.
     static func topicArrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * 14 }
     /// Where a tag's name starts, after the room for its arrow, so names in one tag line up.
@@ -2043,14 +2103,14 @@ struct SidebarRowView: View {
             .padding(.bottom, 5)
             .help(isOpen ? "Hide \(section.title.lowercased())" : "Show \(section.title.lowercased())")
         case .dateGroup(let label, _):
-            DateGroupLabel(label: label, isMonth: showsDays)
+            DateGroupLabel(label: label, isMonth: holdsHeadings)
                 // A month is midway down the room under its line, exactly as it is when held at
                 // the top, so it doesn't move as it gets there.
-                .padding(.top, showsDays && dividesAbove ? SidebarTable.Coordinator.groupLineRoom : 0)
+                .padding(.top, holdsHeadings && dividesAbove ? SidebarTable.Coordinator.groupLineRoom : 0)
                 // A line at the top, parting this group from the one before, a little below
                 // the last note so it doesn't crowd it.
                 .overlay(alignment: .top) {
-                    if dividesAbove, showsDays {
+                    if dividesAbove, holdsHeadings {
                         MonthLine().padding(.horizontal, -SidebarTableView.rowInset)
                     } else if dividesAbove {
                         Divider()
@@ -2125,7 +2185,11 @@ struct SidebarRowView: View {
             }
             .frame(maxHeight: .infinity)
         case .person(let name):
-            NameAndCount(name: name, count: (model.store.personCounts[name.lowercased()] ?? 0).formatted())
+            NameAndCount(name: name, count: (model.store.personCounts[name.lowercased()] ?? 0).formatted(),
+                         // Sorted by it, their surname stands out.
+                         heavy: model.store.peopleSort == .surname ? model.store.peopleIndex.surnames[name] : nil)
+                // In from their letter, as notes are from their month.
+                .padding(.leading, showsLetters ? 12 : 0)
                 .padding(.horizontal, 8)
                 .frame(maxHeight: .infinity)
         case .note(let id):
@@ -2158,11 +2222,20 @@ struct SidebarRowView: View {
 private struct NameAndCount: View {
     let name: String
     let count: String?
+    /// The part of the name in heavier type.
+    var heavy: String?
+
+    private var title: AttributedString {
+        var title = AttributedString(name)
+        if let heavy, let range = title.range(of: heavy, options: .backwards) { title[range].font = .body.weight(.medium) }
+        return title
+    }
 
     var body: some View {
+        let title = title
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 0) {
-                Text(name).lineLimit(1)
+                Text(title).lineLimit(1)
                 Spacer(minLength: 8)
                 if let count {
                     Text(count)
@@ -2172,7 +2245,7 @@ private struct NameAndCount: View {
                         .lineLimit(1)
                 }
             }
-            Text(name).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(title).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -2424,7 +2497,7 @@ extension VaultModel {
             case .created: "Date created"
             case .title: "Title"
             }
-        case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .property:
+        case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .otherNames, .property:
             return nil
         }
     }

@@ -2229,6 +2229,42 @@ final class FrameLog: NSObject {
         } else {
             scroll(to: Double(rest) ?? 0)
         }
+    case "sortpeople": if let sort = PeopleSort(rawValue: rest) { model.store.peopleSort = sort }
+    case "letter": // As the letter down the side of People; and how long it took, with who's at the top.
+        func table(in view: NSView?) -> NSTableView? {
+            if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content != .places, table.delegate is SidebarTable.Coordinator { return table }
+            return view?.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        guard let table = table(in: model.window?.contentView), let list = table.enclosingScrollView else { break }
+        let began = CACurrentMediaTime()
+        (table.delegate as? SidebarTable.Coordinator)?.scroll(toLetter: rest)
+        table.layoutSubtreeIfNeeded()
+        let took = (CACurrentMediaTime() - began) * 1000
+        let row = table.row(at: NSPoint(x: 20, y: list.contentView.bounds.minY + list.contentInsets.top + 4))
+        Trace.mark("letter \(rest): row \(row) of \(table.numberOfRows) at the top, \(took) ms")
+    case "scrub": // Presses on the letters beside People this far down them (0 to 1) and draws on to the second; "up" lets go.
+        func table(in view: NSView?) -> NSTableView? {
+            if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content != .places, table.delegate is SidebarTable.Coordinator { return table }
+            return view?.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        guard let window = model.window, let list = table(in: window.contentView)?.enclosingScrollView else { break }
+        let frame = list.convert(list.bounds, to: nil), insets = list.contentInsets, height = frame.height - insets.top - insets.bottom - 12
+        let letters = min(height, 26 * 20)
+        func send(_ type: NSEvent.EventType, _ part: Double) {
+            let y = frame.maxY - insets.top - 6 - (height - letters) / 2 - letters * part
+            if let event = NSEvent.mouseEvent(with: type, location: NSPoint(x: frame.maxX - 8, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(event) }
+        }
+        let parts = rest.split(separator: " ").compactMap { Double($0) }
+        let at = NSPoint(x: frame.maxX - 8, y: frame.midY)
+        Trace.mark("scrub: list \(frame), pressing on \(window.contentView?.superview?.hitTest(at).map { "\(type(of: $0))" } ?? "nothing"), window key \(window.isKeyWindow)")
+        if parts.count == 2 { send(.leftMouseDown, parts[0])
+            send(.leftMouseDragged, parts[1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                let top = list.contentView.bounds.minY + list.contentInsets.top
+                Trace.mark("scrubbed: list at \(top)")
+            }
+        } else { send(.leftMouseUp, 0.5) }
     case "listkeys": // The keyboard in the note list, then "up" or "down" so many times: where the row picked ends up.
         func table(in view: NSView?) -> NSTableView? {
             if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content != .places, table.delegate is SidebarTable.Coordinator { return table }

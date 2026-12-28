@@ -179,8 +179,13 @@ extension VaultModel {
             return tags == 1 ? "1 tag" : "\(tags.formatted()) tags"
         }
         if place == store.peoplePlace, !isFiltering, !showsOnlyUnread {
-            let people = store.personNames.count
-            return people == 1 ? "1 person" : "\(people.formatted()) people"
+            let people = store.peopleIndex.people.count
+            return (people == 1 ? "1 person" : "\(people.formatted()) people") + (store.peopleSort == .mentions ? ", by mentions" : ", by \(store.peopleSort.rawValue)")
+        }
+        // Typed in People, those named with it (the notes found have their own section).
+        if listsPeople {
+            let people = store.peopleIndex.people
+            return "\(people.count { filterText.matchesTitle($0) }.formatted()) of \(people.count.formatted()) people"
         }
         let noun = switch place {
         case .trash: count == 1 ? "item" : "items"
@@ -1102,7 +1107,7 @@ struct SortButton: View {
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
-        for (title, isOn, choose) in model.sortChoices {
+        for (title, isOn, choose) in model.listsPeople ? model.peopleSortChoices : model.sortChoices {
             let item = BlockMenuItem(title) { choose(model) }
             item.state = isOn ? .on : .off
             menu.addItem(item)
@@ -1111,7 +1116,7 @@ struct SortButton: View {
     }
 
     var body: some View {
-        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: "How notes are sorted", opensUpward: opensUpward, menu: menu)
+        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: model.listsPeople ? "How people are sorted" : "How notes are sorted", opensUpward: opensUpward, menu: menu)
     }
 }
 

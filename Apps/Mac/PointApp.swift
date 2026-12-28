@@ -1,5 +1,6 @@
 import AppKit
 import EditorKit
+import IndexKit
 import SwiftUI
 import VaultKit
 
@@ -329,6 +330,11 @@ struct AppCommands: Commands {
                 Text("Date Edited").tag(NoteSort.modified)
                 Text("Date Created").tag(NoteSort.created)
                 Text("Title").tag(NoteSort.title)
+            }
+            Picker("Sort People By", selection: $store.peopleSort) {
+                Text("Most Mentioned").tag(PeopleSort.mentions)
+                Text("Name").tag(PeopleSort.name)
+                Text("Surname").tag(PeopleSort.surname)
             }
             Picker("Sort Folders and Tags By", selection: $store.tagOrder) {
                 Text("Name").tag(VaultModel.TagOrder.name)

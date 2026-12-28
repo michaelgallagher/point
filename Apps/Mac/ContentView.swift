@@ -260,6 +260,7 @@ private struct NoteList: View {
     @State private var listHasItems = true
     /// Escape, wherever the keyboard is, puts the tools away (see `watchEscape`).
     @State private var escapeMonitor: Any?
+    @State private var letterJump = LetterJump()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -443,7 +444,15 @@ private struct NoteList: View {
         SidebarTable(model: model, content: content, bottomInset: filterAtTop ? 0 : Self.footHeight,
                      topInset: filterAtTop && showsTopControls ? controlsHeight : 0,
                      onHasItems: { listHasItems = $0 }, onNoteCount: { [listCount = model.listCount] in listCount.shown = $0 },
-                     filter: filterTools.tokens + [filterTools.text])
+                     filter: filterTools.tokens + [filterTools.text], letterJump: letterJump)
+            .overlay(alignment: .trailing) {
+                if model.showsPeopleLetters {
+                    // Clear of the bar and filters above the list, and the field at its foot.
+                    LetterScrubber(people: model.store.peopleIndex.lettered(by: model.store.peopleSort)) { letterJump.go?($0) }
+                        .padding(.top, (includesPlaces ? 0 : model.topBarHeight) + (filterAtTop && showsTopControls ? controlsHeight : 0) + 6)
+                        .padding(.bottom, (filterAtTop ? 0 : Self.footHeight) + 6)
+                }
+            }
             .overlay {
                 if model.isFiltering || model.place.isSaved {
                     if !listHasItems, !model.isAwaitingMatches {

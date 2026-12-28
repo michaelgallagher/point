@@ -44,7 +44,7 @@ struct MonthLine: View {
     }
 }
 
-/// The month held at the top of a list by day as it scrolls, so it's always clear where in the
+/// The month held at the top of a list by day as it scrolls (or the letter, in People from A to Z), so it's always clear where in the
 /// list this is: a band with a line above it and below. The next month's row, moving up, pushes
 /// the whole band out under the top bar, then takes its place. It's drawn above the list's blur,
 /// which is as tall as the band is (see `BarEdgeScrollView.heldHeight`); its own row is hidden
@@ -95,7 +95,7 @@ final class HeldHeading: NSView {
             case .dateGroup:
                 isOther = false
                 return true
-            case .note, .dayBreak, .older, .count: return false
+            case .note, .person, .dayBreak, .older, .count: return false
             default:
                 defer { isOther = true }
                 return !isOther

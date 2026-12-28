@@ -108,6 +108,11 @@ final class VaultStore: ObservableObject {
         }
     }
 
+    /// How the list of people is sorted: those in the most notes first, unless it's changed.
+    @Published var peopleSort = PeopleSort(rawValue: UserDefaults.standard.string(forKey: "peopleSort") ?? "") ?? .mentions {
+        didSet { UserDefaults.standard.set(peopleSort.rawValue, forKey: "peopleSort") }
+    }
+
     private var watcher: VaultWatcher?
     private(set) var settings = ObsidianSettings() { didSet { refreshSpecialFolders() } }
     /// Notes created untitled, to be named by their first line when left.
@@ -2860,6 +2865,8 @@ final class VaultStore: ObservableObject {
     private(set) var authorsByNote: [Note.ID: [String]] = [:]
     /// Everyone named in either, or with a note of their own, by their name in lower case, as a note spells it.
     private(set) var personNames: [String: String] = [:]
+    /// The same people in order, with what's plainly not a person's name apart.
+    private(set) var peopleIndex = PeopleIndex()
     /// Each note's type, as a table shows it.
     private(set) var typesByNote: [Note.ID: String] = [:]
     /// How many notes are with or by each (in lower case).
@@ -2983,7 +2990,8 @@ final class VaultStore: ObservableObject {
             return (names([TopicTree.property]), names(["people"]), names(["author", "authors"]), other,
                     values.compactMapValues { $0[type]?.first { !$0.isEmpty }.map(NoteKinds.shownValue) })
         }.value
-        let pages = await Task.detached(priority: .utility) { () -> Pages in
+        let surnames = peopleIndex.surnames
+        let (pages, names, counts, people) = await Task.detached(priority: .utility) { () -> (Pages, [String: String], [String: Int], PeopleIndex) in
             var pages = Pages()
             // (Of two with one name, one that says what it is, then the shorter path, as links go.)
             for id in all.sorted(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }) {
@@ -2998,20 +3006,21 @@ final class VaultStore: ObservableObject {
                 default: break
                 }
             }
-            return pages
+            var names: [String: String] = [:], on: [String: Set<Note.ID>] = [:]
+            for (id, people) in Array(found.people) + Array(found.authors) {
+                for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
+            }
+            for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
+            let counts = on.mapValues(\.count)
+            return (pages, names, counts, PeopleIndex(names: names.values, known: Set(pages.written), mentions: counts, surnames: surnames))
         }.value
         guard generation == vaultGeneration else { return }
         let changedPages = self.pages != pages
         self.pages = pages
         if changedPages || found.people != peopleByNote || found.authors != authorsByNote || found.other != otherNames || personNames.isEmpty {
             (peopleByNote, authorsByNote, otherNames) = (found.people, found.authors, found.other)
-            var names: [String: String] = [:], on: [String: Set<Note.ID>] = [:]
-            for (id, people) in Array(found.people) + Array(found.authors) {
-                for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
-            }
-            for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
             objectWillChange.send()
-            (personNames, personCounts) = (names, on.mapValues(\.count))
+            (personNames, personCounts, peopleIndex) = (names, counts, people)
             listVersion += 1
         }
         if found.topics != topicsByNote { topicsByNote = found.topics }
