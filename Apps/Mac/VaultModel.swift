@@ -62,7 +62,8 @@ final class VaultModel: ObservableObject {
     var tagNodes: [PlaceNode] { store.tagNodes }
     var templates: [(name: String, url: URL)] { store.templates }
 
-    var sort: NoteSort { get { store.sort } set { store.sort = newValue } }
+    var sort: NoteSort { get { store.sort } set { if sortsByDay { store.placesByDay[place.key] = false }; store.sort = newValue } }
+    let dayRowsCache = DayRowsCache()
     var listDateStyle: ListDateStyle { get { store.listDateStyle } set { store.listDateStyle = newValue } }
     var listDate: ListDate { get { store.listDate } set { store.listDate = newValue } }
     var showsTagsInList: Bool { get { store.showsTagsInList } set { store.showsTagsInList = newValue } }
@@ -98,12 +99,13 @@ final class VaultModel: ObservableObject {
     func listTags(for id: Note.ID) -> [String] { store.listTags(for: id) }
     /// How a note's kind has it look in note lists: unread, or with values under its name.
     func listLook(for id: Note.ID) -> NoteKinds.ListLook? { store.listLooks[id] }
-    /// What a note list shows under a note's name: its kind's detail, then its tags (when
-    /// they're shown). Nil for a one-line row.
-    func listSecondLine(for id: Note.ID) -> String? {
+    /// What a note list shows under a note's name: its day, if it's given, its
+    /// kind's detail, then its tags (when they're shown). Nil for a one-line row.
+    func listSecondLine(for id: Note.ID, day: Date? = nil) -> String? {
+        let day = day?.formatted(.dateTime.day().month(.abbreviated)) ?? ""
         let detail = store.showsDetailInList ? listLook(for: id)?.detail.joined(separator: ", ") ?? "" : ""
         let tags = showsTagsInList ? listTags(for: id).map { "#\($0)" }.joined(separator: " ") : ""
-        let line = [detail, tags].filter { !$0.isEmpty }.joined(separator: "  ")
+        let line = [day, detail, tags].filter { !$0.isEmpty }.joined(separator: "  ")
         return line.isEmpty ? nil : line
     }
     func notes(in place: SidebarPlace) -> [Note] { store.notes(in: place) }
@@ -2189,7 +2191,7 @@ final class VaultModel: ObservableObject {
 
     enum ListDate: String { case edited, created }
     /// How the note list shows dates: beside each title, as headings over the notes (Today,
-    /// October, 2025…), or not at all.
+    /// October, December 2025…: see DayList.swift), or not at all.
     enum ListDateStyle: String, CaseIterable { case beside, groups, off }
 
     /// One list you move through, or folders and tags beside a list of notes.

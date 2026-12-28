@@ -191,7 +191,7 @@ extension VaultModel {
         if let shown, !isAsSaved, isFiltering || showsOnlyUnread, place != .types, place != .tags {
             return "\(shown.formatted()) of \(count.formatted()) \(noun)"
         }
-        return "\(count.formatted()) \(noun)"
+        return "\(count.formatted()) \(noun)\(sortedByLabel)"
     }
 }
 
@@ -1102,9 +1102,9 @@ struct SortButton: View {
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
-        for (title, sort) in [("Date Edited", NoteSort.modified), ("Date Created", .created), ("Title", .title)] {
-            let item = BlockMenuItem(title) { model.sort = sort }
-            item.state = model.sort == sort ? .on : .off
+        for (title, isOn, choose) in model.sortChoices {
+            let item = BlockMenuItem(title) { choose(model) }
+            item.state = isOn ? .on : .off
             menu.addItem(item)
         }
         return menu

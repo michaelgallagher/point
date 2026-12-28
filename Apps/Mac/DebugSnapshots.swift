@@ -2168,6 +2168,85 @@ final class FrameLog: NSObject {
     case "follow": model.open(.tag(rest), from: model.selection ?? "", inPane: model.panes[model.activePane].id) // As a tag clicked in the text.
     case "frompage": model.openFromPage(rest.hasPrefix("#") ? model.pageID(ofTag: String(rest.dropFirst())) : rest, inPane: model.panes[model.activePane].id)
     case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+    case "rows": // A picture of the note list's first rows: "dark <file>" or "<file>".
+        func table(in view: NSView?) -> NSTableView? {
+            if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content == .notes { return table }
+            return view?.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        let isDark = rest.hasPrefix("dark "), file = isDark ? String(rest.dropFirst(5)) : rest
+        if let picture = (table(in: model.window?.contentView)?.delegate as? SidebarTable.Coordinator)?.rowsPicture(34, isDark: isDark),
+           let data = picture.tiffRepresentation, let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: file))
+        }
+    case "listscroll": // Scrolls the note list to this far down; "time" goes through it all, for how long a step takes.
+        func table(in view: NSView?) -> NSTableView? {
+            if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content != .places, table.delegate is SidebarTable.Coordinator { return table }
+            return view?.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        guard let table = table(in: model.window?.contentView), let list = table.enclosingScrollView else { break }
+        func scroll(to y: CGFloat) { list.contentView.scroll(to: NSPoint(x: 0, y: y - list.contentInsets.top)); list.reflectScrolledClipView(list.contentView) }
+        if rest == "time" {
+            var held: [Double] = []
+            for step in 0..<2000 {
+                let began = CACurrentMediaTime()
+                scroll(to: CGFloat(step) * 7)
+                (table.delegate as? SidebarTable.Coordinator)?.holdHeading()
+                held.append((CACurrentMediaTime() - began) * 1000)
+            }
+            held.sort()
+            Trace.mark("listscroll: median \(held[1000]) ms, 99% \(held[1980]) ms, longest \(held[1999]) ms")
+        } else if rest.hasPrefix("/") { // A picture of the list and the heading held over it, the blur left out.
+            let size = list.bounds.size, held = list.subviews.first { $0 is HeldHeading && !$0.isHidden }
+            func drawn(_ view: NSView?) -> NSImage? {
+                guard let view, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let image = NSImage(size: view.bounds.size)
+                image.addRepresentation(rep)
+                return image
+            }
+            Trace.mark("list: bar \(model.topBarHeight), inset \(list.contentInsets.top), first row \(table.rect(ofRow: 0)), at \(list.convert(list.bounds, to: nil)) in \(model.window?.contentView?.bounds.size ?? .zero)")
+            let bar = list.contentInsets.top, covered = bar + ((list as? BarEdgeScrollView)?.heldHeight ?? 0)
+            let image = NSImage(size: size)
+            image.lockFocus()
+            NSColor.white.setFill()
+            NSRect(origin: .zero, size: size).fill()
+            drawn(list.contentView)?.draw(in: NSRect(origin: .zero, size: list.contentView.bounds.size))
+            NSColor.systemYellow.withAlphaComponent(0.25).setFill()
+            NSRect(x: 0, y: size.height - covered, width: size.width, height: covered).fill(using: .sourceOver)
+            if let held { drawn(held)?.draw(in: NSRect(x: 0, y: size.height - bar - held.bounds.height, width: held.bounds.width, height: held.bounds.height)) }
+            image.unlockFocus()
+            if let data = image.tiffRepresentation, let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: rest)) }
+        } else if rest == "meet" { // On to where the next heading is pushing the one held.
+            var y = list.contentView.bounds.minY + list.contentInsets.top
+            for _ in 0..<5000 {
+                y += 3
+                scroll(to: y)
+                let height = (list as? BarEdgeScrollView)?.heldHeight ?? 0
+                if height > 0, height < 20 { break }
+            }
+        } else if rest.hasPrefix("by ") { // On by this much.
+            scroll(to: list.contentView.bounds.minY + list.contentInsets.top + (Double(rest.dropFirst(3)) ?? 0))
+        } else {
+            scroll(to: Double(rest) ?? 0)
+        }
+    case "listkeys": // The keyboard in the note list, then "up" or "down" so many times: where the row picked ends up.
+        func table(in view: NSView?) -> NSTableView? {
+            if let table = view as? NSTableView, (table.delegate as? SidebarTable.Coordinator)?.parent.content != .places, table.delegate is SidebarTable.Coordinator { return table }
+            return view?.subviews.lazy.compactMap { table(in: $0) }.first
+        }
+        guard let window = model.window, let table = table(in: window.contentView), let list = table.enclosingScrollView else { break }
+        window.makeFirstResponder(table)
+        let parts = rest.split(separator: " "), isUp = parts.first == "up"
+        for _ in 0..<(parts.last.flatMap { Int($0) } ?? 1) {
+            let arrow = String(UnicodeScalar(isUp ? NSUpArrowFunctionKey : NSDownArrowFunctionKey)!)
+            if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.function, .numericPad], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                            context: nil, characters: arrow, charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: isUp ? 126 : 125) { table.keyDown(with: event) }
+        }
+        let row = table.rect(ofRow: table.selectedRow)
+        Trace.mark("listkeys: row \(table.selectedRow) is \(row.minY - list.contentView.bounds.minY - list.contentInsets.top) below the bar, \(row.height) high")
+    case "sortday": model.sortByDay()
+    case "dates": if let style = VaultModel.ListDateStyle(rawValue: rest) { model.listDateStyle = style }
+    case "sort": if let sort = NoteSort(rawValue: rest) { model.sort = sort }
     case "person": model.selection = model.store.opened(Subject.person(rest).pageID)
     case "undotree": model.store.undoTopicChange()
     case "sortpage": // "title" or "type up", in the first table below a topic's text.

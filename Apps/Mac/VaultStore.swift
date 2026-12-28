@@ -299,6 +299,7 @@ final class VaultStore: ObservableObject {
         loadTopics()
         indexedTags = [:]
         listLooks = [:]
+        daysByNote = [:]
         listLooksLoaded = false
         propertyValues = [:]
         propertySummaries = []
@@ -1345,7 +1346,26 @@ final class VaultStore: ObservableObject {
     /// or off, before they could be grouped).
     @Published var listDateStyle = VaultModel.ListDateStyle(rawValue: UserDefaults.standard.string(forKey: "listDateStyle") ?? "")
         ?? (UserDefaults.standard.object(forKey: "showsDateInList") as? Bool == false ? .off : .groups) {
-        didSet { UserDefaults.standard.set(listDateStyle.rawValue, forKey: "listDateStyle") }
+        didSet {
+            UserDefaults.standard.set(listDateStyle.rawValue, forKey: "listDateStyle")
+            if listDateStyle == .groups { Task { await refreshDays() } }
+        }
+    }
+    /// The places chosen to be sorted by day, or not to be (see `sortsByDay`).
+    @Published var placesByDay = UserDefaults.standard.dictionary(forKey: "placesByDay") as? [String: Bool] ?? [:] {
+        didSet { UserDefaults.standard.set(placesByDay, forKey: "placesByDay") }
+    }
+    /// The day each note's `date` gives, for a list by day: from the index, after each change to it.
+    @Published private(set) var daysByNote: [Note.ID: Date] = [:] { didSet { listVersion += 1 } }
+
+    private func refreshDays() async {
+        guard listDateStyle == .groups, let index else { return }
+        let generation = vaultGeneration
+        guard let values = try? await index.propertyValues(named: ["date"]) else { return }
+        let days = await Task.detached(priority: .utility) {
+            values.compactMapValues { $0["date"]?.lazy.compactMap { PropertyDate.parse($0)?.date }.first }
+        }.value
+        if generation == vaultGeneration, days != daysByNote { daysByNote = days }
     }
     @Published var listDate = VaultModel.ListDate(rawValue: UserDefaults.standard.string(forKey: "listDate") ?? "") ?? .edited {
         didSet { UserDefaults.standard.set(listDate.rawValue, forKey: "listDate") }
@@ -1994,6 +2014,7 @@ final class VaultStore: ObservableObject {
             }
             if changed > 0 || topicsByNote.isEmpty { await refreshTopics() }
             if changed > 0 || !listLooksLoaded { await refreshListLooks() }
+            if changed > 0 || daysByNote.isEmpty { await refreshDays() }
             if changed > 0 || tagTree.entries.isEmpty {
                 guard let tags = try? await index.tagsByNote(), generation == vaultGeneration else { return }
                 indexedTags = tags

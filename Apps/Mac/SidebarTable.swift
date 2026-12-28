@@ -26,6 +26,8 @@ enum SidebarRow: Hashable {
     /// A heading over notes by date ("Today", "October", "2025"), with the first note under it
     /// (so two headings with the same name, in an odd order, are still two rows).
     case dateGroup(String, first: Note.ID)
+    /// Between two days in a list by day.
+    case dayBreak(first: Note.ID)
     /// How much is here ("12 notes"), first in the two-column note list.
     case count(String)
     /// After a folder's recent notes: how many older ones it has, to show them (or, shown,
@@ -48,7 +50,7 @@ enum SidebarRow: Hashable {
     var isItem: Bool {
         switch self {
         case .place, .note, .topic, .foundTopic, .person, .image, .trashed: true
-        case .header, .divider, .dateGroup, .count, .older: false
+        case .header, .divider, .dateGroup, .dayBreak, .count, .older: false
         }
     }
 }
@@ -331,18 +333,19 @@ extension VaultModel {
             let named = notes.filter { inTitles.contains($0.id) }
             if !named.isEmpty, named.count < notes.count {
                 let mentioning = notes.filter { !inTitles.contains($0.id) }
-                return [.dateGroup("In titles", first: named[0].id)] + named.map { .note($0.id) }
-                    + [.dateGroup("In text", first: mentioning[0].id)] + mentioning.map { .note($0.id) }
+                return [.dateGroup(SidebarRow.foundInTitles, first: named[0].id)] + (showsDays ? dayRows(named, of: notes) : named.map { .note($0.id) })
+                    + [.dateGroup(SidebarRow.foundInText, first: mentioning[0].id)] + (showsDays ? dayRows(mentioning, of: notes) : mentioning.map { .note($0.id) })
             }
         }
         guard !isFiltering, !showsOnlyUnread,
               let cutoff = look?.older.flatMap(ListDefinition.Recent.init(parsing:))?.cutoff(from: Date()) else { return noteRows(notes) }
         // By the date they're sorted by.
-        func isOlder(_ note: Note) -> Bool { (sort == .created ? note.created : note.modified) < cutoff }
+        let date = listedDate
+        func isOlder(_ note: Note) -> Bool { (date(note) ?? .distantFuture) < cutoff }
         let older = notes.filter(isOlder)
         guard !older.isEmpty else { return noteRows(notes) }
         let shown = showsOlder.contains(place.key)
-        return noteRows(notes.filter { !isOlder($0) }) + [.older(older.count, shown: shown)] + (shown ? noteRows(older) : [])
+        return noteRows(notes.filter { !isOlder($0) }, of: notes) + [.older(older.count, shown: shown)] + (shown ? noteRows(older, of: notes) : [])
     }
 
     /// Whether a note is in the list for words typed that its title hasn't: its row says where
@@ -379,12 +382,10 @@ extension VaultModel {
 
     /// Notes' rows: under headings by date, when the list shows dates that way and is sorted
     /// by a date.
-    func noteRows(_ notes: [Note]) -> [SidebarRow] {
+    func noteRows(_ notes: [Note], of whole: [Note]? = nil) -> [SidebarRow] {
         // Recent keeps the order they were opened in, newest first, without dates.
-        guard listDateStyle == .groups, sort != .title, place != .recent else { return notes.map { .note($0.id) } }
-        return NoteDateGroup.grouped(notes, by: sort).flatMap { group in
-            [SidebarRow.dateGroup(group.label, first: group.notes[0].id)] + group.notes.map { .note($0.id) }
-        }
+        if showsDays { return dayRows(notes, of: whole) }
+        return notes.map { .note($0.id) }
     }
 }
 
@@ -524,6 +525,7 @@ struct SidebarTable: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.wantsLayer = true
         context.coordinator.table = table
+        if content != .places { scrollView.onScroll = { [weak coordinator = context.coordinator] in coordinator?.holdHeading() } }
         table.onWidthChange = { [weak coordinator = context.coordinator] in coordinator?.widthChanged() }
         table.onDragLeft = { [weak coordinator = context.coordinator] in coordinator?.dragLeft() }
         table.onUnfoldKey = { [weak coordinator = context.coordinator] open in coordinator?.unfoldKey(open) ?? false }
@@ -549,7 +551,31 @@ struct SidebarTable: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSMenuDelegate {
         var parent: SidebarTable
         weak var table: NSTableView?
-        private var rows: [SidebarRow] = []
+        private var rows: [SidebarRow] = [] { didSet { markDays() } }
+
+        /// Whether the list is by day, under months: worked out once an update, not for every row
+        /// (what it comes from is slow to read).
+        private var showsDays = false
+
+        private func markDays() {
+            showsDays = model.showsDays
+            headingRows = showsDays ? HeldHeading.rows(in: rows) : []
+            (table as? SidebarTableView)?.heldRoom = showsDays ? model.sidebarDensity.headerHeight : 0
+        }
+
+        /// In a list by day, the rows whose headings are held at its top as it scrolls (and
+        /// those that end one's notes with something else).
+        private var headingRows: [Int] = []
+        private let heldHeading = HeldHeading()
+
+        /// Holds the month of the notes at the top of the list there, until the next pushes it up.
+        func holdHeading() {
+            guard let table, let scrollView = table.enclosingScrollView as? BarEdgeScrollView,
+                  showsDays || heldHeading.superview != nil else { return }
+            heldHeading.update(headings: rows.count == table.numberOfRows ? headingRows : [], rows: rows, height: model.sidebarDensity.headerHeight,
+                               table: table, scrollView: scrollView)
+        }
+
         private var shownPlace: SidebarPlace?
         private var isSyncingSelection = false
         /// The rows' heights, measured all at once whenever the rows or what their heights come
@@ -587,9 +613,33 @@ struct SidebarTable: NSViewRepresentable {
             }
             // Their titles are broken to the new width too.
             table.reloadData(forRowIndexes: notes, columnIndexes: [0])
+            holdHeading()
         }
 
         init(_ parent: SidebarTable) { self.parent = parent }
+
+        #if DEBUG
+        /// The first rows, drawn off screen as the list shows them (at their heights, with the
+        /// note open highlighted), for a picture while the screen is locked.
+        func rowsPicture(_ count: Int, isDark: Bool) -> NSImage? {
+            guard let table else { return nil }
+            let width = table.bounds.width - SidebarTableView.rowInset * 2, inputs = shownCellInputs ?? CellInputs(collapsed: [], expanded: [])
+            let view = VStack(spacing: 0) {
+                ForEach(0..<min(count, rows.count), id: \.self) { row in
+                    SidebarRowView(row: self.rows[row], model: self.model, collapsed: inputs.collapsed, expanded: inputs.expanded, wrapsTitles: self.wrapsTitles,
+                                   rowWidth: width, dividesAbove: self.dividesAbove(row), showsDays: self.showsDays)
+                        .frame(width: width, height: table.rect(ofRow: row).height)
+                        .background(table.selectedRow == row ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
+                }
+            }
+            .padding(12)
+            .background(isDark ? Color(white: 0.12) : .white)
+            .environment(\.colorScheme, isDark ? .dark : .light)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            return renderer.nsImage
+        }
+        #endif
 
         var model: VaultModel { parent.model }
 
@@ -597,6 +647,7 @@ struct SidebarTable: NSViewRepresentable {
         /// going deeper, from the left when going back up.
         func update(animated: Bool) {
             guard let table else { return }
+            defer { holdHeading() }
             watchFocus(in: table.window)
             today = Calendar.current.startOfDay(for: Date())
             // Read once (each is worked out from a saved string), for the rows and their cells.
@@ -670,6 +721,7 @@ struct SidebarTable: NSViewRepresentable {
                 return
             }
             if !placeChanged, newRows == rows {
+                markDays()
                 // Same rows: refresh their contents, and let any that gained or lost a tags
                 // line grow or shrink smoothly rather than jump.
                 let heights = measuredHeights(in: table)
@@ -808,16 +860,17 @@ struct SidebarTable: NSViewRepresentable {
             shownHeights[safe: row] ?? measuredHeight(ofRow: row, in: tableView, heightContext(for: tableView), secondLines: secondLines())
         }
 
-        /// Whether a note has a line under its title (its kind's detail, or tags), as
+        /// Whether a note has a line under its title (its day, its kind's detail, or tags), as
         /// `VaultModel.listSecondLine` would give, without making the line: what it comes from
         /// read once for all the rows.
         private func secondLines() -> (Note.ID) -> Bool {
             // (Each a published property, slow to read: read once, not for each row.)
             let looks = model.store.listLooks, showsTags = model.showsTagsInList
             let tags = showsTags ? model.store.tagsByNote : [:], indexed = showsTags ? model.store.indexedTags : [:]
-            let mentions = model.showsMentions
+            let mentions = model.showsMentions, notes = showsDays ? model.store.notesByID : [:], day = model.dayUnderTitle
             return { id in
                 if mentions(id) { return true }
+                if let note = notes[id], day(note) != nil { return true }
                 if let detail = looks[id]?.detail, detail.count > 1 || detail.first?.isEmpty == false { return true }
                 // As `VaultStore.listTags(for:)` finds them.
                 return showsTags && !(tags[id] ?? indexed[id] ?? []).isEmpty
@@ -836,6 +889,8 @@ struct SidebarTable: NSViewRepresentable {
             let listDate: VaultModel.ListDate
             /// Dates show differently from one day to the next (a time today, a weekday after).
             let day: Date
+            /// Whether days are down the side, and if they're what the notes are sorted by.
+            let days: [Bool]
         }
 
         /// The words typed and how many notes have them: a note found by its text has a line
@@ -847,13 +902,13 @@ struct SidebarTable: NSViewRepresentable {
 
         private func heightContext(for tableView: NSTableView) -> HeightContext {
             HeightContext(width: tableView.bounds.width, wraps: wrapsTitles, density: model.sidebarDensity, dateStyle: model.listDateStyle,
-                          sort: model.sort, listDate: model.listDate, day: today)
+                          sort: model.sort, listDate: model.listDate, day: today, days: [model.showsDays, model.sortsByDay])
         }
 
         private func heightInputs(for tableView: NSTableView) -> HeightInputs {
             HeightInputs(version: model.store.listVersion, width: tableView.bounds.width, wraps: wrapsTitles,
                          density: model.sidebarDensity, dateStyle: model.listDateStyle, sort: model.sort,
-                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today, words: wordsStamp)
+                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today, days: [model.showsDays, model.sortsByDay], words: wordsStamp)
         }
 
         /// Every row's height, for the rows as they are now. A note's is looked up, while
@@ -897,6 +952,7 @@ struct SidebarTable: NSViewRepresentable {
             case .topic(_, let above): return SidebarRowView.topicHeight(depth: above.count, density: density)
             case .foundTopic(let name, _): return SidebarRowView.topicHeight(depth: 1, density: density) + (model.store.topicTree.parent(of: name) == nil ? 0 : 13)
             case .divider: return density.dividerHeight
+            case .dayBreak: return Self.groupLineRoom
             case .place: return row(places: parent.content != .notes)
             case .person, .trashed, .image: return row(places: false)
             case .count: return Self.countHeight
@@ -967,7 +1023,14 @@ struct SidebarTable: NSViewRepresentable {
             let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
             var insets = target
             insets.top = insetStart.top + (target.top - insetStart.top) * eased
+            let clip = scrollView.contentView, wasAtTop = clip.bounds.minY <= -scrollView.contentInsets.top + 1
             scrollView.contentInsets = insets
+            // AppKit moves the notes with it by whole pixels, and what it rounds off adds up over
+            // the slide: at the top, they'd end a little short of it (or past it).
+            if wasAtTop, clip.bounds.minY != -insets.top {
+                clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -insets.top))
+                scrollView.reflectScrolledClipView(clip)
+            }
             #if DEBUG
             insetFrames.append(CACurrentMediaTime())
             #endif
@@ -1005,6 +1068,7 @@ struct SidebarTable: NSViewRepresentable {
             let listDate: VaultModel.ListDate
             let showsTags: Bool
             let day: Date
+            let days: [Bool]
             var words: String
         }
         private var shownHeightInputs: HeightInputs?
@@ -1022,7 +1086,7 @@ struct SidebarTable: NSViewRepresentable {
         private func extraTitleHeight(_ note: Note, in tableView: NSTableView) -> CGFloat {
             guard wrapsTitles else { return 0 }
             measuredWidth = tableView.bounds.width
-            let width = SidebarNoteRow.titleWidth(of: note, model: model, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2)
+            let width = SidebarNoteRow.titleWidth(of: note, model: model, showsDays: showsDays, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2)
             let measure = TitleMeasure(title: note.title, width: width)
             if let extra = titleExtras[measure] { return extra }
             let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -1107,10 +1171,11 @@ struct SidebarTable: NSViewRepresentable {
             let identifier = NSUserInterfaceItemIdentifier("row")
             let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? HostingCell ?? HostingCell()
             cell.identifier = identifier
+            cell.alphaValue = 1 // Hidden, if it was a heading held at the top.
             let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
             cell.show(SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded,
                                      wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
-                                     dividesAbove: dividesAbove(row)))
+                                     dividesAbove: dividesAbove(row), showsDays: showsDays))
             return cell
         }
 
@@ -1258,9 +1323,9 @@ struct SidebarTable: NSViewRepresentable {
             let menu = NSMenu()
             switch section {
             case .notes:
-                for (title, sort) in [("Date Edited", NoteSort.modified), ("Date Created", .created), ("Title", .title)] {
-                    let entry = item(title) { $0.sort = sort }
-                    entry.state = model.sort == sort ? .on : .off
+                for (title, isOn, choose) in model.sortChoices {
+                    let entry = item(title) { choose($0) }
+                    entry.state = isOn ? .on : .off
                     menu.addItem(entry)
                 }
             case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .property:
@@ -1628,6 +1693,19 @@ final class SidebarTableView: NSTableView {
     /// How far in from each side the source list style puts its cells.
     static let rowInset: CGFloat = 16
 
+    /// The height of a heading held at its top, if one is: a row scrolled to isn't left under it.
+    var heldRoom: CGFloat = 0
+
+    override func scrollRowToVisible(_ row: Int) {
+        super.scrollRowToVisible(row)
+        guard heldRoom > 0, row >= 0, row < numberOfRows, let scrollView = enclosingScrollView else { return }
+        let clip = scrollView.contentView, inset = scrollView.contentInsets.top
+        let top = max(rect(ofRow: row).minY - heldRoom, 0) - inset
+        guard clip.bounds.minY > top + 0.5 else { return }
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top))
+        scrollView.reflectScrolledClipView(clip)
+    }
+
     /// Called when its width changes.
     var onWidthChange: (() -> Void)?
 
@@ -1831,6 +1909,8 @@ struct SidebarRowView: View {
     var isEmphasized = false
     /// For a date's label after another group's notes: a line above it.
     var dividesAbove = false
+    /// Whether the list is by day, under months.
+    var showsDays = false
     /// Where a tag's arrow is: each level's under the name of what it's in.
     static func topicArrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * 14 }
     /// Where a tag's name starts, after the room for its arrow, so names in one tag line up.
@@ -1963,23 +2043,23 @@ struct SidebarRowView: View {
             .padding(.bottom, 5)
             .help(isOpen ? "Hide \(section.title.lowercased())" : "Show \(section.title.lowercased())")
         case .dateGroup(let label, _):
-            // As a section's label, without its arrow: it doesn't fold.
-            Text(label)
-                .lineLimit(1)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 5)
+            DateGroupLabel(label: label, isMonth: showsDays)
+                // A month is midway down the room under its line, exactly as it is when held at
+                // the top, so it doesn't move as it gets there.
+                .padding(.top, showsDays && dividesAbove ? SidebarTable.Coordinator.groupLineRoom : 0)
                 // A line at the top, parting this group from the one before, a little below
                 // the last note so it doesn't crowd it.
                 .overlay(alignment: .top) {
-                    if dividesAbove {
+                    if dividesAbove, showsDays {
+                        MonthLine().padding(.horizontal, -SidebarTableView.rowInset)
+                    } else if dividesAbove {
                         Divider()
                             .padding(.horizontal, 8)
                             .padding(.top, SidebarTable.Coordinator.groupLineRoom - 1)
                     }
                 }
+        case .dayBreak:
+            Color.clear
         case .older(let count, let shown):
             Label(shown ? "Hide older" : "Show \(count.formatted()) older", systemImage: "clock")
                 .lineLimit(1)
@@ -2051,7 +2131,7 @@ struct SidebarRowView: View {
         case .note(let id):
             // By its ID, not by going through every note (rows are drawn again and again).
             if let note = model.store.notesByID[id] {
-                SidebarNoteRow(note: note, model: model, wrapsTitle: wrapsTitles, rowWidth: rowWidth, isEmphasized: isEmphasized)
+                SidebarNoteRow(note: note, model: model, wrapsTitle: wrapsTitles, rowWidth: rowWidth, isEmphasized: isEmphasized, showsDays: showsDays)
             }
         case .image(let path):
             if let image = model.store.image(path) {
@@ -2106,6 +2186,8 @@ struct SidebarNoteRow: View {
     private struct SecondLine: View {
         let id: Note.ID
         let title: String
+        /// The day it's listed by, if that isn't said in its title or heading.
+        let day: Date?
         @ObservedObject var model: VaultModel
         @ObservedObject var filterTools: FilterToolsState
         let isEmphasized: Bool
@@ -2119,7 +2201,7 @@ struct SidebarNoteRow: View {
                 // The last words' line stands until the new one comes.
                 if isMention, let found, found.asked.hasPrefix(id + "|"), let snippet = found.snippet {
                     Text(marked(snippet))
-                } else if let line = model.listSecondLine(for: id) {
+                } else if let line = model.listSecondLine(for: id, day: day) {
                     Text(line)
                 } else if isMention {
                     Text(" ") // Its room, until it's known.
@@ -2169,6 +2251,8 @@ struct SidebarNoteRow: View {
     var rowWidth: CGFloat?
     /// Selected, on the blue highlight: the unread dot goes white.
     var isEmphasized = false
+    /// Whether the list is by day, under months.
+    var showsDays = false
 
     /// Between a wrapped title's lines: the system's own spacing was too tight to read.
     static let wrappedLineSpacing: CGFloat = 3
@@ -2184,14 +2268,13 @@ struct SidebarNoteRow: View {
 
     private var showsDate: Bool {
         // In groups, the heading over it gives the date (unless sorted by title).
-        model.listDateStyle == .beside || (model.listDateStyle == .groups && model.sort == .title)
+        model.listDateStyle == .beside || (model.listDateStyle == .groups && !showsDays && model.sort == .title && model.place != .recent)
     }
 
     /// Notes stand in from their date headings; and wherever a note may be unread, so its dot
     /// has room in the margin (in Recent, say, or sorted by title).
     private var indent: CGFloat {
-        let grouped = model.listDateStyle == .groups && model.sort != .title && model.place != .recent
-        return grouped || model.store.tracksReading ? 12 : 0
+        showsDays || model.store.tracksReading ? 12 : 0
     }
 
     /// A list note is marked: with "List" at the row's right where that's free (under date
@@ -2217,8 +2300,8 @@ struct SidebarNoteRow: View {
     @MainActor private static var dateWidths: [String: CGFloat] = [:]
 
     /// The room a row `rowWidth` wide leaves its title.
-    @MainActor static func titleWidth(of note: Note, model: VaultModel, rowWidth: CGFloat) -> CGFloat {
-        let row = SidebarNoteRow(note: note, model: model)
+    @MainActor static func titleWidth(of note: Note, model: VaultModel, showsDays: Bool, rowWidth: CGFloat) -> CGFloat {
+        let row = SidebarNoteRow(note: note, model: model, showsDays: showsDays)
         var width = rowWidth - padding * 2 - row.indent
         if !note.isDownloaded { width -= iCloudWidth + spacing }
         switch row.listMark {
@@ -2259,7 +2342,7 @@ struct SidebarNoteRow: View {
                     .lineSpacing(wrapsTitle ? Self.wrappedLineSpacing : 0)
                     .fixedSize(horizontal: false, vertical: wrapsTitle)
                     // Broken at the width the row's height was measured for.
-                    .frame(width: wrapsTitle ? rowWidth.map { Self.titleWidth(of: note, model: model, rowWidth: $0) } : nil, alignment: .leading)
+                    .frame(width: wrapsTitle ? rowWidth.map { Self.titleWidth(of: note, model: model, showsDays: showsDays, rowWidth: $0) } : nil, alignment: .leading)
                 Spacer(minLength: 4)
                 if !note.isDownloaded {
                     Image(systemName: "icloud.and.arrow.down")
@@ -2292,7 +2375,7 @@ struct SidebarNoteRow: View {
                         .monospacedDigit()
                 }
             }
-            SecondLine(id: note.id, title: note.title, model: model, filterTools: model.filterTools, isEmphasized: isEmphasized)
+            SecondLine(id: note.id, title: note.title, day: showsDays ? model.dayUnderTitle(note) : nil, model: model, filterTools: model.filterTools, isEmphasized: isEmphasized)
         }
         // Unread, as Mail marks it: a dot in the margin, so titles stay lined up.
         .overlay(alignment: .topLeading) {
@@ -2335,13 +2418,14 @@ extension VaultModel {
     func sortLabel(for section: SidebarSection) -> String? {
         switch section {
         case .notes:
-            switch sort {
+            if sortsByDay { return "Day" }
+            return switch sort {
             case .modified: "Date edited"
             case .created: "Date created"
             case .title: "Title"
             }
         case .folders, .tags, .pinned, .types, .properties, .values, .images, .linkedNote, .unplacedTopics, .property:
-            nil
+            return nil
         }
     }
 }

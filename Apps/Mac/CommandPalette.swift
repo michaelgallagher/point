@@ -1060,6 +1060,7 @@ struct PaletteCommand {
         if let change = model.store.lastVaultChange {
             commands.append(PaletteCommand(name: "Undo “\(change.name)”", shortcut: nil) { model.store.undoLastVaultChange() })
         }
+        if model.listDateStyle == .groups { commands.append(PaletteCommand(name: "Sort by Day", shortcut: nil) { model.sortByDay() }) }
         // The two ways of showing dates in the list that aren't the one in use.
         for (style, name) in [(VaultModel.ListDateStyle.beside, "Show Dates Beside Titles"), (.groups, "Group Notes by Date"), (.off, "Hide Dates in List")]
         where style != model.listDateStyle {

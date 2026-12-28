@@ -1323,6 +1323,17 @@ public final class BarEdgeScrollView: NSScrollView {
     public var footWash: NSColor? = .textBackgroundColor {
         didSet { updateEdge(animated: false) }
     }
+    /// Room under the top inset for something held there as the document scrolls (a list's
+    /// heading): the blur reaches down behind it, and the line is under it.
+    public var heldHeight: CGFloat = 0 {
+        didSet { if heldHeight != oldValue { tileEdge() } }
+    }
+    /// How strong the line under what's held is, up to 1.
+    public var heldLineOpacity: CGFloat = 1 {
+        didSet { if heldLineOpacity != oldValue { updateEdge(animated: true) } }
+    }
+    /// Called as the document scrolls, and when the view is laid out.
+    public var onScroll: (() -> Void)?
     /// How far above the inset the foot's blur reaches, as it fades.
     private static let footFade: CGFloat = 16
     private let edgeBlur: NSView = {
@@ -1395,7 +1406,13 @@ public final class BarEdgeScrollView: NSScrollView {
         (documentView as? MarkdownTextView)?.updateScrollPastEnd()
         keepAtTop()
         tileFoot()
-        let height = contentInsets.top
+        tileEdge()
+        updateEdge(animated: false)
+        onScroll?()
+    }
+
+    private func tileEdge() {
+        let height = contentInsets.top + heldHeight
         guard height > 0 else {
             edgeBlur.removeFromSuperview()
             edgeLine.removeFromSuperview()
@@ -1418,7 +1435,7 @@ public final class BarEdgeScrollView: NSScrollView {
         // One device pixel, as the system draws its hairlines.
         let pixel = 1 / (window?.backingScaleFactor ?? 2)
         edgeLine.frame = NSRect(x: 0, y: isFlipped ? height - pixel : top, width: bounds.width, height: pixel)
-        updateEdge(animated: false)
+        updateEdge(animated: true)
     }
 
     private func tileFoot() {
@@ -1436,6 +1453,7 @@ public final class BarEdgeScrollView: NSScrollView {
 
     public override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        onScroll?()
         updateEdge(animated: true)
         updateFoot(animated: true)
     }
@@ -1472,8 +1490,11 @@ public final class BarEdgeScrollView: NSScrollView {
         guard edgeBlur.superview != nil else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             // The page's colour over the blur, so the bar's controls stay readable.
-            edgeBlur.layer?.backgroundColor = softTop ? nil : NSColor.textBackgroundColor.withAlphaComponent(Self.edgeWashOpacity).cgColor
+            edgeBlur.layer?.backgroundColor = softTop || (heldHeight > 0 && footWash == nil) ? nil : NSColor.textBackgroundColor.withAlphaComponent(Self.edgeWashOpacity).cgColor
             edgeLine.layer?.backgroundColor = softTop ? nil : NSColor.separatorColor.cgColor
+            if heldHeight > 0, heldLineOpacity < 1, let line = edgeLine.layer?.backgroundColor {
+                edgeLine.layer?.backgroundColor = line.copy(alpha: line.alpha * heldLineOpacity)
+            }
         }
         let scrolled = contentView.bounds.minY > -contentInsets.top + 0.5
         guard scrolled != isScrolledUnder || !animated else { return }
