@@ -71,7 +71,8 @@ struct ListPanel: View {
             .background(ListStickAnchor(stick: stick, gap: ListFilters.barGap,
                                         reserved: ListFilters.barGap + metrics.headerHeight + pixelLength + metrics.headerHeight
                                             + ((ids?.count ?? 0) > shownCount ? ListResults.moreHeight : 0)))
-
+            // What's above it came, went or changed height, which the anchor isn't told of.
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(NoteHeaderHost.space)).minY } action: { _ in stick.moved() }
         }
         .font(.callout)
         // Further from the note's properties than its filters are from its table.

@@ -391,7 +391,7 @@ private struct TitleField: View {
 }
 
 /// Measures the header, so the editor can put the text below it.
-private struct NoteHeaderHost: View {
+struct NoteHeaderHost: View {
     let session: EditorSession
     let model: VaultModel
     let paneID: VaultModel.NotePane.ID
@@ -411,8 +411,14 @@ private struct NoteHeaderHost: View {
             .onPreferenceChange(HeaderHeight.self) { height in
                 DispatchQueue.main.async { onHeight(height) }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // From the top even when it's taller than its view, as a long list is until its height is
+            // known: without the least height, it was centred, its top above the note's.
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .coordinateSpace(name: Self.space)
     }
+
+    /// Where things are in the header, from its top.
+    static let space = "noteHeader"
 }
 
 /// Moves the text down or up as the header grows or shrinks, in step with the header's own

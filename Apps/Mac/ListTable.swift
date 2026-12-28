@@ -813,6 +813,12 @@ final class ListBackdrop: NSView {
     weak var tableScroll: PassThroughScrollView? {
         didSet { tableScroll?.stickOffset = offset }
     }
+    fileprivate weak var anchor: ListStickAnchor.AnchorView?
+
+    /// The list moved in the note, without the note scrolling: works it out again, once it's in place.
+    func moved() {
+        DispatchQueue.main.async { [weak self] in self?.anchor?.update() }
+    }
 
     func set(_ value: CGFloat) {
         guard abs(value - offset) > 0.1 else { return }
@@ -835,6 +841,7 @@ struct ListStickAnchor: NSViewRepresentable {
 
     func updateNSView(_ view: AnchorView, context: Context) {
         view.stick = stick
+        stick.anchor = view
         view.gap = gap
         view.reserved = reserved
         view.update()
