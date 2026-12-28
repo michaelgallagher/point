@@ -607,8 +607,7 @@ struct MonthPicker: NSViewRepresentable {
 /// One of a note's tags, in the warm grey one has in its text (see `ChipLook`): blue is a filter in use.
 /// Or one suggested: dashed, with a sparkle.
 struct TagChip: View {
-    /// A little shorter than a filter's, so tags in rows one after another are well apart.
-    static let height: CGFloat = 20
+    static let height = LightLook.chipHeight
     /// From a pill's ends to an icon, and to words: words need more, to look as far from a
     /// round end as a small icon does. (A chip has no icon, and its ends aren't round.)
     static var iconInset: CGFloat { LightLook.now.tags == .pill ? 9 : 7 }

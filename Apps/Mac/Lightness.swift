@@ -71,8 +71,9 @@ struct LightLook: Hashable, Codable, Sendable {
     /// each line's own spacing, as today.)
     var headerGap: CGFloat? { tags == .pill ? nil : 8 }
     static let headerLine: CGFloat = 20
-    /// A filter's chip (a tag's is a little shorter: `TagChip.height`), clear of both the bar's buttons (28) and marks in the text (19).
-    static let chipHeight: CGFloat = 22
+    /// A chip, a filter's or a tag's: clear of the bar's buttons (28), and short enough that tags
+    /// in rows one after another are well apart.
+    static let chipHeight: CGFloat = 20
 
     static let today = LightLook()
 

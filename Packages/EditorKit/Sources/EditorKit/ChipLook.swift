@@ -8,7 +8,7 @@ import UIKit
 /// a tag's is a warm grey, as blue is for filters and links.
 public enum ChipLook {
     /// About as round for its height as the Mac's bigger controls (9 points on 28), so a chip
-    /// looks the same shape, smaller: 8 on 22.
+    /// looks the same shape, smaller: 7 on 20.
     public static func cornerRadius(height: CGFloat) -> CGFloat { (height * 0.35).rounded() }
     /// How strong a fill is, of its chip's colour. (It shows on a white page and a dark one.)
     public static let fill: CGFloat = 0.1
