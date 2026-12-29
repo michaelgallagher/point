@@ -97,24 +97,24 @@ extension MarkdownTextView {
     /// Highlights the selection, as `==…==` on each line it covers (Highlight while reading).
     @objc public func highlightForReading(_ sender: Any?) {
         let editing = MarkdownEditing(text: string, tokens: tokens, selection: selectedRange())
-        guard let edit = editing.highlightingSelection(skipping: readingDivider) else { return NSSound.beep() }
+        guard let edit = editing.highlightingSelection(skipping: readingDivider) else { return Beep.play() }
         readerReplace(edit.range, with: edit.replacement, select: edit.selection)
     }
 
     /// Takes off every highlight the selection touches.
     @objc public func removeHighlightForReading(_ sender: Any?) {
         let editing = MarkdownEditing(text: string, tokens: tokens, selection: selectedRange())
-        guard let edit = editing.removingHighlights(skipping: readingDivider) else { return NSSound.beep() }
+        guard let edit = editing.removingHighlights(skipping: readingDivider) else { return Beep.play() }
         readerReplace(edit.range, with: edit.replacement, select: edit.selection)
     }
 
     /// Quotes the selection into your notes and highlights it in the text (`onAddToNotes` does
     /// both, as one edit, and opens the notes).
     @objc public func addSelectionToNotes(_ sender: Any?) {
-        guard selectedRange().length > 0 else { return NSSound.beep() }
+        guard selectedRange().length > 0 else { return Beep.play() }
         let editing = MarkdownEditing(text: string, tokens: tokens, selection: selectedRange())
         let quote = editing.quotableSelection(skipping: readingDivider)
-        guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return NSSound.beep() }
+        guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return Beep.play() }
         // Highlighted in the text, then quoted, in one change.
         var text = string
         if let edit = editing.highlightingSelection(skipping: readingDivider) {

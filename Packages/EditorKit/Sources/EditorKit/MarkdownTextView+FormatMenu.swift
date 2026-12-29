@@ -64,7 +64,7 @@ struct FormatCommand: Equatable {
 /// nothing typed, or clicking elsewhere closes it.
 extension MarkdownTextView {
     @objc public func showFormatMenu(_ sender: Any?) {
-        guard !hasMarkedText(), !hasMultipleCursors else { return NSSound.beep() }
+        guard !hasMarkedText(), !hasMultipleCursors else { return Beep.play() }
         hidePopup()
         dismissedPopup = nil
         let popup = EditorPopup(context: .format(selection: selectedRange(), typed: ""))
