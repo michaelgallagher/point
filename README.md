@@ -41,7 +41,13 @@ This writes `build/Point.app`, a universal app (Apple Silicon and Intel) for mac
 
 ### Tests
 
-Each package has its own tests. Run them from the package's folder:
+To run every package's tests and build both apps:
+
+```bash
+scripts/check.sh
+```
+
+Each package has its own tests. To run one package's, from its folder:
 
 ```bash
 cd Packages/VaultKit && swift test
@@ -114,4 +120,4 @@ The chosen icon shows in the Dock while Point runs. It also shows while Point is
 - `Packages/ClipKit`: turns a web page into a note
 - `Clipper`: the browser extension and the iPhone Shortcut
 - `plan`: how each part was designed and built, and what's next
-- `scripts`: the Mac build, and vault snapshots
+- `scripts`: the tests and builds together, the Mac build to copy, and vault snapshots
