@@ -61,8 +61,8 @@ struct LightLook: Hashable, Codable, Sendable {
     /// One shape everywhere: controls and highlights with the same corners, a filter in use
     /// drawn as a tag's chip is, and nothing a pill.
     var isOneShape = false
-    /// A list note's bar and headings, held under the top bar, as tall as it with type its size.
-    var listBarsMatchTop = false
+    /// A list note's bar and headings, held under the top bar, with type its size and its line.
+    var listBarsLikeTop = false
 
     /// Tags follow the facts on one line only as words: with a shape, they have a line of their
     /// own, as a line of words and boxes wraps badly.
@@ -94,7 +94,7 @@ struct LightLook: Hashable, Codable, Sendable {
         isBarSlim: true, tabs: .rail, fillsSearchField: true, fillsFilters: false,
         showsPath: false, tags: .chip, colorsProperties: true,
         textTags: .chip, bullets: .dash,
-        isOneShape: true, listBarsMatchTop: true)
+        isOneShape: true, listBarsLikeTop: true)
 
     /// The look now. Read by sizes worked out away from a view; set only by `Lightness`, on the
     /// main thread, where every one of them is read.
@@ -384,7 +384,7 @@ struct FilterFace: View {
                     }
                     Section("Shapes") {
                         Toggle("One shape for controls and chips", isOn: look.isOneShape)
-                        Toggle("List headings match the top bar", isOn: look.listBarsMatchTop)
+                        Toggle("List headings have the top bar's type and line", isOn: look.listBarsLikeTop)
                     }
                     Section("Search and filters") {
                         Toggle("Grey search field", isOn: look.fillsSearchField)

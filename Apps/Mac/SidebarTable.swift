@@ -591,7 +591,7 @@ struct SidebarTable: NSViewRepresentable {
         private func markDays() {
             showsDays = model.showsDays
             headingRows = holdsHeadings ? HeldHeading.rows(in: rows) : []
-            (table as? SidebarTableView)?.heldRoom = holdsHeadings ? model.sidebarDensity.headerHeight : 0
+            (table as? SidebarTableView)?.heldRoom = holdsHeadings ? model.sidebarDensity.heldHeadingHeight : 0
         }
 
         /// Whether the headings are held at the top: months, or people's letters.
@@ -606,7 +606,7 @@ struct SidebarTable: NSViewRepresentable {
         func holdHeading() {
             guard let table, let scrollView = table.enclosingScrollView as? BarEdgeScrollView,
                   holdsHeadings || heldHeading.superview != nil else { return }
-            heldHeading.update(headings: rows.count == table.numberOfRows ? headingRows : [], rows: rows, height: model.sidebarDensity.headerHeight,
+            heldHeading.update(headings: rows.count == table.numberOfRows ? headingRows : [], rows: rows, height: model.sidebarDensity.heldHeadingHeight,
                                table: table, scrollView: scrollView)
         }
 
@@ -622,7 +622,7 @@ struct SidebarTable: NSViewRepresentable {
                   case let row = at + before, row < min(rows.count, table.numberOfRows), case .dateGroup = rows[row] else { return }
             let clip = list.contentView, top = list.contentInsets.top
             let last = max(table.frame.height - clip.bounds.height + list.contentInsets.bottom, -top)
-            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(table.rect(ofRow: row).maxY - model.sidebarDensity.headerHeight - top, last)))
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(table.rect(ofRow: row).maxY - model.sidebarDensity.heldHeadingHeight - top, last)))
             list.reflectScrolledClipView(clip)
         }
 
@@ -999,7 +999,7 @@ struct SidebarTable: NSViewRepresentable {
             let density = context.density
             func row(places: Bool) -> CGFloat { context.look.rowHeight(places: places, density: density) }
             switch rows[index] {
-            case .dateGroup: return density.headerHeight + (dividesAbove(index) ? Self.groupLineRoom : 0)
+            case .dateGroup: return (holdsHeadings ? density.heldHeadingHeight : density.headerHeight) + (dividesAbove(index) ? Self.groupLineRoom : 0)
             case .header(.unplacedTopics): return row(places: false) + 14
             case .header: return density.headerHeight
             case .topic(_, let above): return SidebarRowView.topicHeight(depth: above.count, density: density)

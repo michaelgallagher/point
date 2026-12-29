@@ -25,21 +25,25 @@ struct ListPanel: View {
     @StateObject private var stick = ListStick()
     @Environment(\.pixelLength) private var pixelLength
 
+    /// The height and corners of the shade on the bar's buttons and the table's headings: 24
+    /// points, as a menu's row is, clear of the lines above and below it in a bar of 32.
+    @MainActor static func barShadeHeight(fontSize: CGFloat) -> CGFloat {
+        (fontSize * (LightLook.now.listBarsLikeTop ? 24 / PaneTab.fontSize : 2)).rounded()
+    }
+    @MainActor static var barShadeCorner: CGFloat { menuCorner(6) }
+
     /// The size of the bar's text and the table's headings: the callout size, scaled with the
     /// note's text by ⌘+ and ⌘−.
     static func barFontSize(scale: Double) -> CGFloat {
-        ((LightLook.now.listBarsMatchTop ? PaneTab.fontSize : NSFont.preferredFont(forTextStyle: .callout).pointSize) * CGFloat(scale)).rounded()
+        ((LightLook.now.listBarsLikeTop ? PaneTab.fontSize : NSFont.preferredFont(forTextStyle: .callout).pointSize) * CGFloat(scale)).rounded()
     }
-
-    /// The height of its bar and its headings, where they match the top bar.
-    @MainActor static func barHeight(in model: VaultModel) -> CGFloat? { LightLook.now.listBarsMatchTop ? model.topBarHeight : nil }
 
     var body: some View {
         let found = store.noteIDs(matching: list.query)
         let ids = found ?? lastIDs
         let fontSize = (CGFloat(store.noteTypography.bodySize) * CGFloat(model.textScale)).rounded()
         let barFontSize = Self.barFontSize(scale: model.textScale)
-        let metrics = ListTable.Metrics.page(fontSize: fontSize, headingSize: barFontSize, barHeight: Self.barHeight(in: model))
+        let metrics = ListTable.Metrics.page(fontSize: fontSize, headingSize: barFontSize)
         VStack(alignment: .leading, spacing: 0) {
             // What it lists, in line with the title and the text.
             ListFilters(list: list, listID: session.note.id, model: model, store: store, write: write, page: .init(part: .summary))
@@ -513,12 +517,10 @@ private struct BarTextButtonStyle: ButtonStyle {
     var tint: Color = .primary
     /// How far its text is in from its shading's ends, and its corners.
     static let padding: CGFloat = 8
-    static var cornerRadius: CGFloat { controlCorner(6) }
+    static var cornerRadius: CGFloat { ListPanel.barShadeCorner }
 
     func makeBody(configuration: Configuration) -> some View {
-        // (In a bar that matches the top bar, as tall for its text as the buttons there.)
-        let ratio = LightLook.now.listBarsMatchTop ? TopBar.controlHeight / PaneTab.fontSize : 2
-        Face(configuration: configuration, height: (fontSize * ratio).rounded(), tint: tint)
+        Face(configuration: configuration, height: ListPanel.barShadeHeight(fontSize: fontSize), tint: tint)
     }
 
     private struct Face: View {
@@ -815,7 +817,7 @@ struct ListResults: View {
                               changed.columns = columns
                               write(changed)
                           } },
-                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, pageBarHeight: ListPanel.barHeight(in: model), stick: stick, firstWidths: firstWidths)
+                          pageFontSize: pageFontSize, pageHeadingSize: pageHeadingSize, stick: stick, firstWidths: firstWidths)
                     // Set by what it finds; one line a row where it's embedded, whose room is
                     // made before it's laid out.
                     .frame(height: wrapsRows ?? (write != nil) ? tableHeight : Self.tableHeight(rows: shown.count))

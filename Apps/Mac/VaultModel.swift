@@ -2228,6 +2228,9 @@ final class VaultModel: ObservableObject {
         var twoLineHeight: CGFloat { self == .compact ? 38 : 48 }
         /// A section heading ("Folders", "Tags").
         var headerHeight: CGFloat { self == .compact ? 24 : 30 }
+        /// A month, year or letter that's held at the top of the list: as tall as a list note's bar,
+        /// headings and rows (see `ListTable.Metrics.page`).
+        var heldHeadingHeight: CGFloat { self == .compact ? 24 : 32 }
         /// The line between sections, with room above it.
         var dividerHeight: CGFloat { self == .compact ? 11 : 19 }
     }
