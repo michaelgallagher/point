@@ -45,8 +45,6 @@ private enum SearchMotion {
     /// The room inside a search field before its magnifying glass, and after it.
     static var fieldPadding: CGFloat { isIOS27 ? 12.33 : 18 }
     static var iconGap: CGFloat { isIOS27 ? 8.67 : 8 }
-    static var iconWeight: Font.Weight { isIOS27 ? .medium : .regular }
-
     /// The system's search field's colours: its magnifying glass black on iOS 27, grey before.
     static var iconColor: Color { isIOS27 ? Color(.label) : Color(.secondaryLabel) }
     static var placeholderColor: Color {
@@ -70,7 +68,7 @@ private struct SearchFieldLook<Content: View>: View {
     var body: some View {
         HStack(spacing: SearchMotion.iconGap) {
             Image(systemName: "magnifyingglass")
-                .font(.body.weight(SearchMotion.iconWeight))
+                .font(.body.weight(IconWeight.font))
                 .imageScale(.medium)
                 .foregroundStyle(SearchMotion.iconColor)
             content
@@ -215,7 +213,7 @@ struct SearchCapsule: View {
                         .opacity(isButton ? 0 : 1)
                         // A bar button's magnifying glass, at the left, where the field's is.
                         Image(systemName: "magnifyingglass")
-                            .font(.system(size: 19, weight: .medium))
+                            .font(.system(size: 19, weight: IconWeight.font))
                             .foregroundStyle(Color(.label))
                             .frame(width: frame.height, height: frame.height)
                             .opacity(isButton ? 1 : 0)
@@ -275,10 +273,10 @@ private struct NewNoteButton: View {
             Spacer(minLength: 0)
             Group {
                 if let more = newNote.more {
-                    Menu { more } label: { face("square.and.pencil") } primaryAction: { newNote.add() }
+                    Menu { more } label: { face("square.and.pencil", raised: 2) } primaryAction: { newNote.add() }
                         .menuOrder(.fixed)
                 } else {
-                    Button(action: newNote.add) { face("square.and.pencil") }
+                    Button(action: newNote.add) { face("square.and.pencil", raised: 2) }
                 }
             }
             .accessibilityLabel("New note")
@@ -288,10 +286,12 @@ private struct NewNoteButton: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    private func face(_ symbol: String) -> some View {
+    /// `raised`: New note's, whose pencil sticks out of the top, leaves its square low.
+    private func face(_ symbol: String, raised: CGFloat = 0) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 19, weight: .medium))
+            .font(.system(size: 19, weight: IconWeight.font))
             .foregroundStyle(Color(.label))
+            .offset(y: -raised)
             .frame(width: SearchMotion.barButtonSize, height: SearchMotion.barButtonSize)
             .contentShape(Rectangle())
     }
@@ -343,7 +343,7 @@ private struct SearchLayer: View {
                     field
                     Button(action: close) {
                         Image(systemName: "xmark")
-                            .font(.body.weight(.medium))
+                            .font(.body.weight(IconWeight.font))
                             .imageScale(.large)
                             .frame(width: SearchMotion.fieldHeight, height: SearchMotion.fieldHeight)
                             .contentShape(Circle())

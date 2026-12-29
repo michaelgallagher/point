@@ -84,6 +84,7 @@ final class FormatBar: UIView {
 
         var hideConfiguration = UIButton.Configuration.plain()
         hideConfiguration.image = UIImage(systemName: "keyboard.chevron.compact.down")
+        hideConfiguration.preferredSymbolConfigurationForImage = IconWeight.symbol
         hideConfiguration.baseForegroundColor = .label
         let hide = UIButton(configuration: hideConfiguration, primaryAction: UIAction { [weak self] _ in
             guard let self else { return }
@@ -198,6 +199,7 @@ final class FormatBar: UIView {
     private func button(_ name: String, symbol: String? = nil, title: String? = nil, action: @escaping (PhoneTextView) -> Void) -> UIButton {
         var configuration = UIButton.Configuration.plain()
         configuration.image = symbol.flatMap { UIImage(systemName: $0) }
+        configuration.preferredSymbolConfigurationForImage = IconWeight.symbol
         configuration.title = title
         configuration.baseForegroundColor = .label
         let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in

@@ -10,7 +10,10 @@ struct PointPhoneApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @StateObject private var vault = VaultChoice()
 
-    init() { _ = PhoneVault.launched }
+    init() {
+        _ = PhoneVault.launched
+        IconWeight.setBackButton()
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -38,6 +41,20 @@ struct PointPhoneApp: App {
                     Text(vault.problem ?? "")
                 }
         }
+    }
+}
+
+/// How heavy the icons on buttons and bars are, everywhere: the weight the system gives a
+/// toolbar's. Its back button is a step heavier and a plain `UIButton`'s a step lighter, so both
+/// are set to this. (The find bar in a note is all the system's, and stays lighter.)
+enum IconWeight {
+    static let font = Font.Weight.medium
+    static let symbol = UIImage.SymbolConfiguration(weight: .medium)
+
+    @MainActor static func setBackButton() {
+        let arrow = UIImage(systemName: "chevron.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium, scale: .large))
+        UINavigationBar.appearance().backIndicatorImage = arrow
+        UINavigationBar.appearance().backIndicatorTransitionMaskImage = arrow
     }
 }
 
