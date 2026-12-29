@@ -48,7 +48,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 
 **Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
-**Later:** comparing drafts ([Beyond text](plan/structure.md)), daily notes as a meeting log ([Investigations](plan/investigations.md)), and the milestones meaning (M5) and extras (M6). See [Milestones](plan/milestones.md).
+**Later:** comparing drafts ([Beyond text](plan/structure.md)), daily notes as a meeting log ([Investigations](plan/investigations.md)), search by meaning, once Mike has described what's wanted ([Investigations](plan/investigations.md)), and the milestones meaning (M5) and extras (M6). See [Milestones](plan/milestones.md).
 
 ### Branches not merged
 Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `folder-pages`, `header-scroll-tabs`, `one-column` (shelved 24 December), `one-column-sidebar`, `simple-but-bigger`, `skinny-bar`, `sliding-tabs`, `tighter-and-lighter`.

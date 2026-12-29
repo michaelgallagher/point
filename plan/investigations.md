@@ -15,6 +15,18 @@ Today, each meeting gets its own note, because finding things inside daily notes
 
 - **Auto-hide the list in narrow windows:** shrinking a window below a set width hides the note list (filed 18 October 2026, not started).
 
+## Search by meaning, and what else embeddings could do (filed 29 December 2026)
+Not started. The first ideas are in [M5](milestones.md) and under AI in [decisions](decisions.md), from before related notes and tag suggestions were built without embeddings. **Waiting for Mike to describe what's wanted, in some detail:** that comes first, and the rest is worked out from it.
+
+**What Mike wants:** *to be written.*
+
+Then, to investigate:
+- **Examples to test with:** from that description, and from real searches that missed because the note used other words. Failed searches alone won't show the whole need. (Real ones are kept privately.)
+- **Is it good enough?** Try Apple's built-in embeddings against the examples, on a copy of the vault, beside the search there is now and not in place of it.
+- **Is it fast enough?** Time indexing a whole vault, updating one note, and a search, on the Mac and the iPhone 13.
+- **Does it beat what's there?** Compare it with related notes and tag suggestions, which go by shared words (78% of the tags offered were right).
+- **Digests, topics over time and clusters:** a separate question, as a weekly note's margin already gathers what's still open.
+
 ## Bug: the Mac app doesn't work in full screen (filed 7 November 2026)
 Found by Mike while writing a blog post. Blog writing usually happens in full screen, so this matters. Not started.
 

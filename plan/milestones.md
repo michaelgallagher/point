@@ -38,6 +38,7 @@ In its own document: [M3.5, Mac refinements](m3.5-mac-refinements.md).
 In its own document: [M4, the iPhone app](m4-iphone.md) (sketched 27 October 2026). Writing a new note, looking things up, and editing one note through the day; on a vault folder on the phone first, then the real vault through Files. The paid developer account is needed for the control, Siri and the share sheet, not before.
 
 ## M5 — Meaning
+To be explored before it's planned: see [Search by meaning](investigations.md#search-by-meaning-and-what-else-embeddings-could-do-filed-29-december-2026). Related notes and tag suggestions are already built, by shared words.
 - Embeddings index.
 - Semantic search, related notes and tag suggestions.
 - Weekly digest, topics over time and clusters, generated on the M3.
