@@ -140,3 +140,13 @@ Replaces "a topic's page is its note" and the jobs given to `topics` and tags ab
 - **Point reads `tags` only.** `topics` is an ordinary property again, so a vault changes over in one go, on every device.
 - **Built on the Mac:** the tag page (`TagPage`), the list of tags with "Not placed yet" at its foot, the header (`PropertyChipsRow`), and tags in filters, suggestions, recall, related notes, the palette and renaming. Renaming a tag changes the notes and the tree, with one Undo. The iPhone uses `tags` for recall and related notes; it has no tree or tag pages yet.
 - **In code the tree is still `TopicTree`,** as `TagTree` is the list of slash-nested tags.
+
+## A folder's template (28 December 2026, branch `folder-templates`)
+
+A folder can say which template its plain new notes start from: right-click it, New Notes Start From; or Settings, Templates.
+
+- **Kept** in `.point/sidebar.json` with the folder's icon (`"template": "Card template"`, the template's name). Folders inside it have the same one, unless they have their own, or None (`""`). The Mac sets it; the iPhone reads it. A version of Point from before this drops it if it changes that file.
+- **Only plain new notes** made in the folder. A note of a type, one made from a template, a list's or a tag's new note, and a clip start as they did. A note already there, or moved in, is never changed.
+- **Left just as it started,** the note is tidied away once its tab closes, as a blank one is; any change at all keeps it. (On the Mac this is only for a folder's template. The iPhone does it for a type's too.)
+- **A template that's gone** gives a blank note, and shows as "not found" where it's chosen. Renaming a template doesn't update the folders that use it.
+- **Checked** by `-PointFolderTemplateTest YES`, and `SidebarSettingsTests`.
