@@ -441,7 +441,7 @@ private struct PathButton: View {
             .padding(.horizontal, PanePath.padding)
             .padding(.vertical, 3)
             .background {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: chipCorner(6), style: .continuous)
                     .fill(isHovering ? TopBar.selectedTabColor : .clear)
             }
             .allowsHitTesting(false)

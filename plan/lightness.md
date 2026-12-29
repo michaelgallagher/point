@@ -36,7 +36,7 @@ Built 25 December and settled by Mike on 26 December.
 | Places' icons and counts | blue, shown | the same |
 | Filters not in use | grey pills | words |
 | Filters in use | blue pills | chips |
-| Folder above a note's title | shown | hidden |
+| Folder above a note's title | shown | shown (hidden until 29 December) |
 | Title | 24 points, going with the text | 18, set by itself |
 | Text | 15 points, 1.3 | 14 points, 1.3 |
 | Headings | 26, 18, then the text's size | 18, 16, then the text's size |
@@ -86,7 +86,9 @@ Tabs keep their rail, and are 28 points tall rather than 32. No rail, and words 
 
 ## Taking things away
 
-Hide first, delete later. Hidden so far: the folder above a title, and the shapes behind filters not in use. Whatever is missed in use goes back on.
+Hide first, delete later. Hidden so far: the shapes behind filters not in use. Whatever is missed in use goes back on.
+
+**Back on:** the folder above a title (29 December). Mike missed knowing which folder a note is in. It stays above the title, not among the properties: it says where the note is, and isn't in the file.
 
 **Filters are used a lot, so they stay.** What can change is how much they show when they're not in use. Ideas, none built:
 - Show only the filters in use, with the rest behind the search field: click into it, and they appear.

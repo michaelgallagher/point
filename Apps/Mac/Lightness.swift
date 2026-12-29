@@ -92,7 +92,7 @@ struct LightLook: Hashable, Codable, Sendable {
     static let lighter = LightLook(
         showsPlaceCounts: true, colorsPlaceIcons: true,
         isBarSlim: true, tabs: .rail, fillsSearchField: true, fillsFilters: false,
-        showsPath: false, tags: .chip, colorsProperties: true,
+        showsPath: true, tags: .chip, colorsProperties: true,
         textTags: .chip, bullets: .dash,
         isOneShape: true, listBarsLikeTop: true)
 
