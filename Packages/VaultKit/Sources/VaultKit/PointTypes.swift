@@ -148,7 +148,7 @@ public struct PointTypes: Sendable, Equatable {
 
     /// The folder people's notes are in: the one set, else a top-level folder called People
     /// (in any case), if the vault has one.
-    public func peopleFolder(among folders: [String]) -> String? {
+    public func peopleFolder(among folders: some Sequence<String>) -> String? {
         if let folder = people.folder { return folder }
         return folders.first { !$0.contains("/") && $0.lowercased() == "people" }
     }

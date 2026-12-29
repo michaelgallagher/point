@@ -321,7 +321,7 @@ private struct PropertyRow: View {
                 }
             case .person:
                 TokenEditor(items: Self.items(of: property, as: .list), placeholder: "Add a person", open: open,
-                            suggest: { typed, items in store.peopleSuggestions(for: typed, excluding: items).map { "[[\($0)]]" } },
+                            suggest: { typed, items in store.peopleSuggestions(for: typed, in: .init(property: property.key) ?? .people, excluding: items).map { "[[\(store.linkText(forPerson: $0))]]" } },
                             commit: { set($0.map(PropertyLinks.linked)) })
             case .note:
                 NoteValue(value: property.values.first ?? "", open: open, pick: pickNote)

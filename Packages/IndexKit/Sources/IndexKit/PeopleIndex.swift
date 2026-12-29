@@ -38,6 +38,12 @@ public struct LetteredNames: Equatable, Sendable {
         }
     }
 
+    public func names(under letter: String) -> ArraySlice<String> {
+        guard let start = starts[letter] else { return [] }
+        let next = letters.firstIndex(of: letter).map { $0 + 1 } ?? letters.count
+        return names[start..<(next < letters.count ? starts[letters[next]] ?? names.count : names.count)]
+    }
+
     /// The letter to go to for one that nobody's under: the next that somebody is, else the last.
     public func nearest(to letter: String) -> String? {
         if letters.contains(letter) { return letter }
@@ -84,6 +90,12 @@ public struct PeopleIndex: Equatable, Sendable {
                 .sorted { $0.count != $1.count ? $0.count > $1.count : $0.at < $1.at }.map(\.name)
         }
         (byMentions, othersByMentions) = (mostMentioned(byName.names), mostMentioned(othersByName))
+    }
+
+    /// Everyone `VaultPeople` found, in order.
+    public init(_ everyone: VaultPeople, surnames: [String: String] = [:]) {
+        self.init(names: everyone.people.map(\.name), known: Set(everyone.people.filter(\.isSomeone).map(\.name)),
+                  mentions: Dictionary(everyone.people.map { ($0.id, $0.count) }, uniquingKeysWith: max), surnames: surnames)
     }
 
     /// Everyone, by name.

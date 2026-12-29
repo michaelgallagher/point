@@ -253,7 +253,7 @@ struct HomeScreen: View {
         case .notes: NotesScreen().pageBar(add { createNote() }, sorts: true) { newFolderButton(in: "") }
         case .bookmarks: BookmarksScreen().pageBar(add { createNote() })
         case .recent: RecentScreen().pageBar(add { createNote() })
-        case .people: PeopleScreen().pageBar(add { createNote() })
+        case .people: PeopleScreen().pageBar(add { createNote() }) { PeopleMenu() }
         case .person(let name):
             PersonScreen(name: name).pageBar(add { createNote(text: Frontmatter.edit(adding: "people", values: [PropertyLinks.linked(name)], isList: true).1) }, sorts: true) {
                 HomePlaceButton(place: .person(name))

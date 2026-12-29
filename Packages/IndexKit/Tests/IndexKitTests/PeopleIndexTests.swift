@@ -8,6 +8,8 @@ struct PeopleIndexTests {
         #expect(index.lettered(by: .name).letters == ["A", "E", "J", "S", "#"])
         #expect(index.lettered(by: .name).starts == ["A": 0, "E": 1, "J": 3, "S": 4, "#": 5])
         #expect(index.others(by: .name).isEmpty)
+        #expect(Array(index.lettered(by: .name).names(under: "E")) == ["Élodie Park", "Eve Hart"])
+        #expect(Array(index.lettered(by: .name).names(under: "#")) == ["张伟"] && index.lettered(by: .name).names(under: "Q").isEmpty)
     }
 
     @Test func whatIsPlainlyNoNameComesAfter() {

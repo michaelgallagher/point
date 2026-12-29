@@ -37,6 +37,10 @@ final class PhoneStore: ObservableObject {
     /// Everyone the notes name, for People: from the index, after each change to it.
     @Published private(set) var vaultPeople = VaultPeople()
     private var vaultPeopleKinds: NoteKinds?
+    /// The same people in order, with what's plainly not a person's name apart: put in order
+    /// after they're found, so home doesn't wait for it.
+    @Published private(set) var peopleIndex = PeopleIndex()
+    private var peopleOrdering: Task<Void, Never>?
     /// The property names used in notes, with how many notes use each, most used first.
     @Published private(set) var propertyNames: [(name: String, count: Int)] = []
     @Published private(set) var bookmarks: [ObsidianBookmarks.Bookmark] = []
@@ -589,6 +593,12 @@ final class PhoneStore: ObservableObject {
                 .prefix(limit).map { "[[\(linkText(forTitle: $0))]]" })
         }
         let query = trimmed.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        // One for people: anyone in the vault.
+        if let field = VaultPeople.Field(property: key), !vaultPeople.people.isEmpty {
+            let values = propertyValues[key.lowercased()] ?? []
+            return peopleSuggestions(for: query, in: field, excluding: excluding, limit: limit)
+                .map { VaultPeople.written($0, link: linkText(forPerson: $0), in: field, values: values) }
+        }
         func shown(_ value: String) -> String { value.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")) }
         let taken = Set(excluding.map(shown))
         let values = (propertyValues[key.lowercased()] ?? []).filter { !taken.contains(shown($0.value)) && shown($0.value) != query }
@@ -902,12 +912,6 @@ final class PhoneStore: ObservableObject {
         guard propertyValuesUpdate != indexUpdates, let index else { return }
         let update = indexUpdates
         guard let values = try? await index.propertyValues() else { return }
-        if let kind = kinds.personKind {
-            let ids = Set((try? await index.notes(matching: NoteQuery([.property(kinds.property, .equals(kind.name))]))) ?? [])
-            personNotes = notes.filter { ids.contains($0.id) }.map(\.title)
-        } else {
-            personNotes = []
-        }
         propertyValues = values
         if let summaries = try? await index.propertySummaries() { propertySummaries = summaries }
         propertyValuesUpdate = update
@@ -942,38 +946,14 @@ final class PhoneStore: ObservableObject {
         listsUpdate = update
     }
 
-    /// The titles of notes of the person kind (`type: Person`), read with the property values.
-    private var personNotes: [String] = []
-
-    /// People, by their notes' titles: notes of the person kind, notes in the people folder,
-    /// and whoever's linked in a property of the person kind, most linked first.
-    var people: [String] {
-        var counts: [String: (name: String, count: Int)] = [:]
-        for title in personNotes { counts[title.lowercased()] = (title, 0) }
-        if let folder = pointTypes.peopleFolder(among: folders.filter { !$0.contains("/") }) {
-            for note in notes where FolderTree.folder(of: note.id) == folder || note.id.hasPrefix(folder + "/") {
-                counts[note.title.lowercased()] = (note.title, 0)
-            }
-        }
-        for key in pointTypes.properties.filter({ $0.value.type == .person }).map({ $0.key.lowercased() }) {
-            for entry in propertyValues[key] ?? [] {
-                guard let name = PropertyLinks.linkedName(entry.value) else { continue }
-                let existing = counts[name.lowercased()]
-                counts[name.lowercased()] = (existing?.name ?? name, (existing?.count ?? 0) + entry.count)
-            }
-        }
-        return counts.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.name)
+    /// What goes in a link to someone: their note's name, or theirs if they've none.
+    func linkText(forPerson name: String) -> String {
+        vaultPeople.person(named: name)?.note.flatMap { note($0) }.map(LinkResolver.linkText(for:)) ?? name
     }
 
-    /// People whose names have a word starting with what's typed (the most linked, with nothing
-    /// typed), less those already given.
-    func peopleSuggestions(for typed: String, excluding: [String] = [], limit: Int = 8) -> [String] {
-        let query = typed.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]@ "))
-        let taken = Set(excluding.map { (PropertyLinks.linkedName($0) ?? $0).lowercased() })
-        return Array(people.filter { name in
-            !taken.contains(name.lowercased())
-                && (query.isEmpty || name.lowercased().hasPrefix(query) || name.lowercased().split(separator: " ").contains { $0.hasPrefix(query) })
-        }.prefix(limit))
+    /// Who to suggest as a name's typed, less those already given (see `VaultPeople.suggestions`).
+    func peopleSuggestions(for typed: String, in field: VaultPeople.Field, excluding: [String] = [], limit: Int = 8) -> [String] {
+        vaultPeople.suggestions(for: typed, in: field, excluding: excluding, limit: limit).map(\.name)
     }
 
     /// Notes to link to from a property of the link-to-note kind: those in its folder (any, if
@@ -1811,7 +1791,14 @@ final class PhoneStore: ObservableObject {
         }.value
         vaultPeopleKinds = kinds
         PhoneVault.log("found \(found.people.count) people in \(Int((CACurrentMediaTime() - start) * 1000)) ms")
-        if found != vaultPeople { vaultPeople = found }
+        guard found != vaultPeople else { return }
+        vaultPeople = found
+        peopleOrdering?.cancel()
+        let surnames = peopleIndex.surnames
+        peopleOrdering = Task {
+            let index = await Task.detached(priority: .userInitiated) { PeopleIndex(found, surnames: surnames) }.value
+            if !Task.isCancelled { peopleIndex = index }
+        }
     }
 
     /// The folder people's notes are in, whose place shows everyone the notes name, as on the Mac.
@@ -1944,7 +1931,7 @@ final class PhoneStore: ObservableObject {
         switch place {
         case .folder(let folder): folder.isEmpty ? notes.count { !$0.id.contains("/") } : noteCount(inFolder: folder)
         case .allNotes: notes.count
-        case .people: vaultPeople.people.count
+        case .people: vaultPeople.people.count(where: \.isSomeone)
         case .tags: tagTotal
         case .bookmarks: bookmarks.count
         case .types: kinds.kinds.count

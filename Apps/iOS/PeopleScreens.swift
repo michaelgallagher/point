@@ -2,45 +2,68 @@ import IndexKit
 import SwiftUI
 import VaultKit
 
-/// Everyone the notes name: those in the newest notes, then all of them, by name, with letters
-/// down the side to jump to. Then what else is in the vault's folder for people.
+/// Everyone the notes name: those in the newest notes, then all of them, by name or surname,
+/// with letters down the side to jump to, or by how many notes name them. Then the names that
+/// are plainly no one's, and what else is in the vault's folder for people.
 struct PeopleScreen: View {
     @EnvironmentObject private var store: PhoneStore
+    @AppStorage("peopleSort") private var order = PeopleSort.name
+    @AppStorage("showsOtherNames") private var showsOtherNames = false
 
     var body: some View {
-        let people = store.vaultPeople, others = others(than: people)
+        let people = store.vaultPeople, index = store.peopleIndex, others = others(than: people)
+        let organisations = index.others(by: order), lettered = index.lettered(by: order)
         List {
             // (In a short list they'd only be there twice.)
             if people.people.count > 12 {
                 Section("Lately") {
-                    ForEach(people.lately(5)) { person in link(person, date: person.last) }
+                    ForEach(people.lately(5)) { person in link(person.name, date: person.last) }
                 }
             }
-            ForEach(people.byLetter, id: \.letter) { letter, people in
-                Section(letter) { ForEach(people) { link($0) } }
-                    .sectionIndexLabel(Text(letter))
+            if order == .mentions {
+                Section("Most mentioned") { ForEach(index.people(by: order), id: \.self) { link($0, counts: true) } }
+            } else {
+                ForEach(lettered.letters, id: \.self) { letter in
+                    Section(letter) { ForEach(lettered.names(under: letter), id: \.self) { link($0) } }
+                        .sectionIndexLabel(Text(letter))
+                }
+            }
+            if !organisations.isEmpty {
+                Section {
+                    FoldingRow(title: "Organisations and others", count: organisations.count, isOpen: $showsOtherNames)
+                    if showsOtherNames { ForEach(organisations, id: \.self) { link($0, counts: order == .mentions) } }
+                }
             }
             if !others.isEmpty {
                 Section("Notes") { ForEach(others) { NoteLink(note: $0, inFolder: true) } }
             }
         }
-        .listSectionIndexVisibility(people.people.count > 30 ? .visible : .hidden)
+        .listSectionIndexVisibility(order != .mentions && people.people.count > 30 ? .visible : .hidden)
         .pageTitle(store.look(of: .people).title)
         .overlay { if people.people.isEmpty { ContentUnavailableView("No people", systemImage: "person.2",
             description: Text("Those in a note’s people property show here.")) } }
     }
 
-    private func link(_ person: VaultPeople.Person, date: Date? = nil) -> some View {
-        NavigationLink(value: Route.person(person.name)) {
+    private func link(_ name: String, date: Date? = nil, counts: Bool = false) -> some View {
+        NavigationLink(value: Route.person(name)) {
             HStack {
-                Text(person.name)
-                if let date {
+                Text(title(name))
+                if let detail = date.map({ HomeScreen.day(for: $0) }) ?? (counts ? store.vaultPeople.person(named: name)?.count.formatted() : nil) {
                     Spacer(minLength: 8)
-                    Text(HomeScreen.day(for: date)).foregroundStyle(.secondary).monospacedDigit()
+                    Text(detail).foregroundStyle(.secondary).monospacedDigit()
                 }
             }
         }
-        .homePlaceMenu(.person(person.name))
+        .homePlaceMenu(.person(name))
+    }
+
+    /// Sorted by it, their surname stands out.
+    private func title(_ name: String) -> AttributedString {
+        var title = AttributedString(name)
+        if order == .surname, let surname = store.peopleIndex.surnames[name], let range = title.range(of: surname, options: .backwards) {
+            title[range].font = .body.weight(.semibold)
+        }
+        return title
     }
 
     /// The notes in the people folder that aren't anyone's.
@@ -48,6 +71,45 @@ struct PeopleScreen: View {
         guard let folder = store.peopleFolder else { return [] }
         let own = Set(people.people.compactMap(\.note))
         return store.notes(in: folder).filter { !own.contains($0.id) }
+    }
+}
+
+/// How People is sorted, at its top right.
+struct PeopleMenu: View {
+    @AppStorage("peopleSort") private var order = PeopleSort.name
+
+    var body: some View {
+        Menu("Sort by", systemImage: "arrow.up.arrow.down") {
+            Picker("Sort by", selection: $order) {
+                Text("Name").tag(PeopleSort.name)
+                Text("Surname").tag(PeopleSort.surname)
+                Text("Most mentioned").tag(PeopleSort.mentions)
+            }
+            .pickerStyle(.inline)
+        }
+        .menuOrder(.fixed)
+    }
+}
+
+/// A row that shows or hides those under it.
+private struct FoldingRow: View {
+    let title: String
+    let count: Int
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button { withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) { isOpen.toggle() } } label: {
+            HStack {
+                Text(title).foregroundStyle(.primary)
+                Spacer()
+                Text(count.formatted()).foregroundStyle(.secondary).monospacedDigit()
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(isOpen ? "Hides them" : "Shows them")
     }
 }
 
@@ -80,18 +142,7 @@ struct PersonScreen: View {
             notes(found(person?.by ?? []), title: "By \(shown)", showsAll: $showsAllBy)
             if !mentions.isEmpty {
                 Section {
-                    Button { withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) { showsMentions.toggle() } } label: {
-                        HStack {
-                            Text("Mentioned in").foregroundStyle(.primary)
-                            Spacer()
-                            Text("\(mentions.count)").foregroundStyle(.secondary).monospacedDigit()
-                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                                .rotationEffect(.degrees(showsMentions ? 90 : 0))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint(showsMentions ? "Hides them" : "Shows them")
+                    FoldingRow(title: "Mentioned in", count: mentions.count, isOpen: $showsMentions)
                     if showsMentions { ForEach(mentions) { NoteLink(note: $0) } }
                 }
             }
