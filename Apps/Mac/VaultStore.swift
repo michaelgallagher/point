@@ -2881,6 +2881,9 @@ final class VaultStore: ObservableObject {
     func pageNote(_ id: Note.ID?) -> Note? {
         guard let id, let subject = Subject(pageID: id), !subject.isTag, let root else { return nil }
         if let note = pageNote(of: subject) { return note }
+        // (In a tab from last time, before the vault's been read: they may well have one, made on
+        // another device. An empty page here would stand in front of it.)
+        guard knowsTags else { return nil }
         if let known = unwritten[id] { return known }
         let title = NoteFiles.sanitizedTitle(subject.name)
         guard !title.isEmpty else { return nil }

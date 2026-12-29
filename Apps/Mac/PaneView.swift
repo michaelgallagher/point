@@ -141,6 +141,9 @@ struct PaneView: View {
                     } else if let tag = model.shownTag(pane.tab.noteID) {
                         TagPage(model: model, store: model.store, tag: tag, paneID: paneID, underBar: underBar)
                             .id(paneID.uuidString + tag.lowercased())
+                    } else if Subject(pageID: pane.tab.noteID) != nil {
+                        // A person's page, until it's known whether they've a note.
+                        Color.clear
                     } else if let image = model.store.image(pane.tab.noteID) {
                         ImageViewer(image: image)
                             .padding(.top, underBar)
