@@ -116,9 +116,11 @@ final class VaultStore: ObservableObject {
     private var watcher: VaultWatcher?
     private(set) var settings = ObsidianSettings() { didSet { refreshSpecialFolders() } }
     /// Notes created untitled, to be named by their first line when left.
-    private var untitled: Set<Note.ID> = []
+    /// Each with the text its folder's template started it with ("" if it started blank): left
+    /// just as it started, it's removed.
+    private var untitled: [Note.ID: String] = [:]
     #if DEBUG
-    func isUntitled(_ id: Note.ID) -> Bool { untitled.contains(id) }
+    func isUntitled(_ id: Note.ID) -> Bool { untitled[id] != nil }
     #endif
 
     private enum Keys {
@@ -426,7 +428,7 @@ final class VaultStore: ObservableObject {
     private func followMovedElsewhere(_ gone: Note, to new: Note) {
         Trace.mark("followed a note moved elsewhere: \(gone.id) → \(new.id)")
         EditorSession.follow(gone.url, to: new)
-        if untitled.remove(gone.id) != nil { untitled.insert(new.id) }
+        if let start = untitled.removeValue(forKey: gone.id) { untitled[new.id] = start }
         searchHistory.renamed(from: gone.id, to: new.id)
         foldMemory?.renamed(from: gone.id, to: new.id)
         undoHistories.renamed(from: gone.id, to: new.id)
@@ -562,8 +564,9 @@ final class VaultStore: ObservableObject {
     /// Creates a note in `folder` ("" is the vault root) and returns its ID: untitled (to be
     /// named by its first line), unless given a title. Point names it from its title
     /// (`a-title.md`, the title in its `title:`; see `NoteNames`), unless `dated` is false
-    /// (templates, named as their title).
-    func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, dated: Bool = true) -> Note.ID? {
+    /// (templates, named as their title). `fromFolderTemplate`: its text is only what its folder
+    /// starts notes with, so left like that it's as good as empty.
+    func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, dated: Bool = true, fromFolderTemplate: Bool = false) -> Note.ID? {
         guard let root else { return nil }
         do {
             let directory = folder.isEmpty ? root : root.appendingPathComponent(folder)
@@ -573,7 +576,7 @@ final class VaultStore: ObservableObject {
             let name = url.deletingPathExtension().lastPathComponent
             add(Note(id: id, url: url, title: dated ? (title ?? NoteNames.fallbackTitle(for: name)) : name,
                      modified: Date(), created: Date(), isDownloaded: true))
-            if title == nil { untitled.insert(id) }
+            if title == nil { untitled[id] = fromFolderTemplate ? text : "" }
             return id
         } catch {
             errorMessage = "Couldn't create a note: \(error.localizedDescription)"
@@ -585,9 +588,10 @@ final class VaultStore: ObservableObject {
         notes = (notes + [note]).sorted(by: sort)
     }
 
-    /// Names a note created untitled after its first line, or removes it if it stayed empty.
+    /// Names a note created untitled after its first line, or removes it if it stayed empty
+    /// (or just as its folder's template started it).
     func finishUntitledNote(_ id: Note.ID, removingIfEmpty: Bool = true) {
-        guard untitled.contains(id), let note = notes.first(where: { $0.id == id }) else { return }
+        guard let start = untitled[id], let note = notes.first(where: { $0.id == id }) else { return }
         // Its edits saved first, and read back: only a note known to be empty is removed. If
         // either fails, it stays as it is, untitled (the editor says why it couldn't save).
         guard EditorSession.save(note.url) else { return }
@@ -598,7 +602,7 @@ final class VaultStore: ObservableObject {
             PointLog.problem("couldn't read \(note.id) to name it: \(error.localizedDescription)")
             return
         }
-        let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let isEmpty = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text == start
         // Empty but kept (still open in a tab): stays untitled, to be named when it has text.
         if isEmpty, !removingIfEmpty { return }
         if isEmpty {
@@ -608,12 +612,12 @@ final class VaultStore: ObservableObject {
                 Self.showProblem("Couldn’t remove the empty note “\(note.title)”", error)
                 return
             }
-            untitled.remove(id)
+            untitled[id] = nil
             EditorSession.release(note.url)
             notes.removeAll { $0.id == id }
             return
         }
-        untitled.remove(id)
+        untitled[id] = nil
         guard let line = PlainText.firstLine(of: text) else { return }
         // Named by Point: its first line is its title, and its name follows.
         if NoteNames.isPointNamed(note.name, text: text) {
@@ -655,7 +659,7 @@ final class VaultStore: ObservableObject {
             let vaultBeforeRename = notes
             let url = try NoteFiles.rename(note.url, to: title)
             EditorSession.release(note.url)
-            untitled.remove(note.id)
+            untitled[note.id] = nil
             renameImages(of: note, to: url)
             updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBeforeRename)
             let folders = note.id.split(separator: "/").dropLast().joined(separator: "/")
@@ -686,7 +690,7 @@ final class VaultStore: ObservableObject {
             return Self.showProblem("Couldn’t rename “\(note.title)”", error)
         }
         // It has its title now: no longer to be named by its first line when it's left.
-        untitled.remove(note.id)
+        untitled[note.id] = nil
         let vaultBefore = notes
         var url = note.url
         let name = NoteNames.renamed(note.name, to: title, text: text, typeProperty: kinds.property)
@@ -716,7 +720,7 @@ final class VaultStore: ObservableObject {
             notes[index] = Note(id: newID, url: url, title: title ?? NoteNames.shownTitle(name: name, url: url),
                                 modified: note.modified, created: note.created, isDownloaded: true)
         }
-        if untitled.remove(note.id) != nil { untitled.insert(newID) }
+        if let start = untitled.removeValue(forKey: note.id) { untitled[newID] = start }
         // What search has learned about it follows it too.
         searchHistory.renamed(from: note.id, to: newID)
         foldMemory?.renamed(from: note.id, to: newID)
@@ -746,7 +750,7 @@ final class VaultStore: ObservableObject {
             let shown = imagesShown(by: note)
             let name = try VaultTrash.move(note.url, vault: root)
             EditorSession.release(note.url)
-            untitled.remove(note.id)
+            untitled[note.id] = nil
             trashRecords[name] = VaultTrash.Record(deleted: Date(), folder: FolderTree.folder(of: note.id), deletedByPoint: true)
             trashImages(shown, withNote: note, trashedAs: name)
             notes.removeAll { $0.id == note.id }
@@ -1338,6 +1342,30 @@ final class VaultStore: ObservableObject {
     /// The templates in the vault's templates folder.
     var templates: [(name: String, url: URL)] {
         root.map { Templates.available(in: $0, settings: settings) } ?? []
+    }
+
+    /// What a plain new note in a folder starts with: the folder's template, filled in, or
+    /// nothing if it has none (see `SidebarSettings.templateURL`).
+    func startingText(inFolder folder: String, titled title: String?) -> String {
+        // (The templates folder is only looked in for a folder that has a template.)
+        guard sidebar.template(forNewNotesIn: folder) != nil else { return "" }
+        guard let url = sidebar.templateURL(forNewNotesIn: folder, among: templates, templatesFolder: settings.templatesFolder) else { return "" }
+        do {
+            return Templates.render(try NoteReader.read(contentsOf: url), title: title ?? "", settings: settings)
+        } catch {
+            PointLog.problem("couldn't read the template of \(folder): \(error.localizedDescription)")
+            return ""
+        }
+    }
+
+    /// Whether a folder's new notes can be given a template: not in the templates folder.
+    func canHaveTemplate(_ folder: String) -> Bool {
+        let own = settings.templatesFolder
+        return !folder.isEmpty && !own.isEmpty && folder != own && !folder.hasPrefix(own + "/")
+    }
+
+    func setTemplate(_ name: String?, ofFolder folder: String) {
+        changeSidebar("Couldn’t change the folder’s template") { $0.setLook(of: folder) { $0.template = name } }
     }
 
     // MARK: Display settings (shared by every window)

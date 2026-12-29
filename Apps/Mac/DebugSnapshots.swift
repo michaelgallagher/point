@@ -122,6 +122,67 @@ enum DebugSnapshots {
                 }
             }
         }
+        if UserDefaults.standard.bool(forKey: "PointFolderTemplateTest") {
+            // `-PointFolderTemplateTest YES`: in a vault with Other.md, a Card template (with a
+            // `made:` property), a type Meeting, and folders Work (starting notes from Card),
+            // Work/Inside and Plain, makes notes in each and leaves them, some as they started.
+            Task { @MainActor in
+                func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+                func check(_ name: String, _ passed: Bool, _ detail: String = "") { Trace.mark("folder template: \(passed ? "pass" : "FAIL") \(name) \(passed ? "" : detail)") }
+                @MainActor func files(_ folder: String) -> Set<String> {
+                    Set((try? FileManager.default.contentsOfDirectory(atPath: model.root!.appendingPathComponent(folder).path)) ?? []).filter { $0.hasSuffix(".md") }
+                }
+                @MainActor func text(_ id: String?) -> String { id.flatMap { try? String(contentsOf: model.root!.appendingPathComponent($0), encoding: .utf8) } ?? "(no file)" }
+                @MainActor func leave() async { if let id = model.selection { model.closeTab(of: id) }; await wait(1) }
+                await wait(3)
+                model.selection = "Other.md" // A tab to be left with.
+                for folder in ["Work", "Work/Inside", "Plain"] {
+                    model.createNote(inFolder: folder)
+                    await wait(1)
+                    let id = model.selection, start = text(id)
+                    check("\(folder) starts as it should", folder == "Plain" ? start.isEmpty : start.contains("made: 2") && !start.contains("{{"), start)
+                    await leave()
+                    check("\(folder) left untouched, tidied away", !FileManager.default.fileExists(atPath: model.root!.appendingPathComponent(id ?? "").path) && model.note(id ?? "") == nil)
+                }
+                var before = files("Work")
+                model.createNote(inFolder: "Work")
+                await wait(1)
+                if let id = model.selection { NotificationCenter.default.post(name: .pointInsertText, object: model, userInfo: ["text": "Real words", "noteID": id]) }
+                await wait(0.3)
+                await leave()
+                var new = files("Work").subtracting(before)
+                check("typed in, kept", new.count == 1 && text("Work/" + (new.first ?? "")).contains("Real words"), "\(new)")
+                Trace.mark("folder template: \(new) is \(text("Work/" + (new.first ?? "")).debugDescription)")
+                before = files("Work")
+                model.createNote(inFolder: "Work")
+                await wait(1)
+                if let id = model.selection { EditorSession.editing(id)?.setProperty("tags", to: ["garden"], isList: true) }
+                await leave()
+                new = files("Work").subtracting(before)
+                check("only a property changed, kept", new.count == 1 && text("Work/" + (new.first ?? "")).contains("garden"), "\(new)")
+                before = files("Work")
+                model.createNote(titled: "Given a title", inFolder: "Work")
+                await wait(1)
+                await leave()
+                new = files("Work").subtracting(before)
+                check("titled, kept", new.count == 1 && text("Work/" + (new.first ?? "")).contains("title: Given a title"), "\(new)")
+                Trace.mark("folder template: \(new) is \(text("Work/" + (new.first ?? "")).debugDescription)")
+                if let kind = model.store.kinds.kind(named: "Meeting") {
+                    model.createNote(kind: kind)
+                    await wait(1)
+                    let id = model.selection
+                    check("a type's own template wins", text(id).contains("people:") && !text(id).contains("made:"), text(id))
+                    await leave()
+                }
+                model.store.setTemplate("Gone", ofFolder: "Work")
+                model.createNote(inFolder: "Work")
+                await wait(1)
+                check("template gone, blank", text(model.selection).isEmpty, text(model.selection))
+                await leave()
+                model.store.setTemplate("Card", ofFolder: "Work")
+                Trace.mark("folder template: done")
+            }
+        }
         if let spec = UserDefaults.standard.string(forKey: "PointRetitle"), let bar = spec.firstIndex(of: "|") {
             // `-PointRetitle "note.md|New title"`: renames the note, as its title field does.
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {

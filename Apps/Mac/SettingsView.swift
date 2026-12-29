@@ -605,6 +605,34 @@ private struct TemplatesSettings: View {
                 .labelsHidden()
                 .fixedSize()
             }
+            if !settings.templatesFolder.isEmpty {
+                Setting("New notes in a folder start from", isHeading: true) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+                            ForEach(templateFolders, id: \.self) { path in
+                                let offered = store.sidebar.templateChoices(of: path, among: templates.map(\.name))
+                                GridRow {
+                                    Label {
+                                        Text(path)
+                                    } icon: {
+                                        Image(systemName: store.sidebar.folders[path]?.icon ?? SidebarPlace.folder(path).symbol)
+                                            .frame(width: 18)
+                                    }
+                                    Picker(path, selection: Binding(get: { offered.current }, set: { store.setTemplate($0, ofFolder: path) })) {
+                                        ForEach(offered.choices, id: \.title) { Text($0.title).tag($0.value) }
+                                    }
+                                    .labelsHidden()
+                                    .fixedSize()
+                                }
+                            }
+                        }
+                        Text("For plain new notes. A note of a type, or one made from a template, starts from its own. For a folder inside one of these, right-click it in the sidebar.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
             Setting("Template variables", isHeading: true) {
                 VStack(alignment: .leading, spacing: 12) {
                     Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
@@ -627,6 +655,14 @@ private struct TemplatesSettings: View {
                 }
             }
         }
+    }
+
+    /// The folders to offer a template for: each top-level one, and any other that has one set.
+    private var templateFolders: [String] {
+        let set = store.sidebar.folders.filter { $0.value.template != nil }.map(\.key)
+        let known = store.folderTree.noteCounts
+        return Set(store.folderTree.subfolders(of: "") + set.filter { known[$0] != nil }).filter(store.canHaveTemplate)
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
     private func variable(_ name: String, _ example: String) -> some View {

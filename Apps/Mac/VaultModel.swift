@@ -1293,11 +1293,12 @@ final class VaultModel: ObservableObject {
     }
 
     /// Creates an untitled note in the folder being browsed (or the vault root) and opens it.
-    func createNote(text: String = "", titled title: String? = nil) {
+    /// `text` is what it starts with; with none given, it's what the folder starts notes with.
+    func createNote(text: String? = nil, titled title: String? = nil) {
         var folder = ""
         if case .folder(let path) = place { folder = path }
         // In a saved filter: made to be found by it, as far as a new note can be.
-        if case .saved(let id) = place, let saved = store.savedFilter(id), text.isEmpty, title == nil {
+        if case .saved(let id) = place, let saved = store.savedFilter(id), text == nil, title == nil {
             var list = FilterText.newNoteList(terms: saved.terms, folder: saved.folder ?? "")
             list.conditions = list.conditions.map { condition in
                 let name = store.propertySummaries.first { $0.id == condition.subject.lowercased() }?.name ?? condition.subject
@@ -1309,8 +1310,10 @@ final class VaultModel: ObservableObject {
     }
 
     /// Creates a note in a folder ("" for the vault root) and opens it, its name to type.
-    func createNote(text: String = "", titled title: String? = nil, inFolder folder: String) {
-        guard let id = store.createNote(text: text, titled: title, inFolder: folder) else { return }
+    /// Given no text, it starts from the folder's template, if it has one.
+    func createNote(text: String? = nil, titled title: String? = nil, inFolder folder: String) {
+        guard let id = store.createNote(text: text ?? store.startingText(inFolder: folder, titled: title), titled: title,
+                                        inFolder: folder, fromFolderTemplate: text == nil) else { return }
         if title == nil { namingNoteID = id }
         // A new tab, unless this one is empty, and templates on offer until typing starts.
         freshNoteID = id

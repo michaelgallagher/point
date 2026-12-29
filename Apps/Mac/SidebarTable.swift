@@ -1699,6 +1699,19 @@ struct SidebarTable: NSViewRepresentable {
                     entry.submenu = older
                     menu.addItem(entry)
                 }
+                // What a plain new note here starts from.
+                if let path, model.store.canHaveTemplate(path) {
+                    let templates = model.store.sidebar.templateChoices(of: path, among: model.store.templates.map(\.name))
+                    let submenu = NSMenu()
+                    for (title, value) in templates.choices {
+                        let entry = item(title) { $0.store.setTemplate(value, ofFolder: path) }
+                        entry.state = templates.current == value ? .on : .off
+                        submenu.addItem(entry)
+                    }
+                    let entry = NSMenuItem(title: "New Notes Start From", action: nil, keyEquivalent: "")
+                    entry.submenu = submenu
+                    menu.addItem(entry)
+                }
                 if place == .inbox || place == .everything || path?.isEmpty == false {
                     menu.addItem(item("Change Icon…") { $0.editingSidebar = .icon(place) })
                 }
