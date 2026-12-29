@@ -12,8 +12,6 @@ extension VaultModel {
         switch place {
         case .folder(let path): store.notes(inside: path)
         case .saved(let id): store.savedFilter(id).map { store.notes(inside: $0.folder ?? "") } ?? []
-        // One column's top: the whole vault. (In two, it's Inbox.)
-        case .allNotes where browsingStyle == .singleColumn: notes
         default: notes(in: place)
         }
     }
@@ -279,12 +277,6 @@ struct FilterRow: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
     @EnvironmentObject private var filterTools: FilterToolsState
-    /// In one column, the terms are in the field too, so only the properties' show here.
-    var showsOtherTerms = true
-
-    /// In two columns, ⋯ is beside the search field above; in one, it's in the row.
-    var hasOptions = false
-
     /// Whether there's anything to show for the place.
     static func isShown(for model: VaultModel) -> Bool {
         if model.listsArrangedTags { return false }
@@ -295,7 +287,7 @@ struct FilterRow: View {
         let offered = model.offeredFilters
         let shown = Set(offered.map { $0.lowercased() })
         let tracks = model.tracksReading(model.place)
-        let others = !showsOtherTerms ? [] : model.filterTokens.filter { term in
+        let others = model.filterTokens.filter { term in
             if tracks, term.lowercased() == "is:unread" { return false }
             if FilterText.propertyMatchingAll(term) != nil { return false }
             return !(FilterText.reading(term).map { shown.contains($0.property) } ?? false)
@@ -305,7 +297,6 @@ struct FilterRow: View {
                 if tracks { UnreadPill() }
                 ForEach(offered, id: \.self) { PropertyPill(property: $0) }
                 ForEach(others, id: \.self) { FilterChip(term: $0) }
-                if hasOptions { MoreFiltersButton() }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if model.canClearFilters { ClearFiltersButton() }
@@ -337,25 +328,6 @@ private struct ClearFiltersButton: View {
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
         .help(model.place.isSaved ? "Back to the filter as saved" : "Clear every filter (Escape)")
-    }
-}
-
-/// An icon that's one of the row's buttons, shaped as they are: the row starts in line with
-/// the title above it, whether a chip or an icon is first.
-private struct PillIcon: View {
-    @ObservedObject private var lightness = Lightness.shared
-    let symbol: String
-    var isOn = false
-    @State private var isHovering = false
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-            .frame(width: 28, height: FilterChip.height)
-            .background { if isOn { FilterFace() } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : lightness.look.fillsFilters ? 0.05 : 0)) } }
-            .contentShape(ChipShape.filter)
-            .onHover { isHovering = $0 }
     }
 }
 
@@ -825,25 +797,6 @@ private struct ValueRow: View {
     }
 }
 
-/// ⋯, in one column's row: every other way to filter these notes, and saving what does.
-private struct MoreFiltersButton: View {
-    @EnvironmentObject private var model: VaultModel
-    @State private var anchor = MenuAnchor.Holder()
-
-    var body: some View {
-        Button {
-            guard let view = anchor.view else { return }
-            FilterOptions.menu(for: model).popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: view)
-        } label: {
-            PillIcon(symbol: "ellipsis")
-                .background(MenuAnchor(holder: anchor))
-        }
-        .buttonStyle(.plain)
-        .help("Save and more filters")
-        .accessibilityLabel("Filter options")
-    }
-}
-
 /// ⋯, beside the search field: what's wanted now and then. Saving the filter, every other way
 /// to filter these notes, and which filters show under the field.
 struct FilterOptionsButton: View {
@@ -872,7 +825,7 @@ struct FilterOptionsButton: View {
             menu.addItem(save)
         }
         if !menu.items.isEmpty { menu.addItem(.separator()) }
-        FilterMenuButton.addFilters(to: menu, for: model)
+        FilterMenu.addFilters(to: menu, for: model)
         guard let folder = model.filterFolder, let facets = model.filterFacets else { return menu }
         let offered = model.offeredFilters
         let choose = NSMenu()

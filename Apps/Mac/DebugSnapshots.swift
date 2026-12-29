@@ -413,7 +413,7 @@ enum DebugSnapshots {
             // With `-PointTrace`, the rows the sidebar shows there, as text (pictures the app
             // draws of itself leave out the sidebar's table), once the index has answered.
             DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) {
-                for row in model.sidebarRows(collapsed: []) {
+                for row in model.sidebarRows(collapsed: [], content: .places) {
                     switch row {
                     case .header(let section): Trace.mark("row: [\(section.title)]")
                     case .place(let place, let depth, _):
@@ -569,7 +569,7 @@ enum DebugSnapshots {
                         if let sub = item.submenu { trace(sub, depth: depth + 1) }
                     }
                 }
-                trace(FilterMenuButton.menu(for: model), depth: 0)
+                trace(FilterMenu.menu(for: model), depth: 0)
             }
         }
         // `-PointRenameTest "tag:work|job"` (or `property:name|new`, `value:name|value|new`): renames
@@ -1138,8 +1138,6 @@ enum DebugSnapshots {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + Double(step) * (zooms ? 1.5 : 0.6)) {
                     if zooms, step == 1, let window = model.window, !window.isZoomed {
                         window.zoom(nil)
-                        // `-PointSidebarSwitch YES`: and the sidebar changes to two columns while hidden.
-                        if UserDefaults.standard.bool(forKey: "PointSidebarSwitch") { model.browsingStyle = .twoColumns }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { report("zoomed") }
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                             model.showsNoteList.toggle()
@@ -1254,7 +1252,7 @@ enum DebugSnapshots {
         return ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { views(of: type, in: $0) }
     }
 
-    /// `-PointClickTree YES`: in the two-column view, clicks a note in the list (a real mouse
+    /// `-PointClickTree YES`: clicks a note in the list (a real mouse
     /// event), then picks a folder in the tree (by selecting its row, as AppKit does after a
     /// click: synthetic clicks don't reach SwiftUI's rows), tracing where the keyboard goes.
     /// Brings the app to the front.
@@ -2398,7 +2396,7 @@ final class FrameLog: NSObject {
         Trace.mark("from the top \(model.window?.contentView.map(scrolls)?.map { "\(Int($0.contentView.bounds.minY + $0.contentInsets.top)) under \(Int($0.contentInsets.top))" } ?? [])")
     case "activate": model.activate(pane: model.panes[min(Int(rest) ?? 0, model.panes.count - 1)].id)
     case "layout": // The sidebar, the widths, and which sides show the margin.
-        Trace.mark("layout: sidebar \(model.showsNoteList) \(Int(model.sidebarWidth)) for \(model.layoutClass.rawValue), window \(Int(model.window?.frame.width ?? 0)), notes \(Int(model.sidebarSplit.notesWidth)), margins \(model.panes.map { model.showsMargin(inPane: $0.id) }) room \(model.panes.map { model.sidesWithMarginRoom.contains($0.id) })")
+        Trace.mark("layout: sidebar \(model.showsNoteList) \(Int(model.sidebarWidth)), window \(Int(model.window?.frame.width ?? 0)), notes \(Int(model.sidebarSplit.notesWidth)), margins \(model.panes.map { model.showsMargin(inPane: $0.id) }) room \(model.panes.map { model.sidesWithMarginRoom.contains($0.id) })")
     case "togglemargin": model.toggleMargin()
     case "split": model.toggleSplit()
     case "light": Lightness.shared.isOn.toggle() // Between today's look and the lighter one.
@@ -2412,9 +2410,9 @@ final class FrameLog: NSObject {
     case "named": Trace.mark("open: \(model.panes.map { $0.tabs.map { $0.noteID ?? "-" } }), title \(model.selectedNote?.title ?? "-")")
     case "movetop": // "folder:Blog>everything": as dragged there; no ">", to the end.
         let keys = rest.split(separator: ">").map(String.init)
-        let shown = model.sidebarRows(collapsed: []).compactMap(model.topKey(of:))
+        let shown = model.sidebarRows(collapsed: [], content: .places).compactMap(model.topKey(of:))
         model.store.changeSidebar("Couldn’t move it") { $0.moveAtTop(keys[0], before: keys.count > 1 ? keys[1] : nil, shown: shown) }
-        Trace.mark("top: \(model.sidebarRows(collapsed: []).compactMap(model.topKey(of:)))")
+        Trace.mark("top: \(model.sidebarRows(collapsed: [], content: .places).compactMap(model.topKey(of:)))")
     case "room": // How much the note's text leaves for the margin.
         func texts(in view: NSView) -> [MarkdownTextView] { (view as? MarkdownTextView).map { [$0] } ?? view.subviews.flatMap(texts) }
         Trace.mark("room \(model.window?.contentView.map(texts)?.map(\.trailingReserve) ?? [])")

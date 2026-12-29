@@ -1085,10 +1085,6 @@ struct PaletteCommand {
         commands.append(model.sidebarDensity == .compact
             ? PaletteCommand(name: "Use Comfortable Sidebar", shortcut: nil) { model.sidebarDensity = .comfortable }
             : PaletteCommand(name: "Use Compact Sidebar", shortcut: nil) { model.sidebarDensity = .compact })
-        for (style, name) in [(VaultModel.BrowsingStyle.singleColumn, "Use One Column Sidebar"), (.twoColumns, "Use Two Column Sidebar")]
-            where model.browsingStyle != style {
-            commands.append(PaletteCommand(name: name, shortcut: nil) { model.browsingStyle = style })
-        }
         if let note = model.selectedNote {
             commands += [
                 PaletteCommand(name: "Move Note…", shortcut: nil) {

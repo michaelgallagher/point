@@ -28,7 +28,7 @@ enum SidebarRow: Hashable {
     case dateGroup(String, first: Note.ID)
     /// Between two days in a list by day.
     case dayBreak(first: Note.ID)
-    /// How much is here ("12 notes"), first in the two-column note list.
+    /// How much is here ("12 notes"), first in the note list.
     case count(String)
     /// After a folder's recent notes: how many older ones it has, to show them (or, shown,
     /// to hide them again).
@@ -64,7 +64,7 @@ enum SidebarSection: Hashable {
     case otherNames
     /// The note a property's value links to (a topic's own note), above the notes giving it.
     case linkedNote
-    /// A property the sidebar lists, by name, with its values (in two columns).
+    /// A property the sidebar lists, by name, with its values.
     case property(String)
 
     /// Its label.
@@ -107,10 +107,9 @@ extension VaultModel {
     }
 
     /// `expanded` holds the folders and tags unfolded to show the ones inside them. Narrowed by
-    /// the filter field below the list: of what would show, only what's named with what's typed
-    /// (not the two-column view's tree).
-    func sidebarRows(collapsed: Set<SidebarSection>, expanded: Set<String> = [], content: SidebarTable.Content = .everything) -> [SidebarRow] {
-        // The two-column view's tree is always the top level, wherever its notes are.
+    /// the filter field: of what would show, only what's named with what's typed (not the tree).
+    func sidebarRows(collapsed: Set<SidebarSection>, expanded: Set<String> = [], content: SidebarTable.Content) -> [SidebarRow] {
+        // The tree is always the top level, wherever its notes are.
         let place = content == .places ? SidebarPlace.allNotes : place
         let filterText = content == .places ? FilterText("") { _ in false } : filterText
         let filtering = !filterText.isEmpty
@@ -121,8 +120,7 @@ extension VaultModel {
         // A note with the words typed in its text or properties too, not only its title.
         let named = titleMatches, worded = wordMatches, hasWords = !filterText.words.isEmpty
         // Only the unread, if asked here or typed (`is:unread`), and the note open from the
-        // list while it's open: marking it read doesn't whisk it away. (The button is two
-        // columns only: one has nowhere to turn it off.)
+        // list while it's open: marking it read doesn't whisk it away.
         let unread: Bool? = filterText.unread ?? (content == .notes && showsOnlyUnread ? true : nil)
         // Read once, not for each note: each is a published property, slow to read thousands
         // of times.
@@ -136,7 +134,7 @@ extension VaultModel {
         }
         if content != .places, place == .trash { return trashedNotes.filter { shows($0.title) }.map { .trashed($0) } }
         let images = content == .places ? [] : store.images(in: place).filter { shows($0.name) }
-        // In two columns, the notes column has only notes, except under Types and Properties:
+        // The notes column has only notes, except under Types and Properties:
         // the left column has no kinds, properties or values to show, so they're listed here,
         // above the notes.
         if content != .places, place == .tags, store.arrangesTags { return topicRows(collapsed: collapsed, expanded: expanded, named: shows) }
@@ -198,19 +196,14 @@ extension VaultModel {
             // The folders themselves, without the vault's own row: Inbox is what's in none.
             if store.showsFoldersInSidebar { rows += places(folderRows(subplaces, depth: 0)) }
             sections.append(arrangedAtTop(rows) + places([.place(.trash, depth: 0)]))
-        } else if place == .tags {
-            sections.append(section(.tags, places(tagRows())))
         } else if !subplaces.isEmpty {
-            // Inside a folder (or tag) with folders (or tags) in it: labelled, as at the top.
-            let rows = place.unfolds && !place.isTag ? folderRows(subplaces, depth: 0) : subplaces.map { SidebarRow.place($0, depth: 0) }
+            // Properties, a property's values and types: labelled.
             let label: SidebarSection = switch place {
-            case .tag: .tags
-            case .properties: .properties
             case .property(let name): .property(name)
             case .types: .types
-            default: .folders
+            default: .properties
             }
-            sections.append(section(label, places(rows)))
+            sections.append(section(label, places(subplaces.map { .place($0, depth: 0) })))
         }
         // A value that links to a note (a topic, say): that note, to open it, above those
         // giving the value.
@@ -218,9 +211,7 @@ extension VaultModel {
             sections.append(section(.linkedNote, [.note(linked.id)]))
         }
         // The notes, always under their label, which holds the sort menu.
-        // (At one column's top, only those found: Inbox has those in no folder.)
-        let listsNotes = content != .places && place != .tags && (place != .allNotes || filtering)
-        let notes = listsNotes ? listedNotes.filter { shows($0) } : []
+        let notes = content == .places ? [] : listedNotes.filter { shows($0) }
         if !notes.isEmpty {
             sections.append(section(.notes, placeNoteRows(notes)))
         }
@@ -418,15 +409,12 @@ extension VaultModel {
 }
 
 /// The sidebar's list of folders, tags and notes: an AppKit table, so every row has its exact
-/// height before it's drawn, and moving between folders can slide.
+/// height before it's drawn.
 struct SidebarTable: NSViewRepresentable {
     @ObservedObject var model: VaultModel
-    /// What it lists: everything (one column), or in two columns the notes, or the folders
-    /// and tags beside them.
-    enum Content { case everything, notes, places }
-    var content = Content.everything
-    /// Room at the foot, for the filter field floating over the list.
-    var bottomInset: CGFloat = 0
+    /// What it lists: the notes, or the folders and tags beside them.
+    enum Content { case notes, places }
+    let content: Content
     /// Room at the top below the column's top bar, for the filter controls (and the chips of
     /// what's filtering) pinned there; the list scrolls up beneath them, blurred with the bar.
     var topInset: CGFloat = 0
@@ -452,7 +440,7 @@ struct SidebarTable: NSViewRepresentable {
         place.key + "|" + section.key
     }
 
-    /// Where the sidebar is: the top level, always, for the two-column view's tree.
+    /// Where the sidebar is: the top level, always, for the tree.
     private var shownPlace: SidebarPlace { content == .places ? .allNotes : model.place }
 
     /// The sections folded where the sidebar is now.
@@ -540,7 +528,7 @@ struct SidebarTable: NSViewRepresentable {
         menu.delegate = context.coordinator
         table.menu = menu
 
-        // The two-column note list scrolls up beneath its see-through top bar, as a note does,
+        // The note list scrolls up beneath its see-through top bar, as a note does,
         // and the lists with a filter field down beneath that, softly blurred.
         let scrollView = BarEdgeScrollView()
         // On the sidebar's material, the blur alone; on the page's colour, washed with it.
@@ -575,7 +563,7 @@ struct SidebarTable: NSViewRepresentable {
     }
 
     private var insets: NSEdgeInsets {
-        NSEdgeInsets(top: (content == .everything ? 0 : model.topBarHeight) + topInset, left: 0, bottom: bottomInset, right: 0)
+        NSEdgeInsets(top: model.topBarHeight + topInset, left: 0, bottom: 0, right: 0)
     }
 
     @MainActor
@@ -640,7 +628,7 @@ struct SidebarTable: NSViewRepresentable {
             hasTags ? LightLook.now.twoLineHeight(density: density) : LightLook.now.rowHeight(places: false, density: density)
         }
 
-        /// In the sidebar's list of notes (one column or two), comfortable, a note's whole
+        /// In the sidebar's list of notes, comfortable, a note's whole
         /// title shows, on as many lines as it takes, its row growing to fit.
         private var wrapsTitles: Bool { parent.content != .places && model.sidebarDensity == .comfortable }
 
@@ -708,7 +696,7 @@ struct SidebarTable: NSViewRepresentable {
             if lettersChanged { table.enclosingScrollView?.hasVerticalScroller = !cellInputs.showsLetters }
             shownCellInputs = cellInputs
             var newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
-            // In two columns, how many notes show is in the column's top bar, under its name.
+            // How many notes show is in the column's top bar, under its name.
             if parent.content == .notes {
                 let count = newRows.count { if case .note = $0 { true } else if case .trashed = $0 { true } else { false } }
                 if count != shownNoteCount {
@@ -792,22 +780,11 @@ struct SidebarTable: NSViewRepresentable {
                 syncSelection()
                 return
             }
-            do {
-                // Slide only when moving in or out of a level, not when picking from a tree.
-                if animated, !Motion.isReduced, placeChanged, parent.content == .everything, let layer = table.enclosingScrollView?.layer {
-                    let transition = CATransition()
-                    transition.type = .push
-                    transition.subtype = Self.isDeeper(place, than: shownPlace!) ? .fromRight : .fromLeft
-                    transition.duration = 0.22
-                    transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    layer.add(transition, forKey: "slide")
-                }
-                rows = newRows
-                // Measured once, before the table asks for each.
-                shownHeights = measuredHeights(in: table)
-                table.reloadData()
-                if placeChanged { table.scrollRowToVisible(0) }
-            }
+            rows = newRows
+            // Measured once, before the table asks for each.
+            shownHeights = measuredHeights(in: table)
+            table.reloadData()
+            if placeChanged { table.scrollRowToVisible(0) }
             shownPlace = place
             syncSelection()
         }
@@ -832,21 +809,6 @@ struct SidebarTable: NSViewRepresentable {
             return old.count < new.count ? .inserted(range) : .removed(range)
         }
 
-        static func isDeeper(_ place: SidebarPlace, than old: SidebarPlace) -> Bool {
-            func depth(_ place: SidebarPlace) -> Int {
-                switch place {
-                case .allNotes: 0
-                case .everything, .bookmarks, .trash, .properties, .types, .tags, .lists, .recent, .inbox: 1
-                // Under whatever folder it's in.
-                case .saved: 50
-                case .property, .kind: 2
-                case .propertyValue: 3
-                case .folder(let path), .tag(let path): path.split(separator: "/").count
-                }
-            }
-            return depth(place) > depth(old)
-        }
-
         /// Whether the place shown was picked from Pinned rather than the tree below. A pinned
         /// place is in both; this says which copy to highlight, so only one ever is.
         private var pickedFromPins = false
@@ -865,7 +827,7 @@ struct SidebarTable: NSViewRepresentable {
         /// The tree's row for the place shown.
         private var placeRow: Int? {
             let matches = rows.indices.filter { index in
-                // (The top level, in two columns, is Inbox.)
+                // (The top level is Inbox.)
                 if case .place(let place, _, _) = rows[index] { return place == (model.place == .allNotes ? .inbox : model.place) }
                 return false
             }
@@ -1756,7 +1718,7 @@ final class ClosureMenuItem: NSMenuItem {
 /// for itself, which stopped the table's menu appearing.)
 /// The note list's table. Return or Tab moves the keyboard into the open note.
 final class SidebarTableView: NSTableView {
-    /// The two-column view's tree: its selection is blue only while it has the keyboard, as
+    /// The sidebar's tree: its selection is blue only while it has the keyboard, as
     /// the last thing picked (the note list's is blue whenever the window's in front).
     var emphasizesOnlyWithKeyboard = false
 
@@ -1805,7 +1767,7 @@ final class SidebarTableView: NSTableView {
     }
 
     /// Its one column always as wide as it is. (Columns only follow a table that resizes, from
-    /// the width they start at: in the two-column view's narrow tree, the rows were drawn in
+    /// the width they start at: in the narrow tree, the rows were drawn in
     /// a column narrower than the table, their names cut to a letter.)
     override func layout() {
         super.layout()
@@ -1840,7 +1802,7 @@ final class SidebarTableView: NSTableView {
 }
 
 /// A sidebar row. Its selection is blue whenever the window is in front, unless another list
-/// (the two-column view's tree) has the keyboard: the note open is the thing picked, whether
+/// (the sidebar's tree) has the keyboard: the note open is the thing picked, whether
 /// the keyboard is in the list or in the note. (A table's own rule, blue only while it has
 /// the keyboard, made the open note grey as soon as it was being edited.)
 final class SidebarTableRowView: NSTableRowView {
@@ -1878,7 +1840,7 @@ final class SidebarTableRowView: NSTableRowView {
 
     /// Just before drawing, the cells take the highlight about to be drawn. Whether it's blue
     /// is worked out as it's drawn (from the window and where the keyboard is), and nothing
-    /// tells the row when that changes in every case: in the two-column view a note's row could
+    /// tells the row when that changes in every case: a note's row could
     /// be drawn blue with its text still black, as for a grey highlight.
     override func viewWillDraw() {
         syncEmphasis()
@@ -2012,7 +1974,7 @@ struct SidebarRowView: View {
 
     static func name(of place: SidebarPlace, depth: Int) -> String { depth > 0 ? place.shortName : place.title }
 
-    /// A row's name: the vault's own, for the top of the two-column view's tree.
+    /// A row's name: the vault's own, for the top of the sidebar's tree.
     /// The templates and attachments folders by their job, whatever the folders are called.
     private func name(of place: SidebarPlace, depth: Int) -> String {
         if place == .allNotes { return model.root?.lastPathComponent ?? "Vault" }

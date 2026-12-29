@@ -9,46 +9,33 @@ struct ContentView: View {
 
     /// The sidebar and the notes, in the window's own split view (see `SidebarSplitController`).
     private var splitView: some View {
-        let style = model.browsingStyle
-        return SidebarSplitView(
+        SidebarSplitView(
             controller: model.sidebarSplit,
             sidebar: AnyView(sidebar.respectsReduceMotion().environmentObject(model).environmentObject(store).environmentObject(model.filterTools)),
             detail: AnyView(detail.respectsReduceMotion().environmentObject(model).environmentObject(store)),
-            widths: style.sidebarWidths,
-            widthKey: style.sidebarWidthKey,
             showsSidebar: model.showsNoteList
         )
         .ignoresSafeArea(.container, edges: .top)
     }
 
-    /// One column (folders, tags and notes together) or two (folders and tags beside notes).
-    @ViewBuilder private var sidebar: some View {
-        Group {
-            if model.browsingStyle == .twoColumns {
-                // Tree and notes side by side inside one sidebar, so hiding, swiping and
-                // resizing work exactly as in the single column.
-                // 40/60, the notes wider, kept as the sidebar widens or narrows. (HSplitView
-                // gave any extra width to the tree, so it started at half.) The columns, and
-                // the divider between them, run to the window's top, under the top bar.
-                // Each column has its own top bar; the notes scroll up beneath theirs.
-                SideBySide(key: "treeColumnFraction", fraction: 0.4, minimumWidths: (120, 180)) {
-                    // Scrolling up under its bar (the window buttons), softly blurred.
-                    PlaceTreeColumn()
-                        .overlay(alignment: .top) { SidebarTopBar() }
-                } side: { _ in
-                    NoteList(filterTools: model.filterTools, includesPlaces: false)
-                        .overlay(alignment: .top) { NoteListTopBar(filterTools: model.filterTools, listCount: model.listCount) }
-                        // The notes in the page's colour, the tree alone in the sidebar's grey,
-                        // and a line between the notes and the note (which share a colour).
-                        .background(Color(nsColor: .textBackgroundColor))
-                        .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() } }
-                }
-            } else {
-                VStack(spacing: 0) {
-                    SidebarTopBar()
-                    NoteList(filterTools: model.filterTools)
-                }
-            }
+    /// Folders and tags beside notes, side by side inside one sidebar, so hiding, swiping and
+    /// resizing move them together.
+    private var sidebar: some View {
+        // 40/60, the notes wider, kept as the sidebar widens or narrows. (HSplitView
+        // gave any extra width to the tree, so it started at half.) The columns, and
+        // the divider between them, run to the window's top, under the top bar.
+        // Each column has its own top bar; the notes scroll up beneath theirs.
+        SideBySide(key: "treeColumnFraction", fraction: 0.4, minimumWidths: (120, 180)) {
+            // Scrolling up under its bar (the window buttons), softly blurred.
+            PlaceTreeColumn()
+                .overlay(alignment: .top) { SidebarTopBar() }
+        } side: { _ in
+            NoteList(filterTools: model.filterTools)
+                .overlay(alignment: .top) { NoteListTopBar(filterTools: model.filterTools, listCount: model.listCount) }
+                // The notes in the page's colour, the tree alone in the sidebar's grey,
+                // and a line between the notes and the note (which share a colour).
+                .background(Color(nsColor: .textBackgroundColor))
+                .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() } }
         }
         .ignoresSafeArea(.container, edges: .top)
     }
@@ -244,11 +231,9 @@ private struct WindowMinimum: ViewModifier {
 
 private struct NoteList: View {
     @EnvironmentObject private var model: VaultModel
-    /// Whether the filter tools show at the top (two columns).
+    /// Whether the filter tools show at the top.
     @ObservedObject var filterTools: FilterToolsState
     @FocusState private var searchFocused: Bool
-    /// False in the two-column view, where folders and tags have their own column.
-    var includesPlaces = true
     /// The suggestion chosen with the arrow keys, if any.
     @State private var highlighted: Int?
     /// Escape hides the suggestions until the text changes.
@@ -263,26 +248,10 @@ private struct NoteList: View {
     @State private var letterJump = LetterJump()
 
     var body: some View {
-        VStack(spacing: 0) {
-            // In two columns, the name and sort are in the column's top bar (see
-            // `NoteListTopBar`).
-            if includesPlaces, model.place != .allNotes {
-                PlaceHeader()
-                if FilterRow.isShown(for: model) {
-                    FilterRow(showsOtherTerms: false, hasOptions: true)
-                        .padding(.leading, PlaceHeader.titleInset)
-                        .padding(.trailing, Self.fieldPadding)
-                        .padding(.vertical, 6)
-                }
-            }
-            // In two columns, pinned at the top under the column's bar, with what's filtering
-            // as chips below; in one, at the foot, floating over the list's end. Either way the
-            // list scrolls on beneath, blurred (drawn by the list's scroll view).
-            browser
-                .overlay(alignment: filterAtTop ? .top : .bottom) {
-                    if filterAtTop { topControls } else { filterField }
-                }
-        }
+        // Pinned at the top under the column's bar, with what's filtering as chips below. The
+        // list scrolls on beneath, blurred (drawn by the list's scroll view).
+        browser
+            .overlay(alignment: .top) { topControls }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
         .onChange(of: model.searchFocusRequest) { _ in DispatchQueue.main.async { searchFocused = true } }
         .onChange(of: searchFocused) { dismissed = false }
@@ -307,7 +276,7 @@ private struct NoteList: View {
     /// Nor with a sheet up, and anything else Escape stands for (a button's Cancel or Done) is
     /// done first, instead.
     private func watchEscape() {
-        guard filterAtTop, escapeMonitor == nil else { return }
+        guard escapeMonitor == nil else { return }
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [model] event in
             guard event.keyCode == 53,
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.function, .numericPad]).isEmpty,
@@ -319,24 +288,11 @@ private struct NoteList: View {
         }
     }
 
-    /// Whether the filters are pinned at the list's top (when the bar's filter
-    /// button shows them): in two columns, unless `-filterAtTop NO` puts them back at the foot,
-    /// always showing (to compare while this is tried).
-    private var filterAtTop: Bool {
-        !includesPlaces && VaultModel.filtersAtTop
-    }
-
     /// The filter field's height, its corners and the space around it: shaped like the tabs'
     /// rail and a selected sidebar row (see `TopBar.controlHeight`).
     private static var fieldHeight: CGFloat { TopBar.controlHeight }
     private static let fieldPadding: CGFloat = 10
-    /// How far the sort arrows sit inside their square (measured): taken off the room on
-    /// each side of it, so the arrows are as far from the field and the column's edge as the
-    /// field is from the other edge.
-    private static let sortInset: CGFloat = 8
-    /// The bar at the foot: the field, and as much room above it as below.
-    private static var footHeight: CGFloat { fieldHeight + fieldPadding * 2 }
-    /// At the top, the room above the field (the bar above has its own) and below it.
+    /// The room above the field (the bar above has its own) and below it.
     private static let topControlsGap: CGFloat = 2
     private static let topControlsPadding: CGFloat = topControlsGap + 8
 
@@ -346,41 +302,22 @@ private struct NoteList: View {
 
     private func pick(_ suggestion: VaultModel.FilterSuggestion) {
         model.pickFilterSuggestion(suggestion)
-        // At the top they stay, ticked, to pick more: Escape or a click elsewhere puts them away.
-        if !filterAtTop { highlighted = nil }
+        // They stay, ticked, to pick more: Escape or a click elsewhere puts them away.
     }
 
-    /// The field, and at the foot of two columns the filter and sort buttons beside it. (At the
-    /// top, there's ⋯ beside it and a row of filters below, and sort is in the column's bar.)
-    private func controlsRow(suggestions: [VaultModel.FilterSuggestion], atTop: Bool) -> some View {
-        HStack(alignment: .bottom, spacing: atTop ? TopBar.buttonSpacing : Self.fieldPadding - Self.sortInset) {
+    /// The field, and ⋯ beside it. (A row of filters is below, and sort is in the column's bar.)
+    private func controlsRow(suggestions: [VaultModel.FilterSuggestion]) -> some View {
+        HStack(alignment: .bottom, spacing: TopBar.buttonSpacing) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
-                        highlighted: $highlighted, dismissed: $dismissed, atTop: atTop, pick: pick) {
+                        highlighted: $highlighted, dismissed: $dismissed, pick: pick) {
                 // Return opens the top note.
-                if let first = model.sidebarRows(collapsed: [], content: content).lazy.compactMap(\.noteID).first { model.selection = first }
+                if let first = model.sidebarRows(collapsed: [], content: .notes).lazy.compactMap(\.noteID).first { model.selection = first }
             }
-            if atTop, !model.listsArrangedTags { FilterOptionsButton() }
-            if showsSort, !atTop {
-                FilterMenuButton(opensUpward: true)
-                    .frame(height: Self.fieldHeight)
-                // A plain icon, as in the top bars.
-                SortButton(opensUpward: true)
-                    .frame(height: Self.fieldHeight)
-            }
+            if !model.listsArrangedTags { FilterOptionsButton() }
         }
-        // At the top, in line with the chips and the title above.
-        .padding(.leading, atTop ? NoteListTopBar.titleInset : Self.fieldPadding)
-        .padding(.trailing, atTop ? Self.fieldPadding : showsSort ? Self.fieldPadding - Self.sortInset : Self.fieldPadding)
-    }
-
-    /// Narrows the list to what's named with what's typed: in one column, the folders, tags
-    /// and notes showing; in two, the notes, with how they're sorted on its right (in one
-    /// column, that's in the Notes section's label). Searching the whole vault is the palette's.
-    private var filterField: some View {
-        controlsRow(suggestions: suggestions, atTop: false)
-            // The field's row is the foot's height; suggestions above it make the stack taller,
-            // over the list.
-            .padding(.vertical, Self.fieldPadding)
+        // In line with the chips and the title above.
+        .padding(.leading, NoteListTopBar.titleInset)
+        .padding(.trailing, Self.fieldPadding)
     }
 
     /// The controls pinned at the top: the search field, then the filters as chips, and
@@ -407,7 +344,7 @@ private struct NoteList: View {
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
-                controlsRow(suggestions: suggestions, atTop: true)
+                controlsRow(suggestions: suggestions)
                     .padding(.top, Self.topControlsGap)
                     .padding(.bottom, Self.topControlsPadding - Self.topControlsGap)
                 // (Inbox has none to offer.)
@@ -430,27 +367,20 @@ private struct NoteList: View {
         }
     }
 
-    private var content: SidebarTable.Content { includesPlaces ? .everything : .notes }
+    /// Whether the list shows places rather than notes: the lists of tags and types.
+    private var listsPlaces: Bool { model.place == .types || model.place == .tags }
 
-    /// How the notes are sorted, beside the field: in two columns, but not in the trash.
-    private var showsSort: Bool { !includesPlaces && !model.listsArrangedTags && model.place != .trash && model.place != .recent }
-
-    /// Whether the list shows places as well as notes: always in one column, and in two for the
-    /// lists of tags and types, which are places.
-    private var listsPlaces: Bool { includesPlaces || model.place == .types || model.place == .tags }
-
-    /// Pins, folders (or nested tags), tags and notes for the current place.
+    /// The notes in the current place.
     private var browser: some View {
-        SidebarTable(model: model, content: content, bottomInset: filterAtTop ? 0 : Self.footHeight,
-                     topInset: filterAtTop && showsTopControls ? controlsHeight : 0,
+        SidebarTable(model: model, content: .notes, topInset: showsTopControls ? controlsHeight : 0,
                      onHasItems: { listHasItems = $0 }, onNoteCount: { [listCount = model.listCount] in listCount.shown = $0 },
                      filter: filterTools.tokens + [filterTools.text], letterJump: letterJump)
             .overlay(alignment: .trailing) {
                 if model.showsPeopleLetters {
-                    // Clear of the bar and filters above the list, and the field at its foot.
+                    // Clear of the bar and filters above the list.
                     LetterScrubber(people: model.store.peopleIndex.lettered(by: model.store.peopleSort)) { letterJump.go?($0) }
-                        .padding(.top, (includesPlaces ? 0 : model.topBarHeight) + (filterAtTop && showsTopControls ? controlsHeight : 0) + 6)
-                        .padding(.bottom, (filterAtTop ? 0 : Self.footHeight) + 6)
+                        .padding(.top, model.topBarHeight + (showsTopControls ? controlsHeight : 0) + 6)
+                        .padding(.bottom, 6)
                 }
             }
             .overlay {
@@ -459,12 +389,12 @@ private struct NoteList: View {
                         Text("No matches")
                             .foregroundStyle(.secondary)
                     }
-                } else if model.place == .trash ? model.store.trashedNotes.isEmpty : model.notes(in: model.place).isEmpty, model.store.images(in: model.place).isEmpty, !listsPlaces || model.subplaces(of: model.place).isEmpty, model.place != .allNotes || content == .notes {
+                } else if model.place == .trash ? model.store.trashedNotes.isEmpty : model.notes(in: model.place).isEmpty, model.store.images(in: model.place).isEmpty, !listsPlaces || model.subplaces(of: model.place).isEmpty {
                     if let message = emptyMessage {
                         Text(message)
                             .foregroundStyle(.secondary)
                     }
-                } else if content == .notes, model.showsOnlyUnread, !listHasItems {
+                } else if model.showsOnlyUnread, !listHasItems {
                     Text("No unread notes")
                         .foregroundStyle(.secondary)
                 }
@@ -491,50 +421,6 @@ extension NoteList {
         case .folder(let path) where model.store.noteCount(of: .folder(path)) > 0: return "Its notes are in the folders inside it."
         default: return "This folder has no notes."
         }
-    }
-}
-
-/// The folder or tag being browsed, with a way back up.
-private struct PlaceHeader: View {
-    /// The name's room from the edge, after the back button; the filters under it line up with it.
-    static let titleInset: CGFloat = 10 + 22 + 6
-
-    @EnvironmentObject private var model: VaultModel
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Button { model.goUp() } label: {
-                Image(systemName: "chevron.left")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Back (⌘↑)")
-            Text(model.title(for: model.place))
-                .font(.headline)
-                .lineLimit(1)
-            Spacer()
-            if model.listsArrangedTags { FoldTagsButton() }
-            if model.place == .lists {
-                Button { model.createList() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .help("New list")
-            }
-            if model.place == .trash {
-                EmptyTrashButton()
-            } else if model.place != .everything && model.place != .bookmarks && model.place != .inbox && !model.place.isSaved {
-                Button { model.togglePin(model.place) } label: {
-                    Image(systemName: model.isPinned(model.place) ? "pin.fill" : "pin")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .help(model.isPinned(model.place) ? "Unpin" : "Pin to the top of the sidebar")
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.top, 4)
     }
 }
 
@@ -593,13 +479,11 @@ extension SidebarPlace {
     }
 }
 
-/// The filter field: at the foot of the sidebar's list, tokens for what notes must be
-/// (`Topics: design`, `#work`, `Unread`), then what's typed, looked for in titles and text; at the top of
-/// the two-column list, the typed text alone, with what's filtering as chips below it (see
-/// `FilterChips`). While a word is typed, what it could mean among the notes here is suggested
-/// (above the field at the foot, below it at the top); picking one (with the arrow keys and
-/// Return, or a click) makes it a token. Terms typed in full (`#work`, `has:read`) become
-/// tokens at a space.
+/// The filter field, at the top of the note list: what's typed, looked for in titles and text, with
+/// what's filtering as chips below it (see `FilterRow`). While a word is typed, what it could
+/// mean among the notes here is suggested under it (drawn by the list); picking one (with the
+/// arrow keys and Return, or a click) makes it a chip. Terms typed in full (`#work`,
+/// `has:read`) become chips at a space.
 private struct FilterField: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
@@ -607,27 +491,18 @@ private struct FilterField: View {
     var isFocused: FocusState<Bool>.Binding
     /// The sidebar's row height, so the field is as tall as a selected row.
     let height: CGFloat
-    /// What the word being typed could mean (worked out by the list, which may draw them).
+    /// What the word being typed could mean (worked out by the list, which draws them).
     let suggestions: [VaultModel.FilterSuggestion]
     /// The suggestion chosen with the arrow keys, if any.
     @Binding var highlighted: Int?
     /// Escape hides the suggestions until the text changes.
     @Binding var dismissed: Bool
-    /// At the top of the list: the tokens are chips below, and the list draws the suggestions.
-    let atTop: Bool
     let pick: (VaultModel.FilterSuggestion) -> Void
     let onSubmit: () -> Void
 
     var body: some View {
-        // At the foot, the suggestions above the field, in the same stack (not an overlay
-        // reaching out of it, where glass isn't drawn).
-        VStack(spacing: 6) {
-            if !atTop, !suggestions.isEmpty {
-                FilterSuggestionList(suggestions: suggestions, highlighted: $highlighted, pick: pick)
-            }
-            field
-        }
-        .help(atTop ? "Search titles and text. Return keeps the words as a filter, to add more." : "Search titles and text, or pick a tag, a property's value or a time as you type")
+        field
+        .help("Search titles and text. Return keeps the words as a filter, to add more.")
         // Backspace in an empty field takes the last token away. (The text field takes the
         // key before `onKeyPress` would see it.)
         .onAppear {
@@ -646,80 +521,70 @@ private struct FilterField: View {
 
     private var field: some View {
         let suggestions = suggestions
-        let tokens = atTop ? [] : model.filterTokens
         return HStack(spacing: 4) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
                 .padding(.trailing, 2)
-            // Tokens first, as wide as their names while there's room, then the text.
-            TokenLine {
-                ForEach(tokens, id: \.self) { term in
-                    FilterTokenView(term: term)
+            TextField(model.listsArrangedTags ? "Find a tag" : "Search", text: $model.noteFilter)
+                .textFieldStyle(.plain)
+                .focused(isFocused)
+                .frame(minWidth: 40)
+                .onSubmit {
+                    let typed = model.noteFilter.contains { !$0.isWhitespace }
+                    model.takeTypedTerms(finished: true)
+                    // What's typed becomes a chip, and the field is ready for
+                    // more; with nothing typed, Return opens the first note.
+                    if typed {
+                        _ = model.takeTypedWords()
+                        DispatchQueue.main.async { isFocused.wrappedValue = true }
+                    } else {
+                        onSubmit()
+                    }
                 }
-                TextField(model.listsArrangedTags ? "Find a tag" : atTop ? "Search" : tokens.isEmpty ? "Filter" : "", text: $model.noteFilter)
-                    .textFieldStyle(.plain)
-                    .focused(isFocused)
-                    .frame(minWidth: 40)
-                    .onSubmit {
-                        let typed = model.noteFilter.contains { !$0.isWhitespace }
-                        model.takeTypedTerms(finished: true)
-                        // At the top, what's typed becomes a chip, and the field is ready for
-                        // more; with nothing typed, Return opens the first note.
-                        if atTop, typed {
-                            _ = model.takeTypedWords()
-                            DispatchQueue.main.async { isFocused.wrappedValue = true }
-                        } else {
-                            onSubmit()
-                        }
-                    }
-                    .onKeyPress(.downArrow) {
-                        if dismissed { dismissed = false; return .handled }
-                        guard !suggestions.isEmpty else { return .ignored }
-                        highlighted = min((highlighted ?? -1) + 1, suggestions.count - 1)
-                        return .handled
-                    }
-                    .onKeyPress(.upArrow) {
-                        guard let current = highlighted else { return .ignored }
-                        highlighted = current == 0 ? nil : current - 1
-                        return .handled
-                    }
-                    .onKeyPress(.return) {
-                        guard let index = highlighted, index < suggestions.count else { return .ignored }
-                        pick(suggestions[index])
-                        return .handled
-                    }
-                    .onKeyPress(.escape) {
-                        if !suggestions.isEmpty {
-                            dismissed = true
-                            highlighted = nil
-                        } else if atTop, !model.noteFilter.isEmpty {
-                            model.noteFilter = "" // What's picked is in the chips below.
-                        } else if atTop, model.canClearFilters {
-                            model.clearAllFilters()
-                        } else if atTop {
-                            isFocused.wrappedValue = false // Nothing left to clear.
-                        } else {
-                            model.clearFilter()
-                        }
-                        return .handled
-                    }
-                    .onChange(of: model.noteFilter) {
+                .onKeyPress(.downArrow) {
+                    if dismissed { dismissed = false; return .handled }
+                    guard !suggestions.isEmpty else { return .ignored }
+                    highlighted = min((highlighted ?? -1) + 1, suggestions.count - 1)
+                    return .handled
+                }
+                .onKeyPress(.upArrow) {
+                    guard let current = highlighted else { return .ignored }
+                    highlighted = current == 0 ? nil : current - 1
+                    return .handled
+                }
+                .onKeyPress(.return) {
+                    guard let index = highlighted, index < suggestions.count else { return .ignored }
+                    pick(suggestions[index])
+                    return .handled
+                }
+                .onKeyPress(.escape) {
+                    if !suggestions.isEmpty {
+                        dismissed = true
                         highlighted = nil
-                        dismissed = false
-                        model.takeTypedTerms()
+                    } else if !model.noteFilter.isEmpty {
+                        model.noteFilter = "" // What's picked is in the chips below.
+                    } else if model.canClearFilters {
+                        model.clearAllFilters()
+                    } else {
+                        isFocused.wrappedValue = false // Nothing left to clear.
                     }
-            }
-            // At the foot, clears the lot, tokens and all. At the top, only what's typed: each chip
-            // has its ×, and Clear is at the end of their row.
-            if atTop ? !model.noteFilter.isEmpty : model.isFiltering {
+                    return .handled
+                }
+                .onChange(of: model.noteFilter) {
+                    highlighted = nil
+                    dismissed = false
+                    model.takeTypedTerms()
+                }
+            // Only what's typed: each chip has its ×, and Clear is at the end of their row.
+            if !model.noteFilter.isEmpty {
                 Button {
-                    if atTop { model.noteFilter = "" } else { model.clearFilter() }
+                    model.noteFilter = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help(atTop ? "Clear text" : "Clear filter")
+                .help("Clear text")
             }
         }
         .padding(.leading, 10)
@@ -859,88 +724,7 @@ struct ChipFlowLayout: Layout {
     }
 }
 
-/// The filter field's tokens and its text, in a row: the tokens as wide as they'd like while
-/// they fit with room for the text (`textWidth`); beyond that, the widest shortened first.
-private struct TokenLine: Layout {
-    var spacing: CGFloat = 4
-    var textWidth: CGFloat = 40
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let height = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-        let ideal = subviews.dropLast().reduce(0) { $0 + $1.sizeThatFits(.unspecified).width + spacing } + textWidth
-        return CGSize(width: proposal.width ?? ideal, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard let text = subviews.last else { return }
-        let tokens = Array(subviews.dropLast())
-        let ideals = tokens.map { $0.sizeThatFits(.unspecified).width }
-        let room = max(0, bounds.width - textWidth - spacing * CGFloat(tokens.count))
-        // The largest width every token can have so they all fit: the narrow keep theirs.
-        var cap = ideals.max() ?? 0
-        if ideals.reduce(0, +) > room {
-            var left = room, count = CGFloat(ideals.count)
-            for width in ideals.sorted() {
-                if width * count <= left { left -= width; count -= 1 } else { break }
-            }
-            cap = count > 0 ? left / count : 0
-        }
-        var x = bounds.minX
-        for (token, ideal) in zip(tokens, ideals) {
-            let offered = ProposedViewSize(width: min(ideal, cap), height: bounds.height)
-            token.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: offered)
-            // As wide as it took: shortened text may be narrower than offered.
-            x += min(token.sizeThatFits(offered).width, ideal) + spacing
-        }
-        text.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: ProposedViewSize(width: max(textWidth, bounds.maxX - x), height: bounds.height))
-    }
-}
-
-/// A term in the filter field, as a token: a click offers to turn it round or remove it.
-private struct FilterTokenView: View {
-    @EnvironmentObject private var model: VaultModel
-    /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
-    @EnvironmentObject private var filterTools: FilterToolsState
-    let term: String
-    @State private var anchor = MenuAnchor.Holder()
-
-    var body: some View {
-        let negated = term.hasPrefix("-")
-        let label = FilterText.label(of: term)
-        // Its whole name, unless that's long: the field is narrow.
-        Text(label.count > 22 ? label.prefix(21) + "…" : label)
-            .font(.callout)
-            .lineLimit(1)
-            .truncationMode(.tail)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(negated ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
-            .background {
-                if LightLook.now.isOneShape { ChipFace(isFaint: negated) } else {
-                    RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.accentColor.opacity(negated ? 0.08 : 0.15))
-                }
-            }
-            .background(MenuAnchor(holder: anchor))
-            .contentShape(Rectangle())
-            .onTapGesture { showMenu() }
-            .help(negated ? "Notes without this. Click to include it or remove it." : "Click to leave these out, or remove it")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { showMenu() }
-    }
-
-    private func showMenu() {
-        guard let view = anchor.view else { return }
-        let menu = NSMenu()
-        menu.addItem(BlockMenuItem(term.hasPrefix("-") ? "Include" : "Leave Out") {
-            if let index = model.filterTokens.firstIndex(of: term) { model.filterTokens[index] = FilterText.toggled(term) }
-        })
-        menu.addItem(BlockMenuItem("Remove") { model.filterTokens.removeAll { $0 == term } })
-        // Opening above the token, as the field's other menus do.
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height + 4 + menu.size.height), in: view)
-    }
-}
-
-/// What the word being typed could mean, above the field: values, tags, properties, times.
+/// What the word being typed could mean, under the field: values, tags, properties, times.
 private struct FilterSuggestionList: View {
     let suggestions: [VaultModel.FilterSuggestion]
     @Binding var highlighted: Int?

@@ -83,7 +83,9 @@ From [Unsung fixes](unsung-fixes.md), parts 1 to 3, in that order:
 
 **An experiment, shelved by Mike on 24 December 2026.** Folders and notes want to be radically different widths: a list of folders is happy narrow, a list of notes' titles isn't. One column has to be one width, so it's wrong for one or the other, and that breaks the idea.
 
-The branch `one-column` keeps what was built, unmerged: a pale tint, one left edge, larger titles, and People from A to Z with letters down the side. The one-column sidebar stays as it was, for narrow windows.
+The branch `one-column` keeps what was built, unmerged: a pale tint, one left edge, larger titles, and People from A to Z with letters down the side. The one-column sidebar stayed as it was, for narrow windows, until 29 December.
+
+**Removed, 29 December** (Mike): the one-column layout, its setting and its commands. The sidebar is two columns at every width, and hides once the window's too narrow for it and 420 points of note (or under 800). To look into it again, start afresh rather than from the old code.
 
 **Worth keeping in mind for two columns:** the tint and the coloured icons, and People as everyone named, authors included, to answer "what have I read by…". The tint isn't planned.
 

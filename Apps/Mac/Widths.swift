@@ -1,36 +1,15 @@
 import AppKit
 import SwiftUI
 
-/// How wide a window is, which decides how it lays itself out (see "Widths" in
-/// plan/collections-and-margin.md): wide, the collections and notes as two columns and a
-/// margin beside the text; medium, one column for both; narrow, the note alone.
-enum WidthClass: String, CaseIterable, Identifiable, Sendable {
-    case narrow, medium, wide
-    var id: Self { self }
-    var title: String {
-        switch self {
-        case .narrow: "Narrow"
-        case .medium: "Medium"
-        case .wide: "Wide"
-        }
-    }
-}
-
-/// The widths the layout turns on: the thresholds between the classes, the columns' widths,
-/// and when the margin fits beside the text. One set for the app, tunable live in a debug
+/// The widths the layout turns on: where a window is too narrow for the sidebar, when the
+/// margin fits beside the text, and when a split stacks. One set for the app, tunable live in a debug
 /// build (Debug › Widths…) and kept there between runs, so a setting can be lived with; a
 /// release build uses the defaults.
 @MainActor final class Widths: ObservableObject {
     static let shared = Widths()
 
-    /// A window at least this wide is wide.
-    @Published var wide: Double { didSet { keep(wide, "wide") } }
-    /// A window at least this wide (and narrower than `wide`) is medium; narrower, narrow.
-    @Published var medium: Double { didSet { keep(medium, "medium") } }
-    /// The collections column, in a wide window.
-    @Published var collectionsColumn: Double { didSet { keep(collectionsColumn, "collectionsColumn") } }
-    /// The notes column, in a wide window (and the one column at medium).
-    @Published var notesColumn: Double { didSet { keep(notesColumn, "notesColumn") } }
+    /// A window narrower than this hides its sidebar, as it's narrowed.
+    @Published var narrow: Double { didSet { keep(narrow, "narrow") } }
     /// The margin beside the text.
     @Published var margin: Double { didSet { keep(margin, "margin") } }
     /// The space between the text and the margin.
@@ -42,35 +21,20 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
     @Published var stackedSplit: Double { didSet { keep(stackedSplit, "stackedSplit") } }
 
     /// Switches for each collapse, so a step can be turned off to compare with and without.
-    @Published var collapsesAtMedium: Bool { didSet { keep(collapsesAtMedium, "collapsesAtMedium") } }
     @Published var collapsesAtNarrow: Bool { didSet { keep(collapsesAtNarrow, "collapsesAtNarrow") } }
     @Published var foldsMargin: Bool { didSet { keep(foldsMargin, "foldsMargin") } }
 
-    static let defaults = (wide: 1200.0, medium: 800.0, collectionsColumn: 212.0, notesColumn: 300.0,
-                           margin: 300.0, marginGap: 32.0, narrowestText: 460.0, stackedSplit: 640.0)
+    static let defaults = (narrow: 800.0, margin: 300.0, marginGap: 32.0, narrowestText: 460.0, stackedSplit: 640.0)
 
     private init() {
         let d = Self.defaults
-        wide = Self.read("wide") ?? d.wide
-        medium = Self.read("medium") ?? d.medium
-        collectionsColumn = Self.read("collectionsColumn") ?? d.collectionsColumn
-        notesColumn = Self.read("notesColumn") ?? d.notesColumn
+        narrow = Self.read("narrow") ?? d.narrow
         margin = Self.read("margin") ?? d.margin
         marginGap = Self.read("marginGap") ?? d.marginGap
         narrowestText = Self.read("narrowestText") ?? d.narrowestText
         stackedSplit = Self.read("stackedSplit") ?? d.stackedSplit
-        collapsesAtMedium = Self.read("collapsesAtMedium") ?? true
         collapsesAtNarrow = Self.read("collapsesAtNarrow") ?? true
         foldsMargin = Self.read("foldsMargin") ?? true
-    }
-
-    /// The class of a window this wide, with any collapse switched off treated as the class above.
-    func widthClass(forWindow width: CGFloat) -> WidthClass {
-        let width = Double(width)
-        if width >= wide { return .wide }
-        if width >= medium { return collapsesAtMedium ? .medium : .wide }
-        if collapsesAtNarrow { return .narrow }
-        return collapsesAtMedium ? .medium : .wide
     }
 
     /// Whether the margin fits beside text in a space this wide (a side of the window, less
@@ -88,9 +52,9 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
 
     func reset() {
         let d = Self.defaults
-        (wide, medium, collectionsColumn, notesColumn) = (d.wide, d.medium, d.collectionsColumn, d.notesColumn)
+        narrow = d.narrow
         (margin, marginGap, narrowestText, stackedSplit) = (d.margin, d.marginGap, d.narrowestText, d.stackedSplit)
-        (collapsesAtMedium, collapsesAtNarrow, foldsMargin) = (true, true, true)
+        (collapsesAtNarrow, foldsMargin) = (true, true)
     }
 
     // Kept only in a debug build: a release build always starts from the defaults.
@@ -111,8 +75,8 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
 
 #if DEBUG
 /// A debug build's panel for tuning the widths by eye, as the bar blur's is: the thresholds,
-/// the columns, the margin, and a switch for each collapse. It also shows the front window's
-/// width and class as it's resized.
+/// the margin, and a switch for each collapse. It also shows the front window's
+/// width as it's resized.
 @MainActor enum WidthsTuner {
     private static var panel: NSPanel?
 
@@ -138,19 +102,13 @@ enum WidthClass: String, CaseIterable, Identifiable, Sendable {
             Form {
                 Section {
                     LabeledContent("Window") {
-                        Text("\(Int(windowWidth)) pt · \(widths.widthClass(forWindow: windowWidth).title)")
+                        Text("\(Int(windowWidth)) pt")
                             .monospacedDigit()
                     }
                 }
-                Section("Classes") {
-                    row("Wide from", $widths.wide, 900...1800)
-                    row("Medium from", $widths.medium, 500...1400)
-                    Toggle("Collapse at medium", isOn: $widths.collapsesAtMedium)
-                    Toggle("Collapse at narrow", isOn: $widths.collapsesAtNarrow)
-                }
-                Section("Columns") {
-                    row("Sidebar", $widths.collectionsColumn, 150...320)
-                    row("Notes", $widths.notesColumn, 200...440)
+                Section("Sidebar") {
+                    row("Hidden below", $widths.narrow, 500...1400)
+                    Toggle("Hide when narrow", isOn: $widths.collapsesAtNarrow)
                 }
                 Section("Margin") {
                     row("Width", $widths.margin, 160...400)

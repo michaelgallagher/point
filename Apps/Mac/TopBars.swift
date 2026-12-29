@@ -85,10 +85,8 @@ enum TopBar {
 }
 
 /// The sidebar's top bar: room for the window buttons and the sidebar button, which sits at
-/// its trailing edge. Its empty space drags the window. In one column, a home button just
-/// left of the sidebar button goes back to the top level (it hides with the sidebar, which
-/// holds it, and is dimmed at the top level). In two columns, it's over the tree alone: the
-/// note list has its own (see `NoteListTopBar`).
+/// its trailing edge. Its empty space drags the window. It's over the tree alone: the note list
+/// has its own (see `NoteListTopBar`).
 struct SidebarTopBar: View {
     @EnvironmentObject private var model: VaultModel
 
@@ -97,18 +95,10 @@ struct SidebarTopBar: View {
             .frame(height: model.topBarHeight)
             .frame(maxWidth: .infinity)
             .background(WindowDragArea())
-            .overlay(alignment: .trailing) {
-                if model.browsingStyle == .singleColumn {
-                    BarButton("Home", systemImage: "house", help: "All notes") { model.browse(.allNotes) }
-                        .disabled(model.place == .allNotes)
-                        // Just left of the sidebar button (see `TopBar.sidebarButtonInset`).
-                        .padding(.trailing, TopBar.sidebarButtonInset + TopBar.sidebarButtonWidth)
-                }
-            }
     }
 }
 
-/// The two-column note list's top bar: the folder or tag's name (and, in the trash, emptying
+/// The note list's top bar: the folder or tag's name (and, in the trash, emptying
 /// it), and under the name how many notes there are; then sort and the filter tools' button,
 /// clear of the sidebar button at its end. See-through, like a
 /// side's bar: the list scrolls up beneath it and blurs (see `BarEdgeScrollView`). Its empty
@@ -1099,11 +1089,9 @@ private struct PaneMenuButton: View {
     }
 }
 
-/// How the notes are sorted, in the two-column note list's top bar.
+/// How the notes are sorted, in the note list's top bar.
 struct SortButton: View {
     @EnvironmentObject private var model: VaultModel
-    /// At a list's foot, the menu opens above it.
-    var opensUpward = false
 
     private func menu() -> NSMenu {
         let menu = NSMenu()
@@ -1116,26 +1104,17 @@ struct SortButton: View {
     }
 
     var body: some View {
-        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: model.listsPeople ? "How people are sorted" : "How notes are sorted", opensUpward: opensUpward, menu: menu)
+        BarMenu("Sort", systemImage: "arrow.up.arrow.down", help: model.listsPeople ? "How people are sorted" : "How notes are sorted", menu: menu)
     }
 }
 
-/// Filters the list from a menu, at its foot: only the unread (kept for the place, where its
+/// The ways to filter a list, for the menu beside its search field: only the unread (kept for the place, where its
 /// notes say when they were read, as Mail's filter does), when edited, and the tags and
-/// properties' values the notes here have. Each choice is a token in the field, ticked here
-/// while it's there; choosing it again takes it away. Filled and coloured while anything
-/// filters the list.
-struct FilterMenuButton: View {
-    @EnvironmentObject private var model: VaultModel
-    /// The filter's terms (see `FilterToolsState`): watched here, not through the model.
-    @EnvironmentObject private var filterTools: FilterToolsState
-    /// At a list's foot, the menu opens above it; at its top, below.
-    var opensUpward = true
-
+/// properties' values the notes here have. Each choice is ticked while it's filtering;
+/// choosing it again takes it away.
+@MainActor enum FilterMenu {
     /// How many tags and values a submenu lists, most used first.
     private static let listed = 25
-
-    private func menu() -> NSMenu { Self.menu(for: model) }
 
     static func menu(for model: VaultModel) -> NSMenu {
         let menu = NSMenu()
@@ -1196,18 +1175,6 @@ struct FilterMenuButton: View {
                 model.clearAllFilters()
             })
         }
-    }
-
-    var body: some View {
-        let isOn = model.showsOnlyUnread || !model.filterTokens.isEmpty
-        // In two columns the bar's filter button has the funnel lines; this menu, beside the
-        // field, is the list of filters to pick from.
-        let symbol = model.browsingStyle == .twoColumns ? "list.bullet.badge.ellipsis"
-            : isOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle"
-        BarMenu("Filter", systemImage: symbol,
-                help: "Filter these notes", opensUpward: opensUpward, tint: isOn ? .accentColor : nil, menu: menu)
-            .onAppear { _ = model.filterFacets }
-            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -1437,18 +1404,16 @@ struct BarMenu: View {
     let title: String
     let systemImage: String
     let help: String
-    var opensUpward = false
     /// A colour for an icon that's on (a filter in use).
     var tint: Color?
     let menu: () -> NSMenu
     @State private var anchor = MenuAnchor.Holder()
     @State private var isHovering = false
 
-    init(_ title: String, systemImage: String, help: String, opensUpward: Bool = false, tint: Color? = nil, menu: @escaping () -> NSMenu) {
+    init(_ title: String, systemImage: String, help: String, tint: Color? = nil, menu: @escaping () -> NSMenu) {
         self.title = title
         self.systemImage = systemImage
         self.help = help
-        self.opensUpward = opensUpward
         self.tint = tint
         self.menu = menu
     }
@@ -1459,7 +1424,7 @@ struct BarMenu: View {
             // the click, so macOS places the menu and opens it from the button.
             BarIconFace(symbol: systemImage, isHovering: isHovering, tint: tint)
                 .overlay {
-                    GlassPullDown(title: title, systemImage: systemImage, help: help, opensUpward: opensUpward, menu: menu)
+                    GlassPullDown(title: title, systemImage: systemImage, help: help, menu: menu)
                 }
                 .onHover { isHovering = $0 }
         } else {
@@ -1467,14 +1432,11 @@ struct BarMenu: View {
         }
     }
 
-    /// Before macOS 26: a bar button that shows the menu below (or above) itself.
+    /// Before macOS 26: a bar button that shows the menu below itself.
     private var popUpButton: some View {
         BarButton(title, systemImage: systemImage, help: help) {
             guard let view = anchor.view else { return }
-            let menu = menu()
-            // The point is the menu's top left: above, it's the menu's height up from the button.
-            let y = opensUpward ? view.bounds.height + 6 + menu.size.height : -6
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: y), in: view)
+            menu().popUp(positioning: nil, at: NSPoint(x: 0, y: -6), in: view)
         }
         .background(MenuAnchor(holder: anchor))
     }
@@ -1487,7 +1449,6 @@ private struct GlassPullDown: NSViewRepresentable {
     let title: String
     let systemImage: String
     let help: String
-    let opensUpward: Bool
     let menu: () -> NSMenu
 
     func makeNSView(context: Context) -> Button {
@@ -1504,7 +1465,7 @@ private struct GlassPullDown: NSViewRepresentable {
     func updateNSView(_ button: Button, context: Context) {
         button.makeMenu = menu
         button.toolTip = help
-        button.preferredEdge = opensUpward ? .maxY : .minY
+        button.preferredEdge = .minY
         // Not while it's open: SwiftUI updates the view then (the hover ends as the menu
         // opens), and a menu swapped under an open pull-down shows its empty first row.
         if !button.isMenuOpen { button.refreshMenu() }

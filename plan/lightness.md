@@ -96,7 +96,7 @@ Hide first, delete later. Hidden so far: the folder above a title, and the shape
 
 | Feature | Instead | View |
 |---|---|---|
-| The one-column layout | two columns | Go. Every list and bar change is made twice for it. |
+| The one-column layout | two columns | **Gone, 29 December.** Every list and bar change was made twice for it. |
 | The choices of where related notes show | the margin, opened by the line under the title | Go, keeping one place. (The margin itself stays: it's what that line opens.) |
 | Types, properties, recent, lists and templates as places in the sidebar | the palette, filters | Go from the sidebar; the palette still finds them. |
 | `list` blocks in a note | list notes; a link to one | Probably go. Keep reading them, so no note breaks. |

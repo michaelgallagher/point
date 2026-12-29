@@ -173,10 +173,6 @@ struct SettingsView: View {
     private var sidebarPage: some View {
         Form {
             Section {
-                Picker("Layout", selection: $store.browsingStyle) {
-                    Text("One column").tag(VaultModel.BrowsingStyle.singleColumn)
-                    Text("Two columns").tag(VaultModel.BrowsingStyle.twoColumns)
-                }
                 Picker("Density", selection: $store.sidebarDensity) {
                     Text("Comfortable").tag(VaultModel.SidebarDensity.comfortable)
                     Text("Compact").tag(VaultModel.SidebarDensity.compact)
@@ -202,9 +198,6 @@ struct SettingsView: View {
 
             Section("Showing and hiding") {
                 Toggle("Hide when the window is narrow", isOn: $store.autoHidesSidebar)
-                Text("In a medium-width window, the sidebar is one column.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
             }
 
             Section("Sorting") {

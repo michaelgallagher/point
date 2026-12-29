@@ -58,23 +58,12 @@ final class SidebarSplitController: NSSplitViewController {
     }()
     private lazy var detailItem = NSSplitViewItem(viewController: detailHost)
 
-    /// The sidebar's narrowest, first and widest widths, for the sidebar layout in use.
-    var widths: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (180, 240, 400) {
-        didSet {
-            guard widths != oldValue else { return }
-            applyWidths()
-        }
-    }
-    /// Where the sidebar's width is kept between launches, for the sidebar layout in use. Read
-    /// again when it changes: the window sets it after the split view has loaded, which first
-    /// read the width under the default key, and the window's minimum and the auto-hide width
-    /// then used the wrong width.
-    var widthKey = "sidebarWidth" {
-        didSet {
-            guard widthKey != oldValue else { return }
-            applyWidths()
-        }
-    }
+    /// The sidebar's narrowest, first and widest widths, its two columns together (split 40/60:
+    /// see `ContentView.sidebar`).
+    static let widths: (min: CGFloat, ideal: CGFloat, max: CGFloat) = (300, 360, 760)
+    /// Where the sidebar's width is kept between launches. (Named when there was a one-column
+    /// layout too, with a width of its own.)
+    private static let widthKey = "sidebarWidth.twoColumns"
 
     /// Whether the sidebar is sliding in or out: SwiftUI doesn't lay anything out again during
     /// the window's animation, so views that would change on the way hold still till it ends.
@@ -163,8 +152,6 @@ final class SidebarSplitController: NSSplitViewController {
         applyWidths()
         NotificationCenter.default.addObserver(self, selector: #selector(splitViewResized(_:)),
                                                name: NSSplitView.didResizeSubviewsNotification, object: splitView)
-        NotificationCenter.default.addObserver(self, selector: #selector(windowEndedLiveResize(_:)),
-                                               name: NSWindow.didEndLiveResizeNotification, object: nil)
         // A drag of the divider ends with the mouse's release.
         mouseUpMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
             self?.widthAtDragStart = nil
@@ -261,33 +248,18 @@ final class SidebarSplitController: NSSplitViewController {
 
     private func applyWidths() {
         guard isViewLoaded else { return }
-        sidebarItem.minimumThickness = widths.min
-        sidebarItem.maximumThickness = widths.max
+        sidebarItem.minimumThickness = Self.widths.min
+        sidebarItem.maximumThickness = Self.widths.max
         if sidebarItem.isCollapsed { rest() } else { splitView.setPosition(savedWidth, ofDividerAt: 0) }
         reportWidth()
-        // Changed as the window is resized by hand (its width class changing the layout), the
-        // split view's own layout for the resize can undo the new position, leaving two
-        // columns at one column's width: so again once that pass is over, and when the
-        // resize ends.
+        // The window's first layouts can squeeze it: so again once they're over.
         DispatchQueue.main.async { [weak self] in self?.settleWidth() }
-        widthToSettle = true
     }
 
-    /// Whether the sidebar's width was just changed for a new layout, and may need setting again
-    /// at the end of a resize of the window by hand (see `applyWidths`).
-    private var widthToSettle = false
-
-    /// Puts the shown sidebar at its width for the layout in use, if it isn't.
+    /// Puts the shown sidebar at its width, if it isn't.
     private func settleWidth() {
         guard isViewLoaded, !isResizing, !sidebarItem.isCollapsed, let shown = shownWidth else { return }
         if shown != savedWidth { splitView.setPosition(savedWidth, ofDividerAt: 0) }
-        if !(view.window?.inLiveResize ?? false) { widthToSettle = false }
-    }
-
-    @objc private func windowEndedLiveResize(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === view.window else { return }
-        if widthToSettle { settleWidth() }
-        widthToSettle = false
     }
 
     private func reportWidth() {
@@ -300,8 +272,8 @@ final class SidebarSplitController: NSSplitViewController {
     /// The sidebar's width as it was last left, within its limits, in whole points (the window
     /// grows and shrinks by whole points: a part of one went to the notes, which crept wider).
     private var savedWidth: CGFloat {
-        let saved = UserDefaults.standard.double(forKey: widthKey)
-        return min(max(saved > 0 ? saved : widths.ideal, widths.min), widths.max).rounded()
+        let saved = UserDefaults.standard.double(forKey: Self.widthKey)
+        return min(max(saved > 0 ? saved : Self.widths.ideal, Self.widths.min), Self.widths.max).rounded()
     }
 
     /// Shows or hides the sidebar at once, as the window opens.
@@ -331,8 +303,7 @@ final class SidebarSplitController: NSSplitViewController {
         placeDividerGrip()
         guard !isResizing else { return }
         // The divider being dragged: the mouse down, but not on the window's edge (resizing the
-        // window, the split view's widths aren't chosen, and a layout change on the way was
-        // kept as if they were).
+        // window, the split view's widths aren't chosen).
         let isDragging = NSEvent.pressedMouseButtons & 1 != 0 && !(view.window?.inLiveResize ?? false)
         if isDragging, widthAtDragStart == nil, !sidebarItem.isCollapsed { widthAtDragStart = savedWidth }
         // Hidden or shown by dragging the divider, not by this: the contents rest at the
@@ -347,7 +318,7 @@ final class SidebarSplitController: NSSplitViewController {
             // showed while it was hidden (its bar laid out under the window buttons).
             if wasKnown, isDragging {
                 if sidebarItem.isCollapsed, let width = widthAtDragStart {
-                    UserDefaults.standard.set(Double(width), forKey: widthKey)
+                    UserDefaults.standard.set(Double(width), forKey: Self.widthKey)
                     reportWidth()
                 }
                 collapsedByDragging?(sidebarItem.isCollapsed)
@@ -356,8 +327,8 @@ final class SidebarSplitController: NSSplitViewController {
         // Only while the mouse is down (the divider being dragged): the split view also squeezes
         // the sidebar to its narrowest while the window first lays out, small, and that was kept
         // as if chosen.
-        guard isDragging, let width = shownWidth, width >= widths.min else { return }
-        UserDefaults.standard.set(Double(width), forKey: widthKey)
+        guard isDragging, let width = shownWidth, width >= Self.widths.min else { return }
+        UserDefaults.standard.set(Double(width), forKey: Self.widthKey)
         reportWidth()
     }
 
@@ -498,9 +469,8 @@ final class SidebarSplitController: NSSplitViewController {
         let count = begin(holding: max(width, savedWidth))
         afterHolding(count) { [self] in
             // Shown at its own width. Left to itself, the split view brings a collapsed sidebar
-            // back at the width it had when it hid, which can be another layout's (one column's,
-            // hidden, then two chosen) or none (hidden by the window narrowing): in full screen,
-            // or a window filling the screen, two columns came back at their narrowest.
+            // back at the width it had when it hid, which can be none (hidden by the window
+            // narrowing): in full screen, or a window filling the screen, it came back at its narrowest.
             if shown { sidebarItem.minimumThickness = width }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Self.duration
@@ -511,7 +481,7 @@ final class SidebarSplitController: NSSplitViewController {
                 sidebarItem.animator().isCollapsed = !shown
             } completionHandler: {
                 MainActor.assumeIsolated {
-                    self.sidebarItem.minimumThickness = self.widths.min
+                    self.sidebarItem.minimumThickness = Self.widths.min
                     guard self.animationCount == count else { return }
                     if shown, !self.sidebarItem.isCollapsed { self.splitView.setPosition(width, ofDividerAt: 0) }
                     self.end(count)
@@ -634,7 +604,7 @@ final class SidebarSplitController: NSSplitViewController {
                 } else {
                     sidebarItem.isCollapsed = true
                 }
-                sidebarItem.minimumThickness = widths.min
+                sidebarItem.minimumThickness = Self.widths.min
                 adjustment = newAdjustment
                 slide = newSlide
                 frameAfterResize = window.frame
@@ -666,7 +636,7 @@ final class SidebarSplitController: NSSplitViewController {
     /// Ends a resize that animated the sidebar's collapse with the window.
     private func settle(_ count: Int, shown: Bool, width: CGFloat, adjustment newAdjustment: CGFloat, slide newSlide: CGFloat, frame: NSRect) {
         guard let window = view.window else { return end(count) }
-        sidebarItem.minimumThickness = widths.min
+        sidebarItem.minimumThickness = Self.widths.min
         if shown, !sidebarItem.isCollapsed { splitView.setPosition(width, ofDividerAt: 0) }
         adjustment = newAdjustment
         slide = newSlide
@@ -782,14 +752,10 @@ struct SidebarSplitView: NSViewControllerRepresentable {
     let controller: SidebarSplitController
     let sidebar: AnyView
     let detail: AnyView
-    let widths: (min: CGFloat, ideal: CGFloat, max: CGFloat)
-    let widthKey: String
     let showsSidebar: Bool
 
     func makeNSViewController(context: Context) -> SidebarSplitController {
         _ = controller.view // Loads it.
-        controller.widthKey = widthKey
-        controller.widths = widths
         controller.sidebarHost.rootView = sidebar
         controller.detailHost.rootView = detail
         controller.setInitially(shown: showsSidebar)
@@ -797,8 +763,6 @@ struct SidebarSplitView: NSViewControllerRepresentable {
     }
 
     func updateNSViewController(_ controller: SidebarSplitController, context: Context) {
-        controller.widthKey = widthKey
-        controller.widths = widths
         controller.sidebarHost.rootView = sidebar
         controller.detailHost.rootView = detail
     }
@@ -809,8 +773,7 @@ struct SidebarSplitView: NSViewControllerRepresentable {
 /// (the window's), and the pane clips it: so the sidebar stays still and the notes slide over
 /// it, rather than it squashing; nothing is laid out again on the way; and it's never laid
 /// out at no width while hidden.
-/// (It was, at first: the first time it showed after the window opened, or after changing to
-/// two columns, SwiftUI laid out the whole sidebar again from nothing as it slid, and the
+/// (It was, at first: the first time it showed after the window opened, SwiftUI laid out the whole sidebar again from nothing as it slid, and the
 /// window jerked.)
 @MainActor
 final class SidebarContainer: NSViewController {

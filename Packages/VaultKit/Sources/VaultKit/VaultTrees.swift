@@ -129,7 +129,7 @@ public enum SidebarPlace: Hashable, Sendable, Codable {
     case propertyValue(String, String)
     /// The vault's kinds of note (`.point/kinds.json`), each with its notes.
     case types
-    /// Every tag, to choose one from (in one column; two columns list them under folders).
+    /// Every tag, to choose one from.
     case tags
     /// A kind's notes: those whose property (`type`, usually) is its name.
     case kind(String, String)

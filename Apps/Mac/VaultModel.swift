@@ -23,7 +23,7 @@ final class VaultModel: ObservableObject {
         // Bookmarks taken out of the sidebar while showing them: back to all the notes.
         bookmarksHidden = store.$showsBookmarksInSidebar.sink { [weak self] shown in
             guard let self, !shown, place == .bookmarks else { return }
-            place = browsingStyle == .twoColumns ? .everything : .allNotes
+            place = .everything
         }
         // Tags, Types or a property taken out of the sidebar while in them: back to the top.
         sidebarListsHidden = Publishers.CombineLatest3(store.$showsTagsInSidebar, store.$showsTypesInSidebar, store.$sidebarProperties)
@@ -37,7 +37,7 @@ final class VaultModel: ObservableObject {
                 case .properties: true
                 default: false
                 }
-                if isHidden { place = browsingStyle == .twoColumns ? .everything : .allNotes }
+                if isHidden { place = .everything }
             }
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(noteMoved(_:)), name: .pointNoteMoved, object: nil)
@@ -83,12 +83,6 @@ final class VaultModel: ObservableObject {
         if let p = paneIndex(id) { panes[p].showsMarkdown.toggle() }
     }
     var textScale: Double { get { store.textScale } set { store.textScale = newValue } }
-    /// The layout chosen in Settings in a wide window, but always one column in a medium or
-    /// narrow one (see `Widths`): two columns there would leave the note too little room.
-    var browsingStyle: BrowsingStyle {
-        get { layoutClass == .wide ? store.browsingStyle : .singleColumn }
-        set { store.browsingStyle = newValue }
-    }
     var tagOrder: TagOrder { get { store.tagOrder } set { store.tagOrder = newValue } }
     var sidebarDensity: SidebarDensity { get { store.sidebarDensity } set { store.sidebarDensity = newValue } }
     var sortedTagEntries: [TagTree.Entry] { store.sortedTagEntries }
@@ -556,8 +550,6 @@ final class VaultModel: ObservableObject {
         split.slidingChanged = { [weak self] sliding in
             guard let self, self.isSidebarSliding != sliding else { return }
             self.sidebarSlide.isSliding = sliding
-            // Shown again: its layout now follows the window's width once more.
-            if !sliding { self.updateWidthClass() }
         }
         split.sidebarWidthChanged = { [weak self] width in self?.sidebarWidth = width }
         split.notesSplitMinimums = { [weak self] in self?.notesSplitMinimums ?? (240, 240) }
@@ -605,7 +597,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// The width the sidebar shows at.
-    @Published private(set) var sidebarWidth: CGFloat = 240
+    @Published private(set) var sidebarWidth: CGFloat = SidebarSplitController.widths.ideal
 
     /// Whether a split's sides go one above the other: the notes are too narrow for two side by side.
     var stacksSplit: Bool { Widths.shared.stacksSplit(in: sidebarSplit.notesWidth) }
@@ -653,7 +645,6 @@ final class VaultModel: ObservableObject {
             resizeObserver = nil
             if let window {
                 lastWidth = window.frame.width
-                updateWidthClass()
                 resizeObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: window, queue: .main) { [weak self] _ in
                     MainActor.assumeIsolated { self?.windowResized() }
                 }
@@ -661,60 +652,9 @@ final class VaultModel: ObservableObject {
         }
     }
 
-    // MARK: Width classes
-
-    /// How wide the window is, as a class (see `Widths`): published only when it changes, so
-    /// resizing redraws nothing until a threshold is crossed.
-    @Published private(set) var widthClass: WidthClass = .wide
-    /// The thresholds changing, in a debug build's Widths panel.
-    private var widthsChanged: AnyCancellable?
-
-    private func updateWidthClass() {
-        if widthsChanged == nil {
-            widthsChanged = Widths.shared.objectWillChange.sink { [weak self] _ in
-                // After the change: objectWillChange comes before it.
-                DispatchQueue.main.async { self?.updateWidthClass() }
-            }
-        }
-        guard let window else { return }
-        let found = Widths.shared.widthClass(forWindow: window.frame.width)
-        if found != widthClass {
-            Trace.mark("width class \(found.rawValue) at \(Int(window.frame.width))")
-            widthClass = found
-        }
-        // The sidebar's layout follows only while it shows and isn't sliding in or out.
-        if showsNoteList, !isSidebarSliding, layoutClass != found {
-            Trace.mark("sidebar layout for \(found.rawValue)")
-            layoutClass = found
-        }
-    }
-
     /// ⌘S, the menu, the palette and the sidebar button: shows or hides the sidebar, beside the
     /// note however narrow the window.
     func toggleNoteList() { showsNoteList.toggle() }
-
-    /// The width class the sidebar is laid out for: the window's, but kept while the sidebar
-    /// is hidden. Hiding it narrows the window by its width, often into the class below, and
-    /// it then came back at that class's width (one column, not the two it had).
-    @Published private(set) var layoutClass: WidthClass = .wide
-
-    /// As the sidebar is about to be shown by hand: lays it out for the class the window will
-    /// be once it's open, so it doesn't slide in as two columns and then become one. The
-    /// window widens by the sidebar's width (as far as its screen allows), unless it can't
-    /// resize (full screen), when the notes give up the room instead.
-    private func layOutSidebarForShowing() {
-        guard let window else { return }
-        let width = window.frame.width
-        let resizes = !window.styleMask.contains(.fullScreen)
-        let room = window.screen?.visibleFrame.width ?? .greatestFiniteMagnitude
-        func opened(_ style: BrowsingStyle) -> CGFloat { resizes ? min(width + style.savedSidebarWidth, room) : width }
-        let found = Widths.shared.widthClass(forWindow: opened(.twoColumns)) == .wide
-            ? .wide : Widths.shared.widthClass(forWindow: opened(.singleColumn))
-        if found != layoutClass {
-            Trace.mark("sidebar laid out for \(found.rawValue) before showing")
-            layoutClass = found
-        }
-    }
 
     // MARK: Hiding the sidebar in a narrow window
 
@@ -744,13 +684,12 @@ final class VaultModel: ObservableObject {
     /// it by hand in between sticks.
     private func windowResized() {
         measureTopBar()
-        updateWidthClass()
         guard let window else { return }
-        // Where a window becomes narrow (`Widths.medium`), or the narrowest the window can be
+        // Where a window becomes narrow (`Widths.narrow`), or the narrowest the window can be
         // with the sidebar if that's wider (the window can't narrow past it): narrowed to it,
         // the sidebar hides.
         let width = window.frame.width
-        let limit = max(CGFloat(Widths.shared.medium), SidebarSplitController.minimumNotesWidth + sidebarWidth)
+        let limit = max(CGFloat(Widths.shared.narrow), SidebarSplitController.minimumNotesWidth + sidebarWidth)
         defer { lastWidth = width }
         // Not while the window is resizing itself to show or hide the sidebar.
         guard store.autoHidesSidebar, Widths.shared.collapsesAtNarrow, !sidebarSplit.isResizing else { return }
@@ -1584,8 +1523,6 @@ final class VaultModel: ObservableObject {
             updateSidebarButton()
             lastToggleWasAutomatic = isAutoToggling
             if !isAutoToggling { sidebarAutoHidden = false } // Shown or hidden by hand.
-            // Laid out for the width it will open to, before it's laid out for the change.
-            if showsNoteList, !isAutoToggling { layOutSidebarForShowing() }
             // Sliding from now, before anything is laid out for the change (the split view says
             // when it has finished; in case it doesn't animate at all, not for long).
             if !isAutoToggling {
@@ -1728,20 +1665,20 @@ final class VaultModel: ObservableObject {
 
     /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
     func focusSearch() {
-        if browsingStyle == .twoColumns, Self.filtersAtTop { setFilterTools(shown: true) }
+        setFilterTools(shown: true)
         let wasHidden = !showsNoteList
         searchFocusRequest += 1
         // Asked again once the sidebar has slid in: a field on its way in doesn't take the keyboard.
         if wasHidden { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.searchFocusRequest += 1 } }
     }
 
-    /// Whether the two-column list's filters show, pinned under its top bar: the search
+    /// Whether the note list's filters show, pinned under its top bar: the search
     /// field, and under it a row of chips. Hidden, what's filtering stays, and the
     /// bar's button is coloured. Its own object, watched by the notes column and its bar alone: a change
     /// here doesn't redraw the rest of the window, as one published by the model would.
     let filterTools = FilterToolsState()
 
-    /// How many notes the two-column list shows (see `ListCountState`).
+    /// How many notes the note list shows (see `ListCountState`).
     let listCount = ListCountState()
 
     var showsFilterTools: Bool { filterTools.isShown }
@@ -1754,10 +1691,6 @@ final class VaultModel: ObservableObject {
             filterTools.isShown = shown
         }
     }
-
-    /// Whether the two-column list's filter is at its top, behind the bar's button (unless
-    /// `-filterAtTop NO` puts it back at the foot, always showing, to compare).
-    static var filtersAtTop: Bool { UserDefaults.standard.object(forKey: "filterAtTop") as? Bool ?? true }
 
     /// How long the tools take to slide, and the list with them.
     static let filterToolsDuration: TimeInterval = 0.25
@@ -1794,7 +1727,7 @@ final class VaultModel: ObservableObject {
     }
 
     /// What's typed in the sidebar's filter field: only what's listed whose name contains it
-    /// stays (in two columns, the notes). Cleared on going to another place. Searching the
+    /// stays. Cleared on going to another place. Searching the
     /// whole vault is the palette's (⌘E). Kept in `filterTools`, watched by the list alone, so
     /// a keystroke doesn't redraw the rest of the window.
     var noteFilter: String {
@@ -1950,7 +1883,7 @@ final class VaultModel: ObservableObject {
         if listsArrangedTags { return [] }
         let text = noteFilter
         // In the field at the top with nothing typed: what's most used of each filter offered.
-        if text.isEmpty, browsingStyle == .twoColumns, Self.filtersAtTop { return startingSuggestions(limit: limit) }
+        if text.isEmpty { return startingSuggestions(limit: limit) }
         let word = FilterText.tokens(text).last ?? ""
         let phrases = FilterText.phrases(endingIn: text)
         // After a space, only for plain words: there may be more of a name to come.
@@ -1960,8 +1893,8 @@ final class VaultModel: ObservableObject {
         // A lone `#` or `@` lists the tags or the times.
         guard !body.isEmpty else { return [] }
         let facets = filterFacets ?? FilterFacets()
-        // A box to tick, where they stay to pick several.
-        let valueSymbol = browsingStyle == .twoColumns && Self.filtersAtTop ? "square" : "list.bullet"
+        // A box to tick: they stay, to pick several.
+        let valueSymbol = "square"
         var found: [FilterSuggestion] = []
         func add(_ term: String, _ symbol: String, _ count: Int? = nil, words: Int = 1) {
             let term = negated ? "-" + term : term
@@ -2163,7 +2096,7 @@ final class VaultModel: ObservableObject {
         return store.savedFilter(id)?.listedUnder.map { .folder($0) } ?? .allNotes
     }
 
-    /// Back up to the enclosing folder or parent tag. In two columns, from a kind, tag or
+    /// Back up to the enclosing folder or parent tag. From a kind, tag or
     /// value at the top of its section, to the top: Tags, Types and a property's values aren't
     /// places of their own there, but sections of the tree.
     func goUp() {
@@ -2173,13 +2106,12 @@ final class VaultModel: ObservableObject {
         case .tags, .types, .property, .properties: true
         default: false
         }
-        browse(browsingStyle == .twoColumns && isSection ? .allNotes : up)
+        browse(isSection ? .allNotes : up)
     }
 
     /// Opens the previous (-1) or next (+1) note in the list showing (⌥⌘↑ / ⌥⌘↓).
     func selectAdjacentNote(_ offset: Int) {
-        let content: SidebarTable.Content = browsingStyle == .twoColumns ? .notes : .everything
-        let ids = sidebarRows(collapsed: [], content: content).compactMap(\.noteID)
+        let ids = sidebarRows(collapsed: [], content: .notes).compactMap(\.noteID)
         guard !ids.isEmpty else { return NSSound.beep() }
         guard let current = selection, let index = ids.firstIndex(of: current) else {
             selection = offset > 0 ? ids.first : ids.last
@@ -2190,42 +2122,20 @@ final class VaultModel: ObservableObject {
         selection = ids[next]
     }
 
-    // MARK: Browsing styles
+    // MARK: How lists look
 
     enum ListDate: String { case edited, created }
     /// How the note list shows dates: beside each title, as headings over the notes (Today,
     /// October, December 2025…: see DayList.swift), or not at all.
     enum ListDateStyle: String, CaseIterable { case beside, groups, off }
 
-    /// One list you move through, or folders and tags beside a list of notes.
-    enum BrowsingStyle: String, CaseIterable, Identifiable {
-        case singleColumn, twoColumns
-        var id: String { rawValue }
-
-        /// The sidebar's narrowest, starting and widest widths in this layout. Two columns
-        /// start at half as wide again as one column, split 40/60 (see `ContentView.sidebar`).
-        var sidebarWidths: (min: CGFloat, ideal: CGFloat, max: CGFloat) {
-            self == .twoColumns ? (300, 360, 760) : (180, 240, 400)
-        }
-        /// Where the sidebar's width in this layout is kept.
-        var sidebarWidthKey: String {
-            self == .twoColumns ? "sidebarWidth.twoColumns" : "sidebarWidth.singleColumn"
-        }
-        /// The width the sidebar shows at in this layout, as last left (as `SidebarSplitController` reads it).
-        var savedSidebarWidth: CGFloat {
-            let saved = UserDefaults.standard.double(forKey: sidebarWidthKey), widths = sidebarWidths
-            return min(max(saved > 0 ? saved : widths.ideal, widths.min), widths.max).rounded()
-        }
-    }
-
     enum TagOrder: String { case name, modified }
-    /// How tightly the sidebar's rows are packed. The same heights in one column and in both
-    /// columns of two, so the layouts match.
+    /// How tightly the sidebar's rows are packed: the same heights in both columns.
     enum SidebarDensity: String {
         case compact, comfortable
 
         /// A folder, tag or note without tags to show: the system's small and medium sidebar
-        /// rows, which the two-column view's tree uses.
+        /// rows, which the tree uses.
         var rowHeight: CGFloat { self == .compact ? 24 : 32 }
         /// A note with its tags on a second line.
         var twoLineHeight: CGFloat { self == .compact ? 38 : 48 }
@@ -2238,7 +2148,7 @@ final class VaultModel: ObservableObject {
         var dividerHeight: CGFloat { self == .compact ? 11 : 19 }
     }
 
-    /// A folder or tag in the two-column view's tree.
+    /// A folder or tag in the sidebar's tree.
     struct PlaceNode: Identifiable, Hashable {
         let place: SidebarPlace
         let name: String
@@ -2254,13 +2164,13 @@ final class SidebarSlide: ObservableObject {
     @Published var isSliding = false
 }
 
-/// How many notes the two-column list shows, as its table last found: for the count in the
+/// How many notes the note list shows, as its table last found: for the count in the
 /// column's top bar. Its own object, so a new count redraws the bar alone.
 @MainActor final class ListCountState: ObservableObject {
     @Published var shown: Int?
 }
 
-/// The list's filter: whether the two-column list's filters and search field show, and what's typed and picked
+/// The list's filter: whether the note list's filters and search field show, and what's typed and picked
 /// (see `VaultModel.filterTools`, `noteFilter` and `filterTokens`). Its own object, watched only
 /// by the list and what's in its tools, so filtering doesn't redraw the rest of the window.
 @MainActor final class FilterToolsState: ObservableObject {
