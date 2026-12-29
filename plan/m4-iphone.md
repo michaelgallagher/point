@@ -383,6 +383,25 @@ From a conversation with Mike about keeping Point clear and focused. The phone i
 - **Bottom left: Add,** a blue (tinted glass) `plus` that makes a new note in the vault's top level, which is Mike's inbox. A long press could offer a new meeting note (to try, not decided).
 - **Inside folders,** the bottom bar stays as now: sort, search and actions.
 
+## Home, tags and people (built 27–29 December 2026, branch `iphone-home-2`)
+
+**Home:** recent notes, then Places: a plain list with counts, in the order of the Mac's sidebar, with the icons chosen there. Each place can be turned off; Bookmarks, Lists and Types are off until turned on. The folders for templates and attachments, and any holding nothing else, are hidden, as on the Mac (`SpecialFolders`). Tiles are optional, on a page of their own; Mike has removed his.
+
+**Tags:** the list is a tree, and can be sorted (`TagSort`). A tag's page has the path above its title, each level a link, then its description, and the tags under it as chips, apart from its notes.
+
+**People:** a page of everyone the notes name, by letter, and a page for each (`VaultPeople`).
+
+**Smaller things:** icons are one weight, medium (`IconWeight`), but for those in the find bar, which Apple draws. The chips in related notes scroll with the list. "Join lines" has gone from the bar over the keyboard. "Show invisibles" isn't offered in reader mode.
+
+**Tried:** in the Simulator, light and dark, and installed on Mike's iPhone on 29 December. **Not tried:** moving a folder that has a tile on home; tags nested with slashes.
+
+**Left for later:**
+
+- Home: Mike isn't convinced by it yet.
+- Reader mode's menus aren't quite right. One idea: an Aa button in the top bar, with the reading actions together at the top of the menu.
+- People worked out once for both apps: see [Refining Point](refining.md), under People. The Mac could use `SpecialFolders` too.
+- A field to find a tag.
+
 ## Decided (27 October 2026)
 
 1. **Bookmarks are Obsidian's** (`.obsidian/bookmarks.json`): the phone shows the notes in it, in its order, and bookmarking or reordering on the phone writes it back, keeping everything else in the file (folders, searches and headings Obsidian bookmarks too, which the phone doesn't show). The Mac can move to the same file later.

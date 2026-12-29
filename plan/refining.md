@@ -97,6 +97,18 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 - [ ] What's plainly no one's name (organisations, websites) is in its own section after the people, which folds.
 - [ ] Filtered, the count is of people ("3 of 40 people"), not notes.
 
+**People, worked out once** (to do; Mike, 29 December). The Mac's and the iPhone's People were built at the same time, so who counts as a person is worked out in more than one place:
+- the iPhone's `VaultPeople` (IndexKit);
+- the Mac's sidebar and pages, in `VaultStore.refreshTopics`, which `PeopleIndex` (IndexKit) then puts in order;
+- the Mac's `VaultStore.people`, for suggesting names as they're typed, which goes by the people folder and the properties for people instead.
+
+They differ already. The iPhone counts someone's other names (`aliases`) as the same person, leaves out templates, and uses whatever the vault calls its kind for people; the Mac's list does none of these. The Mac sorts by mentions, name or surname and puts what's plainly no one's name apart; the iPhone sorts by name only.
+- [ ] Compare the two lists on the real vault first, to see who's on one and not the other.
+- [ ] One type in IndexKit, tested, says who the people are and which notes are with or by each. `VaultPeople` is the place to start, with `PeopleIndex` for the order.
+- [ ] The Mac's sidebar and pages use it, then the iPhone gets the Mac's sorting and its section for organisations.
+- [ ] Suggestions while typing: decide whether they should be the same people, and say why if not.
+- [ ] No slower than now, on a big vault, on either.
+
 ## 5. Search that lands, and small fixes
 
 - [x] A search result opens at the match, marked for a moment. Mac (the palette, and "In text" in the sidebar) and iPhone. A note found by its title opens as before. The cursor goes just before the match, not selecting it, so typing can't replace it.

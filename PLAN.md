@@ -27,6 +27,7 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 1. **Meetings by date** ([Designed views](plan/designed-views.md)): sketched 25 December, for Mike to choose between day headings and days down the side. Then build it, with "last met" from the metadata plan, and the same shape for Sources.
 2. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
 3. **Finish refining:** VoiceOver below a note's text.
+4. **People, worked out once:** the Mac and the iPhone each have their own code for who the people are, and they differ ([Refining Point](plan/refining.md), under People).
 
 Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix what turns up.
 
