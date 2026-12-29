@@ -239,6 +239,15 @@ public struct FilterText: Equatable, Sendable {
     private static func unquoted(_ text: String) -> String {
         text.replacingOccurrences(of: "\"", with: "")
     }
+
+    /// A term as it should be once a folder's moved: `in:Work` (or `folder:`, or with `-`) names
+    /// its new path. Any other is as it was.
+    static func moving(_ move: FolderMove, in term: String) -> String {
+        guard let mark = term.firstIndex(where: { marks.contains($0) }), ":=".contains(term[mark]),
+              ["in", "folder", "-in", "-folder"].contains(term[..<mark].lowercased()),
+              let new = move.path(ListDefinition.folderName(unquoted(String(term[term.index(after: mark)...])))) else { return term }
+        return term[...mark] + (new.contains(" ") ? "\"\(new)\"" : new)
+    }
 }
 
 // MARK: Suggesting

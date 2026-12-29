@@ -40,6 +40,18 @@ public struct TrashRecords {
         saveLocal(own.isEmpty ? nil : try? JSONEncoder().encode(own))
     }
 
+    /// Notes deleted from a folder since moved go back to where it is now.
+    public func follow(_ move: FolderMove) throws {
+        let before = all
+        let after = before.mapValues { record in
+            var record = record
+            record.folder = move.path(record.folder) ?? record.folder
+            record.images = record.images?.map { VaultTrash.TrashedImage(name: $0.name, path: move.path($0.path) ?? $0.path) }
+            return record
+        }
+        if after != before { try set(after) }
+    }
+
     /// Records Point kept on this device alone, before they were in the vault, moved there.
     public func shareOwn() {
         guard local.contains(where: { $0.value.deletedByPoint }) else { return }

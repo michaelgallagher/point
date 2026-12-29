@@ -242,7 +242,7 @@ public enum LinkUpdater {
         return (Array(repeating: "..", count: from.count - common) + to[common...].map(String.init)).joined(separator: "/")
     }
 
-    private static func encode(_ path: String, bracketed: Bool) -> String {
+    static func encode(_ path: String, bracketed: Bool) -> String {
         bracketed ? path : (path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path)
     }
 
