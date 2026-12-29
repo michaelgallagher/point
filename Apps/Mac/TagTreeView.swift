@@ -77,15 +77,14 @@ extension VaultStore {
     /// The folder whose place in the sidebar shows everyone the notes name: People, at the
     /// vault's top level.
     var peoplePlace: SidebarPlace? {
-        guard !personNames.isEmpty else { return nil }
-        return folderTree.noteCounts.keys.first { $0.lowercased() == "people" }.map { .folder($0) }
+        guard !vaultPeople.people.isEmpty, let folder = pointTypes.peopleFolder(among: folderTree.noteCounts.keys), folderTree.noteCounts[folder] != nil else { return nil }
+        return .folder(folder)
     }
 
     /// The person a note is the page of, if any: by its name or another it goes by.
     func subject(of note: Note) -> Subject? {
         if let page = unwrittenPage(of: note.id) { return Subject(pageID: page) }
-        let names = [note.name] + (otherNames[note.name.lowercased()] ?? [])
-        return names.first { personNames[$0.lowercased()] != nil && pageNote(of: .person($0))?.id == note.id }.map { .person(personNames[$0.lowercased()] ?? $0) }
+        return vaultPeople.person(named: note.name).flatMap { $0.note == note.id ? .person($0.name) : nil }
     }
 
     /// What a page's ID opens: a person's note, if there is one by now.

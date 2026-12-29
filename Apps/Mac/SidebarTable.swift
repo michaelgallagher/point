@@ -2176,7 +2176,7 @@ struct SidebarRowView: View {
             }
             .frame(maxHeight: .infinity)
         case .person(let name):
-            NameAndCount(name: name, count: (model.store.personCounts[name.lowercased()] ?? 0).formatted(),
+            NameAndCount(name: name, count: (model.store.vaultPeople.person(named: name)?.count ?? 0).formatted(),
                          // Sorted by it, their surname stands out.
                          heavy: model.store.peopleSort == .surname ? model.store.peopleIndex.surnames[name] : nil)
                 // In from their letter, as notes are from their month.

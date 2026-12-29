@@ -231,8 +231,8 @@ struct PropertyValue: View {
                             choices: kind.choices ?? model.store.propertyValueList(property.key).map(\.value), set: set)
             case .person:
                 TokenEditor(items: Self.items(of: property, as: .list), isTags: false,
-                            suggestions: { typed, items in model.store.peopleSuggestions(for: typed, excluding: items).map { "[[\(model.store.linkText(forTitle: $0))]]" } },
-                            noteTitles: { model.store.peopleSuggestions(for: $0) + model.titleSuggestions(for: $0) },
+                            suggestions: { typed, items in model.store.peopleSuggestions(for: typed, in: .init(property: property.key) ?? .people, excluding: items).map { "[[\(model.store.linkText(forPerson: $0))]]" } },
+                            noteTitles: { model.store.peopleSuggestions(for: $0, in: .init(property: property.key) ?? .people) + model.titleSuggestions(for: $0) },
                             link: link, commit: { items in set(items.map { PropertyLink.linkedName($0) == nil ? "[[\($0)]]" : $0 }) })
             case .rating:
                 RatingValue(value: property.values.first.flatMap { Double($0) }.map { Int($0.rounded()) } ?? 0, stars: kind.stars) { stars in

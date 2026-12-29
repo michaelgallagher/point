@@ -301,6 +301,7 @@ final class VaultStore: ObservableObject {
         loadKinds()
         topicTree = TopicTree()
         topicsByNote = [:]
+        (vaultPeople, peopleInIndex, peopleIndex, projects) = (VaultPeople(), VaultPeople(), PeopleIndex(), nil)
         topicsBeforeRename = nil
         loadSidebar()
         loadTopics()
@@ -2026,7 +2027,6 @@ final class VaultStore: ObservableObject {
             if changed > 0 || propertyValues.isEmpty, let values = try? await index.propertyValues(), generation == vaultGeneration {
                 propertyValues = values
             }
-            if changed > 0 || personNoteIDs == nil, generation == vaultGeneration { await loadPersonNotes() }
             if changed > 0 || !listsLoaded, let lists = try? await index.listNotes(), generation == vaultGeneration {
                 let found = Set(lists)
                 if found != listNoteIDs { listNoteIDs = found }
@@ -2035,7 +2035,7 @@ final class VaultStore: ObservableObject {
             if changed > 0 || propertySummaries.isEmpty, let summaries = try? await index.propertySummaries(), generation == vaultGeneration {
                 propertySummaries = summaries
             }
-            if changed > 0 || topicsByNote.isEmpty { await refreshTopics() }
+            if changed > 0 || topicsByNote.isEmpty || !knowsTags { await refreshTopics() }
             if changed > 0 || !listLooksLoaded { await refreshListLooks() }
             if changed > 0 || daysByNote.isEmpty { await refreshDays() }
             if changed > 0 || tagTree.entries.isEmpty {
@@ -2393,7 +2393,8 @@ final class VaultStore: ObservableObject {
             let personKindChanged = loaded.personKind != kinds.personKind
             let looksChanged = loaded.listLookProperties != kinds.listLookProperties || loaded.kinds != kinds.kinds
             kinds = loaded
-            if personKindChanged { Task { await loadPersonNotes() } }
+            // (As the vault opens there are no notes yet: they're read once there are.)
+            if personKindChanged, knowsTags { Task { await refreshTopics() } }
             if looksChanged { Task { await refreshListLooks() } }
         }
         let implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
@@ -2585,61 +2586,26 @@ final class VaultStore: ObservableObject {
     @Published private(set) var listNoteIDs: Set<Note.ID> = [] { didSet { listVersion += 1 } }
     private var listsLoaded = false
 
-    /// The notes of the person kind (`type: Person`), if the vault has one.
-    private var personNoteIDs: [Note.ID]? { didSet { peopleCache = nil } }
-
-    func loadPersonNotes() async {
-        guard let index, let kind = kinds.personKind else { personNoteIDs = []; return }
-        personNoteIDs = (try? await index.notes(matching: NoteQuery([.property(kinds.property, .equals(kind.name))]))) ?? []
-    }
-
     /// People's names cut short, for a note's chips, as clear as they can be among everyone
-    /// the vault names.
+    /// they could be mixed up with: not those who only wrote something.
     var shortNames: ShortNames {
         if let cached = shortNamesCache, cached.version == listVersion { return cached.names }
         let linked = (propertyValues["people"] ?? []).map { NoteKinds.shownValue($0.value) }
-        let names = ShortNames(people: people + linked)
+        let names = ShortNames(people: vaultPeople.people.filter(\.isMet).map(\.name) + linked)
         shortNamesCache = (listVersion, names)
         return names
     }
     private var shortNamesCache: (version: Int, names: ShortNames)?
 
-    /// People, by their notes' titles: notes of the person kind, notes in the people folder,
-    /// and whoever's linked in a property of the person kind, most linked first.
-    var people: [String] {
-        if let cached = peopleCache, cached.version == listVersion { return cached.names }
-        var counts: [String: (name: String, count: Int)] = [:]
-        for id in personNoteIDs ?? [] {
-            if let note = notesByID[id] { counts[note.title.lowercased()] = (note.title, 0) }
-        }
-        if let folder = pointTypes.peopleFolder(among: folderTree.subfolders(of: "")) {
-            for note in notes where FolderTree.folder(of: note.id) == folder || note.id.hasPrefix(folder + "/") {
-                counts[note.title.lowercased()] = (note.title, 0)
-            }
-        }
-        let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map { $0.key.lowercased() }
-        for key in personKeys {
-            for entry in propertyValues[key] ?? [] {
-                guard let name = PropertyLink.linkedName(entry.value) else { continue }
-                let existing = counts[name.lowercased()]
-                counts[name.lowercased()] = (existing?.name ?? name, (existing?.count ?? 0) + entry.count)
-            }
-        }
-        let names = counts.values.sorted { $0.count != $1.count ? $0.count > $1.count : $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map(\.name)
-        peopleCache = (listVersion, names)
-        return names
+    /// What goes in a link to someone: their note's name, or theirs if they've none.
+    func linkText(forPerson name: String) -> String {
+        vaultPeople.person(named: name)?.note.flatMap { notesByID[$0] }.map(LinkResolver.linkText(for:)) ?? name
     }
-    private var peopleCache: (version: Int, names: [String])?
 
-    /// People whose names have a word starting with what's typed (all of them, with nothing
-    /// typed), most linked first.
-    func peopleSuggestions(for typed: String, excluding: [String] = [], limit: Int = 8) -> [String] {
-        let query = typed.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]@ "))
-        let taken = Set(excluding.compactMap { PropertyLink.linkedName($0)?.lowercased() ?? $0.lowercased() })
-        return Array(people.filter { name in
-            !taken.contains(name.lowercased())
-                && (query.isEmpty || name.lowercased().split(separator: " ").contains { $0.hasPrefix(query) } || name.lowercased().hasPrefix(query))
-        }.prefix(limit))
+    /// Who to suggest as a name's typed, less those already given: by their names, or as the
+    /// property `key` writes them (see `VaultPeople.suggestions`).
+    func peopleSuggestions(for typed: String, in field: VaultPeople.Field = .text, excluding: [String] = [], limit: Int = 8) -> [String] {
+        vaultPeople.suggestions(for: typed, in: field, excluding: excluding, limit: limit).map(\.name)
     }
 
     /// Notes to link to from a property of the link-to-note kind: those in its folder (any,
@@ -2664,11 +2630,16 @@ final class VaultStore: ObservableObject {
     private(set) var propertyValues: [String: [(value: String, count: Int)]] = [:] { didSet { valueListCache = [:]; listVersion += 1 } }
 
     /// Values given to the property `key` in other notes that fit what's typed, most used
-    /// first: a field suggests what's been put in it before ("[[Ann]]" in people, "Design"
-    /// in topics). Matched on the words shown, without a link's brackets.
+    /// first: a field suggests what's been put in it before ("Design" in topics); one for people,
+    /// anyone in the vault (`peopleSuggestions`). Matched on the words shown, without a link's brackets.
     func propertySuggestions(forKey key: String, typed: String, excluding: [String] = []) -> [String] {
         let query = typed.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
         guard !query.isEmpty else { return [] }
+        if let field = VaultPeople.Field(property: key), projects != nil {
+            let values = propertyValues[key.lowercased()] ?? []
+            return peopleSuggestions(for: query, in: field, excluding: excluding, limit: 6)
+                .map { VaultPeople.written($0, link: linkText(forPerson: $0), in: field, values: values) }
+        }
         let taken = Set(excluding.map { $0.lowercased() })
         func shown(_ value: String) -> String {
             value.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
@@ -2827,16 +2798,14 @@ final class VaultStore: ObservableObject {
     /// while nothing's changed.
     func notes(of subject: Subject) -> SubjectNotes {
         guard case .person(let name) = subject else { return SubjectNotes(groups: []) }
-        let mentioning = noteIDs(matching: NoteQuery([.linksTo(name)], sort: []))
+        let person = vaultPeople.person(named: name), links = (person?.names ?? [name]).map { NoteQuery.Filter.linksTo($0) }
+        let mentioning = noteIDs(matching: NoteQuery(links.count == 1 ? links : [.any(links)], sort: []))
         if subjectNotes.version != listVersion || subjectNotes.queries != queryVersion { subjectNotes = (listVersion, queryVersion, [:]) }
         if let known = subjectNotes.of[subject.pageID] { return known }
-        let own = pageNote(of: subject)?.id, key = name.lowercased()
-        var groups: [SubjectNotes.Group] = [.init(title: "With \(name)", notes: []), .init(title: "By \(name)", notes: []), .init(title: "Mentioned in", notes: [])]
-        var seen: Set<Note.ID> = own.map { [$0] } ?? []
-        for (at, all) in [peopleByNote, authorsByNote].enumerated() {
-            for (id, names) in all where names.contains(where: { $0.lowercased() == key }) && seen.insert(id).inserted { if let note = notesByID[id] { groups[at].notes.append(note) } }
-        }
-        groups[2].notes = (mentioning ?? []).filter { seen.insert($0).inserted }.compactMap { notesByID[$0] }
+        let with = person?.with ?? [], by = person?.by ?? []
+        let known = Set(with + by + [pageNote(of: subject)?.id].compactMap { $0 })
+        var groups: [SubjectNotes.Group] = [("With \(name)", with), ("By \(name)", by), ("Mentioned in", (mentioning ?? []).filter { !known.contains($0) })]
+            .map { .init(title: $0, notes: $1.compactMap { notesByID[$0] }) }
         for at in groups.indices { sortNewest(&groups[at].notes) }
         let found = SubjectNotes(groups: groups.filter { !$0.notes.isEmpty })
         subjectNotes.of[subject.pageID] = found
@@ -2862,7 +2831,7 @@ final class VaultStore: ObservableObject {
     private var tagNotes: (version: Int, of: [String: TagNotes]) = (-1, [:])
 
     private func notesNamed(as tag: String) -> [Note] {
-        TagNotes.named(as: tag, tree: topicTree, among: notesByTagName, templatesFolder: settings.templatesFolder) { pages?.projects.contains($0) == true }
+        TagNotes.named(as: tag, tree: topicTree, among: notesByTagName, templatesFolder: settings.templatesFolder) { projects?.contains($0) == true }
             .compactMap { notesByID[$0] }
     }
 
@@ -2878,64 +2847,28 @@ final class VaultStore: ObservableObject {
 
     // MARK: People
 
-    /// Who each note says took part, and who wrote it.
-    private(set) var peopleByNote: [Note.ID: [String]] = [:]
-    private(set) var authorsByNote: [Note.ID: [String]] = [:]
-    /// Everyone named in either, or with a note of their own, by their name in lower case, as a note spells it.
-    private(set) var personNames: [String: String] = [:]
+    /// Everyone the notes name, with the notes with and by each: from the index, after each
+    /// change to it, as on the iPhone.
+    private(set) var vaultPeople = VaultPeople()
     /// The same people in order, with what's plainly not a person's name apart.
     private(set) var peopleIndex = PeopleIndex()
+    /// Who `peopleIndex` is of: someone whose note was just made isn't in it yet.
+    private var peopleInIndex = VaultPeople()
     /// Each note's type, as a table shows it.
     private(set) var typesByNote: [Note.ID: String] = [:]
-    /// How many notes are with or by each (in lower case).
-    private(set) var personCounts: [String: Int] = [:]
-    /// A note's other names, each with all of them and the note's own: a person linked
-    /// by one is the same as by another.
-    private(set) var otherNames: [String: [String]] = [:]
-
-    /// The notes that can be a person's page, by their names in lower case; nil
-    /// until they've been read.
-    private var pages: Pages?
-
-    /// Everyone notes say took part, or with a note of their own, with the other names they go
-    /// by: who a title might name. Not those who only wrote something.
-    var peopleMet: [(name: String, others: [String])] {
-        if let known = peopleMetCache, known.version == listVersion { return known.people }
-        var names: [String: String] = [:]
-        for name in peopleByNote.values.joined() where names[name.lowercased()] == nil { names[name.lowercased()] = name }
-        for name in pages?.written ?? [] { names[name.lowercased()] = name }
-        // One linked by another of their names is the same person as by their own.
-        var met: [String: (name: String, others: [String])] = [:]
-        for (key, name) in names {
-            guard let all = otherNames[key], let own = all.first else { met[key] = (name, []); continue }
-            met[own.lowercased()] = (own, Array(all.dropFirst()))
-        }
-        let people = met.values.sorted { $0.name < $1.name }
-        peopleMetCache = (listVersion, people)
-        return people
-    }
-    private var peopleMetCache: (version: Int, people: [(name: String, others: [String])])?
+    /// The projects' notes; nil until the notes' tags and people have been read.
+    private var projects: Set<Note.ID>?
 
     /// Whether the notes' tags have been read, since the vault was opened.
-    var knowsTags: Bool { pages != nil }
-
-    private struct Pages: Equatable, Sendable {
-        var people: [String: Note.ID] = [:]
-        /// The projects' notes.
-        var projects: Set<Note.ID> = []
-        /// The people with a note that says it's a person's, named in other notes or not.
-        var written: [String] = []
-    }
-
+    var knowsTags: Bool { projects != nil }
 
     /// The note that's a person's page: by its own name, or by another it gives itself
     /// (`aliases`). Only a person, or a note that doesn't say what it is, is a person's. A tag's
     /// page is no note: Point makes it (see `TagPage`).
     func pageNote(of subject: Subject) -> Note? {
         guard case .person(let name) = subject else { return nil }
-        let names = [name] + (otherNames[name.lowercased()] ?? [])
-        guard let pages else { return names.lazy.compactMap { self.linkResolver.resolve(wikiTarget: $0, from: "") }.first }
-        return names.lazy.compactMap { pages.people[$0.lowercased()].flatMap { self.notesByID[$0] } }.first
+        guard projects != nil else { return linkResolver.resolve(wikiTarget: name, from: "") }
+        return vaultPeople.person(named: name)?.note.flatMap { notesByID[$0] }
     }
 
     // MARK: Notes not written yet
@@ -2960,7 +2893,7 @@ final class VaultStore: ObservableObject {
     }
 
     /// Where a person's note goes: where the vault keeps that type.
-    private var peopleFolder: String { kinds.kind(named: "Person")?.folder ?? "People" }
+    private var peopleFolder: String { kinds.personKind?.folder ?? pointTypes.peopleFolder(among: folderTree.noteCounts.keys) ?? "People" }
 
     /// The page of a note that isn't written yet.
     func unwrittenPage(of id: Note.ID) -> Note.ID? {
@@ -2971,14 +2904,14 @@ final class VaultStore: ObservableObject {
     func unwrittenText(_ id: Note.ID) -> String? {
         guard let page = unwrittenPage(of: id), let subject = Subject(pageID: page) else { return nil }
         let day = Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-        return "---\n\(kinds.property): \(subject.kind)\ncreated: \(day)\nupdated: \(day)\n---\n"
+        return "---\n\(kinds.property): \(subject.isTag ? subject.kind : kinds.personKind?.name ?? subject.kind)\ncreated: \(day)\nupdated: \(day)\n---\n"
     }
 
     /// Its file's been made: it's a note like any other, in the tabs that showed its page.
     func wrote(_ note: Note) {
         guard let page = unwrittenPage(of: note.id) else { return }
         unwritten[page] = nil
-        if let subject = Subject(pageID: page) { pages?.people[subject.name.lowercased()] = note.id }
+        if let subject = Subject(pageID: page) { vaultPeople.made(note.id, for: subject.name) }
         add(note)
         NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": page, "new": note.id])
     }
@@ -2986,59 +2919,27 @@ final class VaultStore: ObservableObject {
     private func refreshTopics() async {
         let generation = vaultGeneration
         let type = kinds.property.lowercased()
-        let wanted = [TopicTree.property, "people", "author", "authors", "aliases", type]
-        let all = notes.map(\.id)
+        let wanted = [TopicTree.property, type] + VaultPeople.properties
         guard let index, let values = try? await index.propertyValues(named: wanted) else { return }
-        typealias Names = [Note.ID: [String]]
-        let found = await Task.detached(priority: .utility) { () -> (topics: Names, people: Names, authors: Names, other: [String: [String]], types: [Note.ID: String]) in
-            // Another name for a note stands for the note's own, unless that's a note's too.
-            var other: [String: [String]] = [:]
-            let own = Set(values.keys.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() })
-            for (id, properties) in values {
-                guard let aliases = properties["aliases"]?.filter({ !$0.isEmpty && !own.contains($0.lowercased()) }), !aliases.isEmpty else { continue }
-                let all = [((id as NSString).lastPathComponent as NSString).deletingPathExtension] + aliases
-                for name in all where other[name.lowercased()] == nil { other[name.lowercased()] = all }
+        let notes = notes, property = kinds.property, person = kinds.personKind?.name ?? "Person", templates = settings.templatesFolder
+        let before = (people: peopleInIndex, index: peopleIndex)
+        typealias Found = (topics: [Note.ID: [String]], types: [Note.ID: String], projects: Set<Note.ID>, people: VaultPeople, index: PeopleIndex?)
+        let found = await Task.detached(priority: .utility) { () -> Found in
+            let topics = values.compactMapValues { properties in
+                let names = (properties[TopicTree.property] ?? []).map(TopicTree.name(in:)).filter { !$0.isEmpty }
+                return names.isEmpty ? nil : names
             }
-            func names(_ keys: [String]) -> Names {
-                values.compactMapValues { properties in
-                    let names = keys.flatMap { properties[$0] ?? [] }.map(TopicTree.name(in:)).filter { !$0.isEmpty }
-                    return names.isEmpty ? nil : names
-                }
-            }
-            return (names([TopicTree.property]), names(["people"]), names(["author", "authors"]), other,
-                    values.compactMapValues { $0[type]?.first { !$0.isEmpty }.map(NoteKinds.shownValue) })
-        }.value
-        let surnames = peopleIndex.surnames
-        let (pages, names, counts, people) = await Task.detached(priority: .utility) { () -> (Pages, [String: String], [String: Int], PeopleIndex) in
-            var pages = Pages()
-            // (Of two with one name, one that says what it is, then the shorter path, as links go.)
-            for id in all.sorted(by: { $0.count != $1.count ? $0.count < $1.count : $0 < $1 }) {
-                let name = ((id as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased()
-                switch values[id]?[type]?.first(where: { !$0.isEmpty }).map({ TopicTree.name(in: $0).lowercased() }) {
-                case "project": pages.projects.insert(id)
-                case "person":
-                    pages.written.append(((id as NSString).lastPathComponent as NSString).deletingPathExtension)
-                    pages.people[name] = pages.people[name].flatMap { values[$0]?[type]?.isEmpty == false ? $0 : nil } ?? id
-                case nil:
-                    pages.people[name] = pages.people[name] ?? id
-                default: break
-                }
-            }
-            var names: [String: String] = [:], on: [String: Set<Note.ID>] = [:]
-            for (id, people) in Array(found.people) + Array(found.authors) {
-                for name in people { names[name.lowercased()] = names[name.lowercased()] ?? name; on[name.lowercased(), default: []].insert(id) }
-            }
-            for name in pages.written where names[name.lowercased()] == nil { names[name.lowercased()] = name }
-            let counts = on.mapValues(\.count)
-            return (pages, names, counts, PeopleIndex(names: names.values, known: Set(pages.written), mentions: counts, surnames: surnames))
+            let types = values.compactMapValues { $0[type]?.first { !$0.isEmpty } }
+            let people = VaultPeople(notes: notes, values: values, typeProperty: property, personType: person, templatesFolder: templates)
+            return (topics, types.mapValues(NoteKinds.shownValue), Set(types.filter { TopicTree.name(in: $0.value).lowercased() == "project" }.keys),
+                    people, people == before.people ? nil : PeopleIndex(people, surnames: before.index.surnames))
         }.value
         guard generation == vaultGeneration else { return }
-        let changedPages = self.pages != pages
-        self.pages = pages
-        if changedPages || found.people != peopleByNote || found.authors != authorsByNote || found.other != otherNames || personNames.isEmpty {
-            (peopleByNote, authorsByNote, otherNames) = (found.people, found.authors, found.other)
+        if projects != found.projects || found.people != vaultPeople || found.index != nil {
             objectWillChange.send()
-            (personNames, personCounts, peopleIndex) = (names, counts, people)
+            projects = found.projects
+            vaultPeople = found.people
+            if let index = found.index { (peopleIndex, peopleInIndex) = (index, found.people) }
             listVersion += 1
         }
         if found.topics != topicsByNote { topicsByNote = found.topics }

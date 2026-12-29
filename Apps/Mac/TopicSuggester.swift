@@ -107,7 +107,7 @@ import VaultKit
             guard !Task.isCancelled else { return }
         }
         let type = frontmatter?.properties.first { store.isNoteTypeProperty($0.key) }?.values.first?.trimmingCharacters(in: .whitespaces) ?? ""
-        let typeProperty = store.kinds.property, people = store.peopleMet, turnedDown = Set(Self.kept(store)[note.id] ?? [])
+        let typeProperty = store.kinds.property, people = store.vaultPeople.people.filter(\.isMet).map { (name: $0.name, others: Array($0.names.dropFirst())) }, turnedDown = Set(Self.kept(store)[note.id] ?? [])
         let found = await Task.detached(priority: .utility) { () -> [String] in
             // Only where people are said as a rule: in a meeting, not a source about someone.
             guard (try? await index.usesTopics(type: type, typeProperty: typeProperty, property: Self.property)) == true else { return [] }

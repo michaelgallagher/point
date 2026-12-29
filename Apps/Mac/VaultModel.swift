@@ -1351,7 +1351,7 @@ final class VaultModel: ObservableObject {
         case .note(let target):
             if let note = resolver.resolve(wikiTarget: target, from: sourceID) {
                 show(note.id)
-            } else if let person = store.personNames[TopicTree.name(in: "[[\(target)]]").lowercased()] {
+            } else if let person = store.vaultPeople.person(named: TopicTree.name(in: "[[\(target)]]"))?.name {
                 // A person with no note has a page all the same: no empty note is made.
                 show(store.opened(Subject.person(person).pageID))
             } else if let id = store.createLinkedNote(named: target) {
