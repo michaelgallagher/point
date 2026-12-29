@@ -61,6 +61,57 @@ struct SidebarSettingsTests {
         #expect(try !String(decoding: changed.json(), as: UTF8.self).contains("inboxIcon"))
     }
 
+    @Test func aFoldersTemplateIsForThoseInsideItToo() throws {
+        var changed = settings
+        changed.setLook(of: "Work") { $0.template = "Card" }
+        #expect(try SidebarSettings(json: changed.json()) == changed)
+        #expect(changed.template(forNewNotesIn: "Work") == "Card")
+        #expect(changed.template(forNewNotesIn: "Work/Posts/Old") == "Card")
+        // Not one whose name starts the same, nor the root.
+        #expect(changed.template(forNewNotesIn: "Workshop") == nil)
+        #expect(changed.template(forNewNotesIn: "") == nil)
+        // One inside has its own, or none, and so do those inside that.
+        changed.setLook(of: "Work/Posts") { $0.template = "Post" }
+        #expect(changed.template(forNewNotesIn: "Work/Posts/Old") == "Post")
+        changed.setLook(of: "Work/Posts") { $0.template = "" }
+        #expect(changed.template(forNewNotesIn: "Work/Posts") == nil)
+        #expect(changed.template(forNewNotesIn: "Work/Posts/Old") == nil)
+        // It follows its folder.
+        let did = changed.movingFolder("Work", to: "Job")
+        #expect(did)
+        #expect(changed.template(forNewNotesIn: "Job/Other") == "Card")
+    }
+
+    @Test func aTemplateIsFoundUnlessItsGone() {
+        var changed = SidebarSettings()
+        changed.setLook(of: "Work") { $0.template = "card" }
+        changed.setLook(of: "Meta") { $0.template = "Card" }
+        let card = URL(fileURLWithPath: "/vault/Meta/Templates/Card.md")
+        func url(_ folder: String, _ available: [(name: String, url: URL)]) -> URL? {
+            changed.templateURL(forNewNotesIn: folder, among: available, templatesFolder: "Meta/Templates")
+        }
+        #expect(url("Work", [("Card", card)]) == card)
+        #expect(url("Work", []) == nil)
+        #expect(url("Other", [("Card", card)]) == nil)
+        // A new template isn't made from one, whatever the folder it's in has.
+        #expect(url("Meta", [("Card", card)]) == card)
+        #expect(url("Meta/Templates", [("Card", card)]) == nil)
+    }
+
+    @Test func templateChoicesSayWhatNoneMeans() {
+        var changed = SidebarSettings()
+        #expect(changed.templateChoices(of: "Work", among: ["Card"]).choices.map(\.value) == [nil, "Card"])
+        changed.setLook(of: "Work") { $0.template = "Card" }
+        #expect(changed.templateChoices(of: "Work", among: ["Card"]).current == "Card")
+        let inside = changed.templateChoices(of: "Work/Posts", among: ["Card"])
+        #expect(inside.choices.map(\.title) == ["Same as “Work”", "None", "Card"])
+        #expect(inside.choices.map(\.value) == [nil, "", "Card"])
+        #expect(inside.current == nil)
+        // One that's gone is still shown as what's set.
+        let gone = changed.templateChoices(of: "Work", among: [])
+        #expect(gone.current == "Card" && gone.choices.last?.title == "Card (not found)")
+    }
+
     @Test func aFolderWithNothingSetIsForgotten() {
         var changed = settings
         changed.setLook(of: "Work") { $0 = .init() }

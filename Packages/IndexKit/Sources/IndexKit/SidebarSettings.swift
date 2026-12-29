@@ -9,7 +9,8 @@ import VaultKit
 /// { "filters": [
 ///     { "id": "k3v9q2", "name": "Housing", "icon": "house", "folder": "Work",
 ///       "terms": ["topics=Housing"] } ],
-///   "folders": { "Work": { "icon": "briefcase", "filters": ["topics", "people"], "older": "3 months" } } }
+///   "folders": { "Work": { "icon": "briefcase", "filters": ["topics", "people"], "older": "3 months",
+///                         "template": "Card template" } } }
 /// ```
 public struct SidebarSettings: Codable, Equatable, Sendable {
     public static let path = ".point/sidebar.json"
@@ -54,6 +55,9 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
         public var filters: [String]?
         /// How old its notes are before they fold away (`3 months`); nil for never.
         public var older: String?
+        /// The template a plain new note here starts from, by name in the templates folder;
+        /// "" for none, whatever the folder it's in has, and nil for the same as that folder.
+        public var template: String?
 
         /// What `older` can be set to in the app, and how each reads.
         public static let olderChoices: [(title: String, value: String?)] = [
@@ -61,8 +65,8 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
             ("After 6 months", "6 months"), ("After 1 year", "1 year"),
         ]
 
-        public init(icon: String? = nil, filters: [String]? = nil, older: String? = nil) {
-            (self.icon, self.filters, self.older) = (icon, filters, older)
+        public init(icon: String? = nil, filters: [String]? = nil, older: String? = nil, template: String? = nil) {
+            (self.icon, self.filters, self.older, self.template) = (icon, filters, older, template)
         }
     }
 
@@ -101,6 +105,47 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
             let under = filter.listedUnder.flatMap { hasFolder($0) ? $0 : nil }
             return under == folder
         }
+    }
+
+    // MARK: Templates for new notes
+
+    /// The template a plain new note in a folder starts from, by name: the folder's own, or
+    /// that of the nearest folder it's in that has one. Nil for a blank note, as at the vault's root.
+    public func template(forNewNotesIn folder: String) -> String? {
+        guard !folder.isEmpty else { return nil }
+        if let own = folders[folder]?.template { return own.isEmpty ? nil : own }
+        return inheritedTemplate(of: folder)?.name
+    }
+
+    /// The template a folder has from one it's in, unless it has its own, and which folder that is.
+    public func inheritedTemplate(of folder: String) -> (name: String, from: String)? {
+        var path = folder
+        while let slash = path.lastIndex(of: "/") {
+            path = String(path[..<slash])
+            if let template = folders[path]?.template { return template.isEmpty ? nil : (template, path) }
+        }
+        return nil
+    }
+
+    /// Where a folder's template is, among those there are (`Templates.available`), for a plain
+    /// new note in it. Nil if it has none, or it's gone. Never for the templates themselves.
+    public func templateURL(forNewNotesIn folder: String, among available: [(name: String, url: URL)], templatesFolder: String) -> URL? {
+        guard templatesFolder.isEmpty || (folder != templatesFolder && !folder.hasPrefix(templatesFolder + "/")),
+              let name = template(forNewNotesIn: folder) else { return nil }
+        return available.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.url
+    }
+
+    /// What a folder's template can be set to, how each reads, and which it is now.
+    public func templateChoices(of folder: String, among names: [String]) -> (choices: [(title: String, value: String?)], current: String?) {
+        let inherited = inheritedTemplate(of: folder)
+        var choices: [(title: String, value: String?)] = [("None", inherited == nil ? nil : "")]
+        if let inherited { choices.insert(("Same as “\(inherited.from)”", nil), at: 0) }
+        choices += names.map { ($0, $0) }
+        guard let own = folders[folder]?.template else { return (choices, nil) }
+        if own.isEmpty { return (choices, inherited == nil ? nil : "") }
+        if let name = names.first(where: { $0.caseInsensitiveCompare(own) == .orderedSame }) { return (choices, name) }
+        choices.append(("\(own) (not found)", own))
+        return (choices, own)
     }
 
     // MARK: Changes
