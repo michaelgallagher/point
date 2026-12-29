@@ -67,6 +67,7 @@ Later: the iPhone; the look. The topic page isn't settled: another round on its 
 
 - **Hand order.** The top level can be dragged into any order, but for Inbox (first) and Trash (last). It's `order` in `.point/sidebar.json`; a place it doesn't name follows the one it usually would.
 - **Folding.** Each folder's cutoff for older notes is in Settings › Sidebar too, not only its right-click menu.
+- **Bookmarks first** (29 December): a setting, off to start with (Settings › Sidebar, Note list). An unfiltered folder lists its own bookmarked notes at its top, under Bookmarks, and not again below; one that would be folded away as older shows there too. Not Inbox, nor bookmarks in the folders inside it. Mac only so far. Pinned notes would be a second way to do the same, so there are none.
 - **People in chips** are a first name and initial ("Sam L"), unless two people would be alike.
 - **The margin** takes room only when the note has something for it.
 - **Chips first, then search.** In two columns, the bar's filter button shows and hides the row of chips (kept for next time). A search icon after the chips opens the field under them, as ⇧⌘F does; Escape clears it, then closes it. Going elsewhere closes it too.

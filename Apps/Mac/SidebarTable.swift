@@ -356,8 +356,24 @@ extension VaultModel {
                     + [.dateGroup(SidebarRow.foundInText, first: mentioning[0].id)] + (showsDays ? dayRows(mentioning, of: notes) : mentioning.map { .note($0.id) })
             }
         }
-        guard !isFiltering, !showsOnlyUnread,
-              let cutoff = look?.older.flatMap(ListDefinition.Recent.init(parsing:))?.cutoff(from: Date()) else { return noteRows(notes) }
+        guard !isFiltering, !showsOnlyUnread else { return noteRows(notes) }
+        // Its bookmarked notes first, under a heading of their own, and not again below.
+        if store.listsBookmarksFirst, case .folder = place, !store.bookmarks.isEmpty {
+            let bookmarks = Set(store.bookmarks), marked = notes.filter { bookmarks.contains($0.id) }
+            if !marked.isEmpty {
+                let rest = notes.filter { !bookmarks.contains($0.id) }
+                let top = [SidebarRow.dateGroup(SidebarRow.bookmarked, first: marked[0].id)] + marked.map { .note($0.id) }
+                // (By date, the rest have headings already.)
+                let heading: [SidebarRow] = showsDays || rest.isEmpty ? [] : [.dateGroup(SidebarSection.notes.title, first: rest[0].id)]
+                return top + heading + (rest.isEmpty ? [] : foldingOlder(rest, look: look))
+            }
+        }
+        return foldingOlder(notes, look: look)
+    }
+
+    /// A place's notes' rows, its older ones folded away if it's set to.
+    private func foldingOlder(_ notes: [Note], look: SidebarSettings.FolderLook?) -> [SidebarRow] {
+        guard let cutoff = look?.older.flatMap(ListDefinition.Recent.init(parsing:))?.cutoff(from: Date()) else { return noteRows(notes) }
         // By the date they're sorted by.
         let date = listedDate
         func isOlder(_ note: Note) -> Bool { (date(note) ?? .distantFuture) < cutoff }

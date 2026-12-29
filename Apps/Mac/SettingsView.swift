@@ -227,6 +227,7 @@ struct SettingsView: View {
                 // The line under a title its kind gives it (in the kinds file).
                 Toggle("Show details under titles", isOn: $store.showsDetailInList)
                 Toggle("Show tags", isOn: $store.showsTagsInList)
+                Toggle("Show a folder’s bookmarks first", isOn: $store.listsBookmarksFirst)
             }
 
             // A folder's older notes, out of the way until asked for: each top-level folder, and

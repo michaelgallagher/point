@@ -164,6 +164,8 @@ final class HeldHeading: NSView {
 
 extension SidebarRow {
     static let foundInTitles = "In titles", foundInText = "In text"
+    /// Over a folder's bookmarked notes, when they're listed first.
+    static let bookmarked = "Bookmarks"
 }
 
 extension VaultStore {

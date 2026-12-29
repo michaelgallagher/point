@@ -1403,6 +1403,10 @@ final class VaultStore: ObservableObject {
     @Published var listDate = VaultModel.ListDate(rawValue: UserDefaults.standard.string(forKey: "listDate") ?? "") ?? .edited {
         didSet { UserDefaults.standard.set(listDate.rawValue, forKey: "listDate") }
     }
+    /// Whether a folder's bookmarked notes are listed first in it, while nothing filters it.
+    @Published var listsBookmarksFirst = UserDefaults.standard.bool(forKey: "listsBookmarksFirst") {
+        didSet { UserDefaults.standard.set(listsBookmarksFirst, forKey: "listsBookmarksFirst") }
+    }
     /// Whether the sidebar lists Bookmarks beside All Notes and the trash. (Bookmarked notes
     /// still come first in the palette.)
     @Published var showsBookmarksInSidebar = UserDefaults.standard.bool(forKey: "showsBookmarksInSidebar") {
