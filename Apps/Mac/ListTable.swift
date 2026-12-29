@@ -99,7 +99,7 @@ struct ListTable: NSViewRepresentable {
     /// its ends): its first column's from the left, its last's from the right.
     static let edgeInset: CGFloat = 24
 
-    /// The lines that bound a list note's list and its parts (above and below its bar, under
+    /// The lines that bound a list note's list and its parts (below its bar, under
     /// its headings and its last row): a touch darker than the lines between rows.
     static var boundLineColor: NSColor {
         // (As the top bar's own line, where they match it.)

@@ -191,16 +191,18 @@ struct ListFilters: View {
     // MARK: A list note's header
 
     /// The bar: the count, then the order, columns and New, in from its ends as the table's
-    /// text is from its rows', between lines across it a touch darker than the table's; a
+    /// text is from its rows', over a line across it a touch darker than the table's; a
     /// fixed height, matching the table's heading row.
     private func bar(_ page: Page) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
+            // No line over it, only a line's room: held, it's under the one at the foot of the
+            // window's bars. (Two tables on a page had an empty band ruled off between them.)
+            Color.clear.frame(height: pixelLength)
             HStack(spacing: Self.barButtonGap) {
                 let count = page.count.map { $0 == 1 ? "1 note" : "\($0.formatted()) notes" } ?? " "
                 Text(page.heading.map { "\($0): \(count)" } ?? count)
                     .fontWeight(.semibold)
-                    .foregroundStyle(page.heading == nil ? .secondary : .primary)
+                    .foregroundStyle(.primary)
                     .accessibilityAddTraits(page.heading == nil ? [] : .isHeader)
                     .lineLimit(1)
                     .fixedSize()
