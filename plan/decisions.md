@@ -28,7 +28,7 @@ Part of [the plan](../PLAN.md).
 
 - **Minimum systems (17 November 2026):** macOS 26 and iOS 26. The 2017 Intel MacBook Pro (macOS 13.7.8, the last it can run) is no longer supported: holding the Mac app to macOS 13 kept it off the newer SwiftUI scrolling and observation APIs, and every Liquid Glass piece needed a second, older version.
 - **Audience:** just Mike for now.
-- **Developer account:** none yet. Start Mac-first, and buy the paid account when the iPhone milestone begins. Free-account iPhone builds expire after 7 days and can't use extensions.
+- **Developer account:** still a free one, on which iPhone builds stop opening after 7 days and can't use extensions. Whether to pay for one is to be decided soon (see [the plan](../PLAN.md)).
 - **Involvement:** Mike reviews at milestone boundaries.
 
 ## Vault, storage and sync
@@ -41,8 +41,7 @@ Part of [the plan](../PLAN.md).
   - **Images (6 November 2026):** named after their note (`2026-11-06-meeting-1.png`), renamed with it, and trashed with it when no other note shows them. Shown above their embeds on the Mac, with the embed as a caption. See [Beyond text](structure.md).
 - **Daily notes:** compatible with Obsidian. Read the folder, date format and template from `.obsidian/daily-notes.json`.
 - **Templates:** compatible with Obsidian's core Templates plugin. Read the template folder from `.obsidian/templates.json`, and support `{{title}}`, `{{date}}` and `{{time}}`, including custom date formats. New notes and daily notes can start from a template.
-- **Note names:** the title is the filename. An untitled note gets a timestamp name until it has a first line, and is renamed to that first line when you leave the note. Never rename while typing.
-  - **Changed (6 November 2026):** new notes take their title from a `title:` property and are named from the creation date and the title, such as `2026-11-06-questions-about-my-vault.md`. Links are written as `[[file|Title]]`. Existing notes keep their names. A new note starts as `2026-11-06-untitled.md`, shown as Untitled; when you leave it, its first line becomes its `title:` and the name follows. The `title:` property isn't shown with the other properties. Linked notes, daily notes and templates are named as before. See [Beyond text](structure.md).
+- **Note names:** a new note takes its title from its `title:` property, and its file is named after the title alone, as `a-over-b.md` (22 December 2026; from 6 November names started with the day). Meetings, daily and weekly notes start with their day. Until it has a title, a note is `2026-11-10-untitled-213809.md`, shown as Untitled; when you leave it, its first line becomes its title. Never rename while typing. Existing notes keep their names. Links are written as `[[file|Title]]`. See [Beyond text](structure.md).
 - **Links:** `[[wikilinks]]` everywhere. New links are always wikilinks.
 - **Renames:** update all `[[links]]` to the note across the vault, honouring Obsidian's link-format settings.
 - **Side by side with Obsidian:** Obsidian edits the same files concurrently. The app watches the vault and reloads externally changed notes without losing your cursor. iCloud conflict versions are surfaced, never silently dropped.
@@ -52,19 +51,18 @@ Part of [the plan](../PLAN.md).
 - **Display:** a custom native text view. The underlying string is always the exact Markdown. Rendering hides syntax characters and applies styles. We never convert to rich text and serialise back, which is what makes byte-for-byte preservation possible.
 - **Commands:** formatting commands edit the Markdown directly. For example, ⌘B wraps the selection in `**`.
 - **Syntax visibility:** never shown. A menu command toggles raw source.
-- **Rich editing in v1:** headings, bold, italic, highlight, links, wiki links, tags, lists, checklists, quotes, images, code blocks, callouts.
-- **Rendered but read-only in v1:** tables, `![[embeds]]` and footnotes. You change these through the raw toggle. Their contents are always preserved.
-- **Frontmatter:** a collapsed strip under the title, such as `3 properties · #work #ideas`, that expands into a key/value editor. Unknown keys and their formatting are preserved.
+- **Rich editing:** headings, bold, italic, highlight, links, wiki links, tags, lists, checklists, quotes, images, code blocks, callouts; and on the Mac, tables.
+- **Tables** are edited in place on the Mac, in a grid over the Markdown (3 November 2026; they were read-only). On the iPhone they're Markdown, in a monospaced font.
+- **Embeds and footnotes** have no rich editing yet ([M6](milestones.md)). Their contents are always preserved.
+- **Properties:** on the Mac, a card under the title that folds to a line (26 December 2026), described in [Properties](properties.md). Unknown keys and their formatting are preserved. The points below are from the rows it replaced, where they still apply.
   - **Adding properties:** a note without frontmatter needs a visible way to add one ("Add Property"). Typing YAML into the note doesn't create frontmatter, because `---` on its own line is a horizontal rule until the closing `---` exists.
   - **Dates:** date properties get a date picker, so dates never have to be typed.
   - **Web addresses:** a value that's a whole `http` or `https` address shows in the link colour, with an arrow after it (as web links in notes have) that opens it in the browser. The address itself stays an ordinary field, to select and edit. In a list, an address is a link, as a `[[wikilink]]` is (29 October 2026).
   - **Links in properties:** typing `[[` in a text or list property suggests notes by title, as chips under the field, as tags are suggested. Click one, or Tab for the first, to finish the link (29 October 2026).
-  - **Placeholders:** "Empty" and "Add…" are drawn over the field, so they look the same clicked into or not. The field's own placeholder was darker until clicked into, then lighter, which looked like it moved (29 October 2026).
-  - **Keys column:** as wide as the longest key, up to 240 points (was 180, and 4 points short of the key, which cut long keys) (29 October 2026).
 - **Headings:** H1 26pt bold. H2 18pt semibold. H3 body size, bold. H4 body size, italic, not bold. H5 and H6 match H4.
 - **Links:** wikilinks look as they do now. Web links get a small `arrow.up.right.circle` symbol after them, so the two are easy to tell apart. The symbol takes up space in the line, which slightly changes how text flows.
-- **Tags:** shown as pills: a background tinted with the system highlight colour, with fully rounded ends.
-- **Tags:** read from both inline `#tags` and the frontmatter `tags:` property, and treated as one set. New tags go inline.
+- **Tags:** shown as pills in a warm grey, in the text and the properties, as blue is for links and filters in use (27 December 2026; they were tinted with the highlight colour).
+- **What tags mean** (24 December 2026; the two were one set before): a tag in the `tags` property says what the note is about; one in the text says that it comes up. A tag's page lists them apart. Tags added with a command go in the property.
 - **Pasting links:** pasting a URL over selected text makes that text a link.
 - **Completing wikilinks:** typing after `[[` lists matching note titles, but none is chosen until you pick one (arrow keys then Return or Tab, or a click). Typing on keeps what you typed. Before, the first title went into the text as you typed and a space kept it, so links to notes named by date came out wrong (28 October 2026).
 - **List item colours:** ⌘-click a bullet or a checkbox for the colour menu. A plain click ticks a checkbox and just places the cursor on a bullet. Before, a plain click on a bullet opened the menu, and checkboxes had no way in (28 October 2026).
@@ -72,18 +70,15 @@ Part of [the plan](../PLAN.md).
 
 ## Sidebar navigation (decided October 2026)
 
-A single flat list of notes won't scale, so the sidebar browses folders and tags.
+*Replaced 22 December 2026 by [Folders and filters](folders-and-filters.md), which has the detail. The first version, one column that browsed into folders and back out, is gone.*
 
-- **One list at a time:** the sidebar stays one column.
-- **Start view, the vault's top level:** pinned folders and tags first, then the top-level folders, then a collapsible Tags section, then only the notes that aren't in a folder. Changed 18 October 2026: the top level used to list every note. Thin dividers separate folders, tags and notes.
-- **Inside a folder:** its subfolders, then the notes directly in it. A back arrow and the folder's name at the top go back up (also ⌘↑).
-- **Inside a tag:** its nested tags, then every note with that tag or a tag under it.
-- **Tags:** nested tags (`work/imprint`) are indented under their parent, so the hierarchy is clear. A parent appears even if only its children are used.
-- **Pins:** folders and tags can be pinned (right-click), such as a Work or Reading folder. Pins are stored in Point's settings, per vault, never in the vault.
-- **New notes:** ⌘N inside a folder creates the note there. Elsewhere, it goes to the vault root.
+- **Two columns** at every width: places, then the notes in the one chosen. The sidebar hides when the window is too narrow (29 December 2026, when the one-column layout was removed).
+- **Places are one list,** with no headings: Inbox, All notes, Recent, saved filters, pins, Tags, folders, Trash. Settings adds or hides some. Folders unfold, and the top level can be dragged into any order, but for Inbox and Trash.
+- **Inbox** is the notes that aren't in a folder. New notes start there, unless a folder is open.
+- **Filters** find things inside a folder, and can be saved in the sidebar.
+- **Tags** are in a tree that's arranged in Point. (Tags nested with slashes, as in other vaults, are read as nested.) Each has a page.
+- **What's kept where:** saved filters, icons, folder templates and the order are in the vault (`.point/sidebar.json`). Pins are in Point's own settings, for each vault.
 - **Moving notes:** drag a note onto a folder, or use "Move to Folder…". Links that spell out a path are updated, and so are the moved note's own relative links.
-- **Search** always covers the whole vault, wherever you are in the sidebar.
-- **Folders and tags one at a time** (the Folders/Tags switch): no heading under the switch, and they can't be folded away. The switch already names them. Their sort is on the switch's right-click menu, and on each folder's and tag's (28 October 2026). No divider between the switch and its list, and a little room above the switch (29 October 2026).
 
 ## Note list
 
@@ -101,17 +96,21 @@ A single flat list of notes won't scale, so the sidebar browses folders and tags
 
 ## Search and connections
 
-- **Search:** handles typos and partial words, word forms (run, running, ran), filters by tag, date and links without a query language, and meaning (semantic search).
+- **Search:** handles typos and partial words, word forms (run, running, ran), filters by tag, date and links without a query language, and, later, meaning (semantic search, in M5).
 - **Connections:** backlinks, unlinked mentions (one click to link), a related-notes panel, and tag suggestions. No graph view.
 
 ## AI (on-device only)
 
+*Built so far: summaries of an earlier note, on the Mac, for "Last time". Related notes and tag suggestions work too, but by shared words, tags and people, not embeddings. The rest is for [M5](milestones.md).*
+
 - **Outputs:** a weekly digest, topics over time, and clusters of related but unlinked notes.
 - **Embeddings** (Natural Language framework; macOS 14+ and iOS 17+, so the M3 and the iPhone 13). These power semantic search, related notes, tag suggestions (from the tags of similar notes) and clusters.
-- **Generated text** (Apple Foundation Models; needs Apple Intelligence, so **the M3 only**). This writes the weekly digest and names topics and clusters. The iPhone 13 and the 2017 Mac can't run it.
+- **Generated text** (Apple Foundation Models; needs Apple Intelligence, so **the M3 only**). This writes the weekly digest and names topics and clusters. The iPhone 13 can't run it.
 - **Storage:** the M3 writes digests and topic summaries as ordinary Markdown notes in the vault, so every device sees them. Each has a deterministic filename (for example `Digest 2026-W42.md`) so a note is never written twice.
 
 ## Quick capture (iPhone)
+
+*Not built: it needs the paid developer account.*
 
 - **Entry points:** a Lock Screen and Control Center control (also usable on the Action button), Siri phrases and dictation, the share sheet, and Apple Watch.
 - **Destination:** each capture is a new note, and a link to it is added to today's daily note.
@@ -124,7 +123,7 @@ A single flat list of notes won't scale, so the sidebar browses folders and tags
 | ⌘E | Search Vault: the one palette, to find notes, folders and tags and use commands (`>` for only commands); a folder picked there is browsed in it, ← and → to go up and in (22 November 2026; was ⌘F, with Browse Folders on ⌘E and Run Command on ⇧⌘E) |
 | ⌘F | Find in Note (22 November 2026; was ⌥⌘F) |
 | ⌘G, ⇧⌘G | Find Next, Find Previous in the note, from its find bar or the text (22 November 2026; there were none, as Point has no standard Find menu) |
-| ⇧⌘F | The note list's search field, in the sidebar layouts (branch `minimalist`; was ⌘F) |
+| ⇧⌘F | The note list's search field (was ⌘F) |
 | ⌘B / ⌘I / ⌘U | Bold / italic / highlight |
 | ⌘1 … ⌘6 | Heading level |
 | ⌘K | Link selected text |
@@ -133,13 +132,13 @@ A single flat list of notes won't scale, so the sidebar browses folders and tags
 | Tab / ⇧Tab | Indent / outdent in lists |
 | ⌘[ / ⌘] | Back / forward through visited notes |
 | ⌘↑ | Up to the enclosing folder or parent tag |
-| ⌥⌘↑ / ⌥⌘↓ | Move the line up / down (branch `minimalist`; was previous / next note in the list) |
+| ⌥⌘↑ / ⌥⌘↓ | Move the line up / down (was previous / next note in the list) |
 | ⌘+ / ⌘− | Bigger / smaller note text |
-| ⌘S | Hide or show the note list |
+| ⌘S | Hide or show the sidebar |
 | ⌘T | New tab |
 | ⇧⌘N | New folder, inside the folder being browsed (also "New Folder Inside…" on a folder's right-click menu) |
-| ⇧⌘T | Apply a template to the note (2 November 2026, branch `tabs-experiment`; was ⌥⌘T. The tab list it showed went, as the tabs are shown again) |
+| ⇧⌘T | Apply a template to the note (2 November 2026; was ⌥⌘T. The tab list it showed went, as the tabs are shown again) |
 | ⌘-click | Open a link in a new tab. On a bullet or checkbox: the colour menu. In the note list, pick several notes, as in Finder (⇧-click picks a run); the list's menu, the File menu's Move to Folder, Mark as Read, bookmarks and Move to Trash, and a drag onto a folder then act on them all (22 November 2026; it opened the note in a new tab before, which right-click › Open in New Tab still does) |
 | ⌘, | Settings |
 
-All shortcuts will be remappable.
+These are the main ones: ⌘/ lists them all, and Settings changes them.

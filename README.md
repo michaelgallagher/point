@@ -13,7 +13,7 @@ What it does:
 - **Writing:** an editor with the Markdown hidden (lists, tables, images, links, properties), and a raw-source view for emergencies.
 - **Finding:** search that learns which notes you open, links, tags, folders, and a command palette for everything.
 - **Kinds of note:** meetings, people, projects and so on, each with its own folder, template and properties.
-- **Related notes:** under each note's title, the notes that share its people or topics, and the notes that link to it, grouped by how.
+- **Related notes:** under each note's title, the notes that share its people or tags, and the notes that link to it, grouped by how.
 - **Clipping:** a browser extension and an iPhone Shortcut that turn a web page into a note.
 - **Reading:** on the iPhone, clips open in a reader mode. You can highlight passages, quote them into your notes on the article, and keep the notes above it.
 
@@ -27,7 +27,7 @@ You need Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew i
 xcodegen && open Point.xcodeproj
 ```
 
-**The Mac:** run the `Point-Mac` scheme. It runs on macOS 13 or later. Debug builds aren't sandboxed, so they can open a vault by its path instead of the folder picker: add `-PointVault ~/path/to/vault` to the scheme's launch arguments.
+**The Mac:** run the `Point-Mac` scheme. It runs on macOS 26 or later. Debug builds aren't sandboxed, so they can open a vault by its path instead of the folder picker: add `-PointVault ~/path/to/vault` to the scheme's launch arguments.
 
 **The iPhone:** run the `Point-iOS` scheme on an iPhone with iOS 26. First, set `DEVELOPMENT_TEAM` in `project.yml` to your own team ID and run `xcodegen` again. On a free Apple account, a build stops opening after 7 days and has to be installed again. On first launch, Point uses a folder of its own. To use your vault in iCloud Drive instead, choose its folder in Files.
 
@@ -37,7 +37,7 @@ xcodegen && open Point.xcodeproj
 ./scripts/build-mac.sh
 ```
 
-This writes `build/Point.app`, a universal app (Apple Silicon and Intel) for macOS 13 or later, and `build/Point.zip` for copying. It's signed ad hoc, so on the other Mac, right-click it and choose Open the first time.
+This writes `build/Point.app`, a universal app (Apple Silicon and Intel) for macOS 26 or later, and `build/Point.zip` for copying. It's signed ad hoc, so on the other Mac, right-click it and choose Open the first time.
 
 ### Tests
 
