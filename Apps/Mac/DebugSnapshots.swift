@@ -2352,6 +2352,28 @@ final class FrameLog: NSObject {
     case "insert": // Where the keyboard is in the window, whether or not it's in front.
         (model.window?.firstResponder as? NSTextView)?.insertText(rest, replacementRange: NSRange(location: NSNotFound, length: 0))
     case "leave": model.window?.makeFirstResponder(nil)
+    case "pagescroll": // Scrolls the page made for a tag this far down; "time" goes through it all, for how long a step takes.
+        func tables(in view: NSView) -> [ListNSTableView] { ((view as? ListNSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+        let found = model.window?.contentView.map(tables) ?? []
+        guard let first = found.first?.enclosingScrollView, let page = first.superview?.enclosingScrollView, let document = page.documentView else { Trace.mark("no tables on the page"); break }
+        func scroll(to y: CGFloat) { page.contentView.scroll(to: NSPoint(x: 0, y: y - page.contentInsets.top)); page.reflectScrolledClipView(page.contentView) }
+        if rest == "time" {
+            var held: [Double] = []
+            for step in 0..<400 {
+                let y = CGFloat(step) * 12
+                guard y < document.frame.height - page.frame.height else { break }
+                let start = Date()
+                scroll(to: y); page.window?.layoutIfNeeded(); page.window?.displayIfNeeded()
+                held.append(Date().timeIntervalSince(start) * 1000)
+            }
+            held.sort()
+            if !held.isEmpty { Trace.mark("page scroll: \(held.count) steps, median \(String(format: "%.1f", held[held.count / 2])) ms, 95th \(String(format: "%.1f", held[held.count * 95 / 100])) ms, worst \(String(format: "%.1f", held.last!)) ms") }
+        } else {
+            scroll(to: CGFloat(Double(rest) ?? 0))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                Trace.mark("page at \(rest) of \(document.frame.height): bounds \(page.contentView.bounds.minY), insets \(page.contentInsets.top), tables \(found.map { "\($0.numberOfRows) rows held \(($0.enclosingScrollView as? PassThroughScrollView)?.stickOffset ?? -1) widths \($0.tableColumns.map(\.width)) of \($0.enclosingScrollView?.frame.width ?? 0)" })")
+            }
+        }
     case "morerows": NotificationCenter.default.post(name: .init("PointDebugMoreRows"), object: nil)
     case "topicmenu": Trace.mark("menu: \(model.tagMenuItems(rest, isOpen: true).map(\.title))")
     case "describe": model.describing = model.shownNote(model.selection)?.id ?? model.selection

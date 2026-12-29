@@ -90,7 +90,7 @@ struct ListPanel: View {
 
     /// The bar, moved down by how far the note has scrolled it under its bars: only this
     /// redraws as the note scrolls, not the list.
-    private struct StuckBar<Content: View>: View {
+    struct StuckBar<Content: View>: View {
         @ObservedObject var stick: ListStick
         @ViewBuilder let content: Content
 
@@ -137,8 +137,12 @@ struct ListFilters: View {
         var barHeight: CGFloat = 0
         /// The bar's text size, scaled with the note's text (see `ListPanel.barFontSize`).
         var fontSize: CGFloat = 12
-        /// The New button's name ("New book") and what it does.
-        var newNote: (title: String, make: () -> Void) = ("New note", {})
+        /// The New button's name ("New book") and what it does; nil for no button.
+        var newNote: (title: String, make: () -> Void)? = ("New note", {})
+        /// What it's a table of ("Tagged"), before the count, where a page has more than one.
+        var heading: String? = nil
+        /// Columns of the page's own, to show and sort by with the note facts.
+        var ownColumns: [String] = []
     }
     /// The filters window, while it's open: with a new condition to fill in, or not.
     @State private var sheet: SheetTarget?
@@ -193,9 +197,11 @@ struct ListFilters: View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle().fill(Color(nsColor: ListTable.boundLineColor)).frame(height: pixelLength)
             HStack(spacing: Self.barButtonGap) {
-                Text(page.count.map { $0 == 1 ? "1 note" : "\($0) notes" } ?? " ")
+                let count = page.count.map { $0 == 1 ? "1 note" : "\($0.formatted()) notes" } ?? " "
+                Text(page.heading.map { "\($0): \(count)" } ?? count)
                     .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(page.heading == nil ? .secondary : .primary)
+                    .accessibilityAddTraits(page.heading == nil ? [] : .isHeader)
                     .lineLimit(1)
                     .fixedSize()
                     // In line with the table's text; the buttons' text is in by their padding.
@@ -203,15 +209,17 @@ struct ListFilters: View {
                 Spacer(minLength: 12)
                 sortMenu(short: true)
                 columnsMenu
-                Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: (page.fontSize * 4 / 3).rounded())
-                    .padding(.horizontal, Self.barButtonGap + 2)
-                Button(action: page.newNote.make) {
-                    Self.barLabel(page.newNote.title, systemImage: "plus", fontSize: page.fontSize)
-                        .fontWeight(.semibold)
+                if let newNote = page.newNote {
+                    Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: (page.fontSize * 4 / 3).rounded())
+                        .padding(.horizontal, Self.barButtonGap + 2)
+                    Button(action: newNote.make) {
+                        Self.barLabel(newNote.title, systemImage: "plus", fontSize: page.fontSize)
+                            .fontWeight(.semibold)
+                    }
+                    .buttonStyle(BarTextButtonStyle(fontSize: page.fontSize, tint: .accentColor))
+                    .fixedSize()
+                    .help(page.heading == nil ? "Make a note that's in this list: in its folder, of its type, with the values it asks for" : "Make a note with this tag")
                 }
-                .buttonStyle(BarTextButtonStyle(fontSize: page.fontSize, tint: .accentColor))
-                .fixedSize()
-                .help("Make a note that's in this list: in its folder, of its type, with the values it asks for")
             }
             .font(.system(size: page.fontSize))
             // The count's and New's text in line with the table's first and last columns'.
@@ -373,7 +381,7 @@ struct ListFilters: View {
         let sortedBy: [String] = if case .property(let name) = current.key { [name] } else { [] }
         let choices = propertyChoices(including: sortedBy, restFromVault: false)
         return Menu {
-            ForEach(["title", "date edited", "date created"], id: \.self) { name in sortChoice(name, current: current) }
+            ForEach(["title"] + (page?.ownColumns ?? []) + ["date edited", "date created"], id: \.self) { name in sortChoice(name, current: current) }
             if !choices.top.isEmpty {
                 Divider()
                 ForEach(choices.top, id: \.self) { name in sortChoice(name, current: current) }
@@ -449,7 +457,7 @@ struct ListFilters: View {
     /// finds none, the vault's stand in. Never the list's own properties, nor any named like a
     /// note fact.
     private func propertyChoices(including extra: [String], restFromVault: Bool) -> (top: [String], rest: [String]) {
-        let facts: Set<String> = ["title", "folder", "date edited", "date created"]
+        let facts = Set(["title", "folder", "date edited", "date created"] + (page?.ownColumns ?? []).map { $0.lowercased() })
         let vault = store.propertySummaries.map(\.name)
         let used = usedProperties.flatMap { $0.isEmpty ? nil : $0 } ?? vault
         var seen = Set<String>()
@@ -485,7 +493,7 @@ struct ListFilters: View {
     private var columnsMenu: some View {
         let choices = propertyChoices(including: [], restFromVault: true)
         return Menu {
-            ForEach(["folder", "date edited", "date created"], id: \.self) { name in columnToggle(name) }
+            ForEach((page?.ownColumns ?? []) + ["folder", "date edited", "date created"], id: \.self) { name in columnToggle(name) }
             if !choices.top.isEmpty {
                 Divider()
                 ForEach(choices.top, id: \.self) { name in columnToggle(name) }

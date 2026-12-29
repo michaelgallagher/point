@@ -41,6 +41,11 @@ struct ListTable: NSViewRepresentable {
     var pageFontSize: CGFloat? = nil
     /// Its headings' size: the bar's text's, scaled as the note's text is.
     var pageHeadingSize: CGFloat? = nil
+    /// The column that takes up the slack, wider or narrower with the table, until any width is
+    /// dragged; nil for the last, which only widens.
+    var flexible: String? = nil
+    /// What's darker where a cell says it: the tag, in what a note says of it.
+    var emphasis: String? = nil
     /// A list note's: how far its heading row is held down, kept in sight as the note scrolls.
     var stick: ListStick? = nil
     /// Columns' widths until they're changed by hand, for those that shouldn't have the usual ones.
@@ -332,6 +337,9 @@ struct ListTable: NSViewRepresentable {
                     cell.trailingInset = index == columns.count - 1 ? ListTable.edgeInset : ListTable.textInset
                 }
             }
+            if let flexible = flexibleColumn(in: table) {
+                flexible.width = max(flexible.width + scroll.roomForColumns - table.columnsWidth, Self.narrowestFlexible * metrics.widthScale).rounded(.down)
+            }
             if let last = columns.last {
                 let room = scroll.roomForColumns - table.columnsWidth
                 if room > 0.5 { last.width += room }
@@ -340,6 +348,14 @@ struct ListTable: NSViewRepresentable {
             // The widths may have changed (the last column widened, or narrowed with the
             // pane): wrapped rows take new heights, or they keep heights measured at the old.
             remeasureRows()
+        }
+
+        private static let narrowestFlexible: CGFloat = 160
+
+        /// The column that takes up the slack, while its widths are Point's own.
+        private func flexibleColumn(in table: NSTableView) -> NSTableColumn? {
+            guard let name = parent.flexible, ListTable.savedWidths(for: parent.listID)[name] == nil else { return nil }
+            return table.tableColumns.first { $0.identifier.rawValue == name }
         }
 
         /// Has the table ask every row's height again, when its text wraps.
@@ -402,7 +418,7 @@ struct ListTable: NSViewRepresentable {
             let isTitle = tableColumn.identifier.rawValue == ListTable.titleID
             let (leading, trailing) = cellInsets(of: tableColumn, in: tableView)
             cell.show(text(at: row, in: tableColumn), isTitle: isTitle, isHovered: isTitle && (tableView as? ListNSTableView)?.hoveredRow == row,
-                      wraps: shownWraps, metrics: metrics, leading: leading, trailing: trailing)
+                      wraps: shownWraps, metrics: metrics, leading: leading, trailing: trailing, emphasis: isTitle ? nil : parent.emphasis)
             return cell
         }
 
@@ -490,6 +506,8 @@ struct ListTable: NSViewRepresentable {
             // widens or narrows to fill.
             if metrics.isPage, let column = notification.userInfo?["NSTableColumn"] as? NSTableColumn,
                (table.headerView?.resizedColumn ?? -1) >= 0 {
+                // (From here the widths are the person's: the one that took the slack stays as it is.)
+                if let flexible = flexibleColumn(in: table) { naturalWidths[flexible.identifier.rawValue] = flexible.width }
                 naturalWidths[column.identifier.rawValue] = column.width
                 ListTable.saveWidths(naturalWidths.mapValues { $0 / metrics.widthScale }, for: parent.listID)
                 fitColumns()
@@ -634,7 +652,7 @@ final class ListCellView: NSTableCellView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func show(_ text: String, isTitle: Bool, isHovered: Bool, wraps: Bool, metrics: ListTable.Metrics,
-              leading: CGFloat = inset, trailing: CGFloat = inset) {
+              leading: CGFloat = inset, trailing: CGFloat = inset, emphasis: String? = nil) {
         self.isTitle = isTitle
         if labelLeading?.constant != leading { labelLeading?.constant = leading }
         if labelTrailing?.constant != -trailing { labelTrailing?.constant = -trailing }
@@ -646,6 +664,13 @@ final class ListCellView: NSTableCellView {
         label.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         label.cell?.truncatesLastVisibleLine = true
         label.textColor = isTitle ? (isHovered ? .linkColor : .labelColor) : .secondaryLabelColor
+        if let emphasis, let range = Optional((text as NSString).range(of: emphasis, options: .caseInsensitive)), range.length > 0 {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = label.lineBreakMode
+            let shown = NSMutableAttributedString(string: text, attributes: [.font: metrics.font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: paragraph])
+            shown.addAttribute(.foregroundColor, value: NSColor.labelColor, range: range)
+            label.attributedStringValue = shown
+        }
         // The whole of it, over the cell, only when it's cut short.
         label.allowsExpansionToolTips = !wraps
         self.isHovered = isHovered
@@ -800,6 +825,60 @@ final class ListBackdrop: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Behind what a page of Point's own scrolls (a tag's): draws its top as a note's is drawn, blurred
+/// under the window's bars with a line at their foot, once it's scrolled beneath them. (SwiftUI's
+/// own edge effect leaves the tables sharp there.)
+struct PageTopEdge: NSViewRepresentable {
+    func makeNSView(context: Context) -> EdgeView { EdgeView() }
+    func updateNSView(_ view: EdgeView, context: Context) { view.update() }
+
+    final class EdgeView: NSView {
+        private let blur = ListBackdrop(), line = NSBox()
+        private weak var observedClip: NSClipView?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            observedClip = nil
+            guard window != nil, let clip = enclosingScrollView?.contentView else {
+                blur.removeFromSuperview(); line.removeFromSuperview()
+                return
+            }
+            observedClip = clip
+            clip.postsBoundsChangedNotifications = true
+            clip.postsFrameChangedNotifications = true
+            for name in [NSView.boundsDidChangeNotification, NSView.frameDidChangeNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: name, object: clip)
+            }
+            update()
+        }
+
+        @objc private func scrolled() { update() }
+
+        func update() {
+            guard let clip = observedClip, let scroll = clip.superview as? NSScrollView else { return }
+            let height = scroll.contentInsets.top, isUnder = height > 0 && clip.bounds.minY > -height + 0.5
+            if blur.isHidden == isUnder { (blur.isHidden, line.isHidden) = (!isUnder, !isUnder) }
+            guard isUnder else { return }
+            if blur.superview !== scroll {
+                line.boxType = .custom
+                (line.borderWidth, line.fillColor) = (0, .separatorColor)
+                scroll.addSubview(blur, positioned: .above, relativeTo: clip)
+                scroll.addSubview(line, positioned: .above, relativeTo: blur)
+            }
+            let pixel = 1 / (window?.backingScaleFactor ?? 2)
+            func strip(from top: CGFloat, height: CGFloat) -> NSRect {
+                NSRect(x: 0, y: scroll.isFlipped ? top : scroll.bounds.height - top - height, width: scroll.bounds.width, height: height)
+            }
+            let over = strip(from: 0, height: height), under = strip(from: height - pixel, height: pixel)
+            if blur.frame != over { blur.frame = over }
+            if line.frame != under { line.frame = under }
+        }
+    }
 }
 
 /// Keeps a list note's bar and heading row in sight as the note scrolls: held at the top of
