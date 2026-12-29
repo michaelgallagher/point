@@ -424,6 +424,8 @@ final class PhoneStore: ObservableObject {
         // (One that can't be read, or made sense of, leaves the tree as it was.)
         if let tree = read.tagTree, tree != tagTree { tagTree = tree }
         templates = read.templates
+        // (Kept as it was if it can't be read, or made sense of.)
+        if let sidebar = read.sidebar { self.sidebar = sidebar }
         if read.kinds != kinds { kinds = read.kinds }
         var pointTypes = read.pointTypes
         pointTypes.implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
@@ -623,6 +625,17 @@ final class PhoneStore: ObservableObject {
     }
     /// The templates in the vault's templates folder, by name.
     @Published private(set) var templates: [(name: String, url: URL)] = []
+
+    /// What's set for the vault's folders on the Mac (`.point/sidebar.json`): here, only read.
+    private var sidebar = SidebarSettings()
+
+    /// What a plain new note in a folder starts with, as on the Mac: the folder's template,
+    /// filled in, or nothing if it has none.
+    func startingText(inFolder folder: String) -> String {
+        guard let url = sidebar.templateURL(forNewNotesIn: folder, among: templates, templatesFolder: settings.templatesFolder),
+              let template = templateText(url) else { return "" }
+        return Templates.render(template, title: "", settings: settings)
+    }
 
     // MARK: Property types
 
@@ -2003,6 +2016,8 @@ private struct VaultSettingsRead: Sendable {
     let kinds: NoteKinds
     /// Nil if the file's there but can't be read, or made sense of.
     let tagTree: TopicTree?
+    /// Nil likewise.
+    let sidebar: SidebarSettings?
     /// How long reading them took, to log if iCloud kept them waiting.
     let milliseconds: Int
 
@@ -2021,6 +2036,10 @@ private struct VaultSettingsRead: Sendable {
         let tags = root.appendingPathComponent(TopicTree.path)
         if let data = reading(tags) { tagTree = try? TopicTree(json: data) } else {
             tagTree = FileManager.default.fileExists(atPath: tags.path) ? nil : TopicTree()
+        }
+        let folders = root.appendingPathComponent(SidebarSettings.path)
+        if let data = reading(folders) { sidebar = try? SidebarSettings(json: data) } else {
+            sidebar = FileManager.default.fileExists(atPath: folders.path) ? nil : SidebarSettings()
         }
         milliseconds = Int((CACurrentMediaTime() - start) * 1000)
     }

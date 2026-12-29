@@ -285,8 +285,9 @@ struct HomeScreen: View {
 
     /// Makes a note and opens it, on top of the page you're on. A new note still untitled goes
     /// from under it: left, it may go altogether.
-    private func createNote(in folder: String = "", text: String = "") {
-        guard let id = store.createNote(in: folder, text: text) else { return }
+    /// Given no text, it starts from the folder's template, if it has one.
+    private func createNote(in folder: String = "", text: String? = nil) {
+        guard let id = store.createNote(in: folder, text: text ?? store.startingText(inFolder: folder)) else { return }
         PhoneVault.log("made \(id) with New note")
         newNote = id
         if case .note(let below)? = path.last, store.isUntitled(store.currentID(below)) { path.removeLast() }
