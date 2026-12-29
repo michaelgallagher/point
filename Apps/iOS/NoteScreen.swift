@@ -122,15 +122,14 @@ struct NoteScreen: View {
                 }
                 Toggle("Show Markdown", systemImage: "chevron.left.forwardslash.chevron.right", isOn: $store.showsMarkdown)
                 // Non-breaking and zero-width spaces from the web, which the find bar can't
-                // be given: shown, gone through one by one, or cleaned up all at once.
-                Menu("Invisible characters", systemImage: "paragraphsign") {
-                    Toggle("Show invisibles", isOn: $store.showsInvisibles)
-                    Button("Find next", systemImage: "arrow.down") {
-                        store.showsInvisibles = true
-                        session.findNextInvisibleCharacter()
+                // be given: shown, and then gone through one by one or cleaned up all at once.
+                // Not while reading, which never shows them.
+                if !session.isReading {
+                    Toggle("Show invisibles", systemImage: "paragraphsign", isOn: $store.showsInvisibles)
+                    if store.showsInvisibles {
+                        Button("Find next invisible", systemImage: "arrow.down") { session.findNextInvisibleCharacter() }
+                        Button("Clean up invisibles", systemImage: "sparkles") { session.cleanUpInvisibleCharacters() }
                     }
-                    Button("Clean up", systemImage: "sparkles") { session.cleanUpInvisibleCharacters() }
-                        .disabled(session.isReading)
                 }
                 // Otherwise in Properties, which the Markdown stands in for while it shows.
                 if store.showsMarkdown {
@@ -207,7 +206,7 @@ struct NoteScreen: View {
                 store.search.noteShowing = session.note.id
             }
             .onChange(of: store.showsMarkdown) { _, shows in session.showMarkdown(shows) }
-            .onChange(of: store.showsInvisibles) { _, shows in session.textView?.showsInvisibles = shows }
+            .onChange(of: store.showsInvisibles) { _, _ in session.showInvisibles() }
             .onChange(of: store.typography) { _, _ in session.applyReading() }
             .onChange(of: store.reader) { _, _ in session.applyReading() }
             // Bookmarked or not, here or on another device, or the note renamed.
@@ -821,7 +820,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             if isDownloading, !isShowingCopy, let copy = store.noteCopies.copy(of: note.id) {
                 isShowingCopy = true
                 textView.showsMarkdown = store.showsMarkdown
-                textView.showsInvisibles = store.showsInvisibles
+                showInvisibles()
                 header?.showsProperties = !store.showsMarkdown
                 textView.load(copy.text)
                 titleField?.text = note.title
@@ -852,7 +851,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             opensForReading = isReading
         }
         textView.showsMarkdown = store.showsMarkdown
-        textView.showsInvisibles = store.showsInvisibles
+        showInvisibles()
         header?.showsProperties = !store.showsMarkdown
         applyReading()
         textView.isEditable = !isReading
@@ -932,6 +931,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         textView.typography = isReading ? reader.typography : store.typography
         textView.isSerif = isReading && reader.isSerif
         textView.dividerLine = isReading ? ReaderNotes.marker : nil
+        showInvisibles()
         let margin: CGFloat = isReading ? reader.margin : 16
         updateEndRoom()
         if textView.textContainerInset.left != margin {
@@ -957,6 +957,10 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             updateProgress()
         }
     }
+
+    /// Marks the invisible characters, if they're to show: never while reading, whose menu
+    /// can't turn them off.
+    func showInvisibles() { textView?.showsInvisibles = store.showsInvisibles && !isReading }
 
     /// Edit: the note as any other, editable, the cursor at the top of what was showing.
     func edit() {
