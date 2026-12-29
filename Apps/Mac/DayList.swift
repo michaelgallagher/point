@@ -17,8 +17,11 @@ struct DateGroupLabel: View {
     private var isLarge: Bool { isMonth && label != SidebarRow.foundInTitles && label != SidebarRow.foundInText }
 
     var body: some View {
-        Text(label)
-            .lineLimit(1)
+        HStack(spacing: 6) {
+            if label == SidebarRow.bookmarked { BookmarkRibbon().accessibilityHidden(true) }
+            Text(label)
+                .lineLimit(1)
+        }
             .font((isLarge ? Font.body : .subheadline).weight(.semibold))
             // The grey of a list note's headings: `.secondary` is a paler one here.
             .foregroundStyle(isLarge ? AnyShapeStyle(Color(nsColor: .secondaryLabelColor)) : AnyShapeStyle(.secondary))
@@ -58,6 +61,15 @@ final class HeldHeading: NSView {
     private static let lineFade: CGFloat = 12
 
     override var isFlipped: Bool { true }
+
+    /// Over a folder's bookmarks, some of their band's colour, which the bar's wash pales.
+    private var isOverBookmarks = false { didSet { if isOverBookmarks != oldValue { needsDisplay = true } } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard isOverBookmarks else { return }
+        BookmarkLook.band.withAlphaComponent(BarEdgeScrollView.edgeWashOpacity).setFill()
+        bounds.fill(using: .sourceOver)
+    }
 
     init() {
         super.init(frame: .zero)
@@ -117,13 +129,14 @@ final class HeldHeading: NSView {
         // As much of the band as the next leaves room for.
         let room = low < headings.count ? min(height, place(headings[low])) : height
         guard room > 0 else { return letGo(scrollView) }
-        if superview !== scrollView { scrollView.addSubview(self) } // Over the blur.
+        if superview !== scrollView { scrollView.hold(self) }
         let bounds = scrollView.bounds
         // The line at its top is one device pixel, as the one at its foot is, and the bar's last:
         // where the line above the month was as it came up.
         let pixel = 1 / (scrollView.window?.backingScaleFactor ?? 2)
         set(self, NSRect(x: 0, y: scrollView.isFlipped ? inset - pixel : bounds.height - inset - room, width: bounds.width, height: room + pixel))
         set(line, NSRect(x: 0, y: 0, width: bounds.width, height: pixel))
+        isOverBookmarks = name == SidebarRow.bookmarked
         if label.rootView.label != name { label.rootView = DateGroupLabel(label: name, isMonth: true) }
         set(label, NSRect(x: SidebarTableView.rowInset, y: pixel + room - height, width: max(0, bounds.width - SidebarTableView.rowInset * 2), height: height))
         isHidden = false

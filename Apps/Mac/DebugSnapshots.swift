@@ -2373,6 +2373,7 @@ final class FrameLog: NSObject {
         }
         let row = table.rect(ofRow: table.selectedRow)
         Trace.mark("listkeys: row \(table.selectedRow) is \(row.minY - list.contentView.bounds.minY - list.contentInsets.top) below the bar, \(row.height) high")
+    case "bookmark": model.store.toggleBookmark(rest) // Bookmarks a note, or takes its bookmark off.
     case "sortday": model.sortByDay()
     case "dates": if let style = VaultModel.ListDateStyle(rawValue: rest) { model.listDateStyle = style }
     case "sort": if let sort = NoteSort(rawValue: rest) { model.sort = sort }
