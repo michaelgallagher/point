@@ -38,6 +38,9 @@ struct HomeScreen: View {
     @State private var folderProblem: String?
     /// The folder being moved, while choosing where to.
     @State private var movingFolder: String?
+    @State private var renamingFolder: String?
+    @State private var renamedFolder = ""
+    @State private var renameProblem: String?
     @State private var moveProblem: String?
     /// How many of the notes last opened home shows.
     static let recentOnHome = 5
@@ -75,6 +78,23 @@ struct HomeScreen: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(moveProblem ?? "")
+        }
+        .alert("Rename folder", isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } })) {
+            TextField("Name", text: $renamedFolder)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename", action: renameFolder)
+        } message: {
+            Text("Links to what’s in it will be updated.")
+        }
+        .alert("Couldn’t rename the folder", isPresented: Binding(get: { renameProblem != nil }, set: { if !$0 { renameProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(renameProblem ?? "")
+        }
+        .alert("Some things weren’t updated", isPresented: Binding(get: { store.folderProblem != nil }, set: { if !$0 { store.folderProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.folderProblem ?? "")
         }
         .sheet(isPresented: Binding(get: { movingFolder != nil }, set: { if !$0 { movingFolder = nil } })) {
             if let movingFolder {
@@ -278,6 +298,10 @@ struct HomeScreen: View {
         case .folder(let folder):
             FolderScreen(folder: folder).pageBar(add { createNote(in: folder) }, sorts: true) {
                 newFolderButton(in: folder)
+                Button("Rename folder", systemImage: "pencil") {
+                    renamedFolder = FolderTree.name(of: folder)
+                    renamingFolder = folder
+                }
                 Button("Move folder", systemImage: "folder") { movingFolder = folder }
                 HomePlaceButton(place: .folder(folder))
             }
@@ -307,13 +331,27 @@ struct HomeScreen: View {
     /// Moves a folder, and the page showing it with it.
     private func moveFolder(_ folder: String, into parent: String) {
         do {
-            let new = try store.moveFolder(folder, into: parent)
-            path = path.map { route in
-                guard case .folder(let open) = route, open == folder || open.hasPrefix(folder + "/") else { return route }
-                return .folder(new + open.dropFirst(folder.count))
-            }
+            follow(folder, to: try store.moveFolder(folder, into: parent))
         } catch {
             moveProblem = error.localizedDescription
+        }
+    }
+
+    /// Renames a folder, and the page showing it with it.
+    private func renameFolder() {
+        guard let folder = renamingFolder else { return }
+        renamingFolder = nil
+        do {
+            follow(folder, to: try store.renameFolder(folder, to: renamedFolder))
+        } catch {
+            renameProblem = error.localizedDescription
+        }
+    }
+
+    private func follow(_ folder: String, to new: String) {
+        path = path.map { route in
+            guard case .folder(let open) = route, open == folder || open.hasPrefix(folder + "/") else { return route }
+            return .folder(new + open.dropFirst(folder.count))
         }
     }
 
