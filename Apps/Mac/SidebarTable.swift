@@ -579,7 +579,7 @@ struct SidebarTable: NSViewRepresentable {
     }
 
     private var insets: NSEdgeInsets {
-        NSEdgeInsets(top: model.topBarHeight + topInset, left: 0, bottom: 0, right: 0)
+        NSEdgeInsets(top: model.topBarHeight + topInset, left: 0, bottom: 0, right: content != .places && model.showsPeopleLetters ? LetterScrubber.room : 0)
     }
 
     @MainActor
