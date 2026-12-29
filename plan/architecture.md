@@ -18,10 +18,10 @@ Point.xcodeproj
    │               tables, fuzzy title matching, tags, links, backlinks; per-device,
    │               stored outside the vault; incremental by modification time + hash
    ├─ EditorKit    the text view: AppKit on Mac, UIKit on iOS, sharing styling logic
-   └─ InsightKit   embeddings, related notes, tag suggestions, digests
-                   (only active on macOS 26 / iOS 26)
+   └─ ClipKit      turns a web page into a note
 ```
 
+- **InsightKit** was planned for embeddings and digests, and never started. Related notes and tag suggestions are in IndexKit instead. Whether M5 needs a package of its own is for [when it's explored](investigations.md).
 - **UI:** SwiftUI shell (split view on Mac, navigation stack on iPhone) with the editor wrapped from AppKit or UIKit.
 - **Minimum systems:** macOS 26 and iOS 26 (raised from macOS 13 on 17 November 2026; see `decisions.md`). Older code still uses `ObservableObject` and has `#available` checks and pre-26 fallbacks; they can go as the code they're in is touched.
 - **Text engine:** TextKit 1 (decided in M1). It is mature, and its glyph-generation hook hides Markdown markers cleanly while the text stays exactly as on disk.
