@@ -1328,6 +1328,15 @@ public final class BarEdgeScrollView: NSScrollView {
     public var heldHeight: CGFloat = 0 {
         didSet { if heldHeight != oldValue { tileEdge() } }
     }
+    /// Puts what's held in place: over the blur, and under the line at its foot, so any colour
+    /// it has doesn't cover the line.
+    public func hold(_ view: NSView) {
+        if edgeLine.superview === self {
+            addSubview(view, positioned: .below, relativeTo: edgeLine)
+        } else {
+            addSubview(view)
+        }
+    }
     /// How strong the line under what's held is, up to 1.
     public var heldLineOpacity: CGFloat = 1 {
         didSet { if heldLineOpacity != oldValue { updateEdge(animated: true) } }

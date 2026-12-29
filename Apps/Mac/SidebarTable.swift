@@ -358,17 +358,33 @@ extension VaultModel {
         }
         guard !isFiltering, !showsOnlyUnread else { return noteRows(notes) }
         // Its bookmarked notes first, under a heading of their own, and not again below.
-        if store.listsBookmarksFirst, case .folder = place, !store.bookmarks.isEmpty {
-            let bookmarks = Set(store.bookmarks), marked = notes.filter { bookmarks.contains($0.id) }
+        if listsBookmarksFirst {
+            let bookmarks = store.bookmarkedIDs, marked = notes.filter { bookmarks.contains($0.id) }
             if !marked.isEmpty {
                 let rest = notes.filter { !bookmarks.contains($0.id) }
                 let top = [SidebarRow.dateGroup(SidebarRow.bookmarked, first: marked[0].id)] + marked.map { .note($0.id) }
                 // (By date, the rest have headings already.)
                 let heading: [SidebarRow] = showsDays || rest.isEmpty ? [] : [.dateGroup(SidebarSection.notes.title, first: rest[0].id)]
-                return top + heading + (rest.isEmpty ? [] : foldingOlder(rest, look: look))
+                let below = heading + (rest.isEmpty ? [] : foldingOlder(rest, look: look))
+                // Their band goes a little below the last: to the line over the next heading, or
+                // with no heading next, over a gap of its own.
+                if case .dateGroup? = below.first { return top + below }
+                return top + [.dayBreak(first: SidebarRow.bookmarked)] + below
             }
         }
         return foldingOlder(notes, look: look)
+    }
+
+    /// Whether the list has a folder's bookmarked notes at its top, under Bookmarks (if it has any).
+    private var listsBookmarksFirst: Bool {
+        guard store.listsBookmarksFirst, case .folder = place, !store.bookmarks.isEmpty else { return false }
+        return !isFiltering && !showsOnlyUnread && filterText.words.isEmpty
+    }
+
+    /// The notes to mark as bookmarked, each on its row: not those under Bookmarks, nor in the
+    /// Bookmarks place, where they all are.
+    var notesMarkedBookmarked: Set<Note.ID> {
+        place == .bookmarks || listsBookmarksFirst ? [] : store.bookmarkedIDs
     }
 
     /// A place's notes' rows, its older ones folded away if it's set to.
@@ -595,7 +611,38 @@ struct SidebarTable: NSViewRepresentable {
         private func markDays() {
             showsDays = model.showsDays
             headingRows = holdsHeadings ? HeldHeading.rows(in: rows) : []
+            bandRows = Self.bandRows(in: rows)
             (table as? SidebarTableView)?.heldRoom = holdsHeadings ? model.sidebarDensity.heldHeadingHeight : 0
+        }
+
+        // MARK: The band behind a folder's bookmarks
+
+        /// The rows of a folder's bookmarks, listed first, with their heading; empty for none.
+        private var bandRows = 0..<0
+        private let band = BookmarkBand()
+
+        private static func bandRows(in rows: [SidebarRow]) -> Range<Int> {
+            guard case .dateGroup(SidebarRow.bookmarked, _)? = rows.first else { return 0..<0 }
+            var end = 1
+            while end < rows.count, case .note = rows[end] { end += 1 }
+            if end < rows.count, rows[end] == .dayBreak(first: SidebarRow.bookmarked) { end += 1 }
+            return 0..<end
+        }
+
+        /// Puts the band behind its rows as they are now, or takes it away.
+        func placeBand() {
+            guard let table, !bandRows.isEmpty, bandRows.upperBound <= table.numberOfRows else { return band.removeFromSuperview() }
+            // Beneath every row, which the table adds above what it has.
+            if band.superview !== table { table.addSubview(band, positioned: .below, relativeTo: nil) }
+            let top = table.rect(ofRow: 0).minY
+            var bottom = table.rect(ofRow: bandRows.upperBound - 1).maxY
+            // Down to the next heading's line, and over it.
+            if dividesAbove(bandRows.upperBound) { bottom += Self.groupLineRoom }
+            let frame = NSRect(x: 0, y: top, width: table.bounds.width, height: bottom - top)
+            if band.frame != frame {
+                band.frame = frame
+                band.needsDisplay = true
+            }
         }
 
         /// Whether the headings are held at the top: months, or people's letters.
@@ -658,6 +705,7 @@ struct SidebarTable: NSViewRepresentable {
 
         /// Titles wrap to the column's width, so a new width can change rows' heights.
         func widthChanged() {
+            defer { placeBand() }
             guard let table, wrapsTitles, abs(table.bounds.width - measuredWidth) > 0.5 else { return }
             let notes = IndexSet(rows.indices.filter { if case .note = rows[$0] { true } else { false } })
             shownHeights = measuredHeights(in: table)
@@ -682,7 +730,7 @@ struct SidebarTable: NSViewRepresentable {
                 ForEach(0..<min(count, rows.count), id: \.self) { row in
                     SidebarRowView(row: self.rows[row], model: self.model, collapsed: inputs.collapsed, expanded: inputs.expanded, wrapsTitles: self.wrapsTitles,
                                    rowWidth: width, dividesAbove: self.dividesAbove(row), showsDays: self.showsDays,
-                                   showsLetters: self.showsLetters)
+                                   showsLetters: self.showsLetters, isMarkedBookmarked: self.isMarkedBookmarked(row), isAfterBand: self.isAfterBand(row))
                         .frame(width: width, height: table.rect(ofRow: row).height)
                         .background(table.selectedRow == row ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
                 }
@@ -702,7 +750,10 @@ struct SidebarTable: NSViewRepresentable {
         /// going deeper, from the left when going back up.
         func update(animated: Bool) {
             guard let table else { return }
-            defer { holdHeading() }
+            defer {
+                placeBand()
+                holdHeading()
+            }
             watchFocus(in: table.window)
             today = Calendar.current.startOfDay(for: Date())
             // Read once (each is worked out from a saved string), for the rows and their cells.
@@ -758,12 +809,12 @@ struct SidebarTable: NSViewRepresentable {
                 // rather than the whole list being made again at once.
                 Trace.mark("sidebar folding: \(folding.range) of \(newRows.count) rows")
                 rows = newRows
-                let context = heightContext(for: table), lines = secondLines()
+                let context = heightContext(for: table), lines = secondLines(), marked = model.notesMarkedBookmarked
                 NSAnimationContext.runAnimationGroup { animation in
                     animation.duration = animated && !Motion.isReduced ? 0.2 : 0
                     switch folding {
                     case .inserted(let range):
-                        shownHeights.insert(contentsOf: range.map { measuredHeight(ofRow: $0, in: table, context, secondLines: lines) }, at: range.lowerBound)
+                        shownHeights.insert(contentsOf: range.map { measuredHeight(ofRow: $0, in: table, context, secondLines: lines, marked: marked) }, at: range.lowerBound)
                         table.insertRows(at: IndexSet(integersIn: range), withAnimation: animated && !Motion.isReduced ? [.slideDown, .effectFade] : [])
                     case .removed(let range):
                         shownHeights.removeSubrange(range)
@@ -888,7 +939,7 @@ struct SidebarTable: NSViewRepresentable {
 
         /// The rows' heights, as measured for the rows now shown (see `shownHeights`).
         func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
-            shownHeights[safe: row] ?? measuredHeight(ofRow: row, in: tableView, heightContext(for: tableView), secondLines: secondLines())
+            shownHeights[safe: row] ?? measuredHeight(ofRow: row, in: tableView, heightContext(for: tableView), secondLines: secondLines(), marked: model.notesMarkedBookmarked)
         }
 
         /// Whether a note has a line under its title (its day, its kind's detail, or tags), as
@@ -939,7 +990,7 @@ struct SidebarTable: NSViewRepresentable {
         private func heightInputs(for tableView: NSTableView) -> HeightInputs {
             HeightInputs(version: model.store.listVersion, width: tableView.bounds.width, wraps: wrapsTitles,
                          density: model.sidebarDensity, dateStyle: model.listDateStyle, sort: model.sort,
-                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today, days: [model.showsDays, model.sortsByDay], words: wordsStamp)
+                         listDate: model.listDate, showsTags: model.showsTagsInList, day: today, days: [model.showsDays, model.sortsByDay], words: wordsStamp, marked: model.notesMarkedBookmarked)
         }
 
         /// Every row's height, for the rows as they are now. A note's is looked up, while
@@ -950,6 +1001,8 @@ struct SidebarTable: NSViewRepresentable {
             // height is kept, with that line and without.)
             var inputs = heightInputs(for: tableView)
             inputs.words = ""
+            // (Nor for a ribbon: the few notes with a bookmark are left out of what's kept.)
+            inputs.marked = []
             if inputs != noteHeightsInputs {
                 noteHeights = [:]
                 mentionHeights = [:]
@@ -957,11 +1010,14 @@ struct SidebarTable: NSViewRepresentable {
                 noteHeightsInputs = inputs
             }
             let context = heightContext(for: tableView), secondLines = secondLines(), mentions = model.showsMentions
+            let marked = model.notesMarkedBookmarked, bookmarked = model.store.bookmarkedIDs
             return rows.indices.map { row in
-                guard case .note(let id) = rows[row] else { return measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines) }
+                guard case .note(let id) = rows[row], !bookmarked.contains(id) else {
+                    return measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines, marked: marked)
+                }
                 let isMention = mentions(id)
                 if let known = isMention ? mentionHeights[id] : noteHeights[id] { return known }
-                let height = measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines)
+                let height = measuredHeight(ofRow: row, in: tableView, context, secondLines: secondLines, marked: marked)
                 if isMention { mentionHeights[id] = height } else { noteHeights[id] = height }
                 return height
             }
@@ -973,7 +1029,7 @@ struct SidebarTable: NSViewRepresentable {
         private var noteHeightsInputs: HeightInputs?
 
         private func measuredHeight(ofRow index: Int, in tableView: NSTableView, _ context: HeightContext,
-                                    secondLines hasSecondLine: (Note.ID) -> Bool) -> CGFloat {
+                                    secondLines hasSecondLine: (Note.ID) -> Bool, marked: Set<Note.ID>) -> CGFloat {
             let density = context.density
             func row(places: Bool) -> CGFloat { context.look.rowHeight(places: places, density: density) }
             switch rows[index] {
@@ -994,9 +1050,9 @@ struct SidebarTable: NSViewRepresentable {
                 let hasTags = hasSecondLine(id)
                 guard let note = model.note(id) else { return Self.noteHeight(hasTags: hasTags, density: density) }
                 let key = RowHeight(title: note.title, modified: note.modified, created: note.created, isDownloaded: note.isDownloaded,
-                                    hasTags: hasTags, context: context)
+                                    hasTags: hasTags, isMarked: marked.contains(id), context: context)
                 if let known = rowHeights[id], known.key == key { return known.height }
-                let height = Self.noteHeight(hasTags: hasTags, density: density) + (context.wraps ? extraTitleHeight(note, in: tableView) : 0)
+                let height = Self.noteHeight(hasTags: hasTags, density: density) + (context.wraps ? extraTitleHeight(note, isMarked: key.isMarked, in: tableView) : 0)
                 rowHeights[id] = (key, height)
                 return height
             }
@@ -1087,6 +1143,7 @@ struct SidebarTable: NSViewRepresentable {
             let created: Date
             let isDownloaded: Bool
             let hasTags: Bool
+            let isMarked: Bool
             let context: HeightContext
         }
         private struct HeightInputs: Equatable {
@@ -1101,6 +1158,8 @@ struct SidebarTable: NSViewRepresentable {
             let day: Date
             let days: [Bool]
             var words: String
+            /// The notes with a ribbon on their rows, which leaves their titles less room.
+            var marked: Set<Note.ID>
         }
         private var shownHeightInputs: HeightInputs?
         /// What a row's view is handed by the table, beyond its row and the model it watches
@@ -1115,10 +1174,10 @@ struct SidebarTable: NSViewRepresentable {
         private var today = Calendar.current.startOfDay(for: Date())
 
         /// How much more than one line a note's title takes, wrapped.
-        private func extraTitleHeight(_ note: Note, in tableView: NSTableView) -> CGFloat {
+        private func extraTitleHeight(_ note: Note, isMarked: Bool, in tableView: NSTableView) -> CGFloat {
             guard wrapsTitles else { return 0 }
             measuredWidth = tableView.bounds.width
-            let width = SidebarNoteRow.titleWidth(of: note, model: model, showsDays: showsDays, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2)
+            let width = SidebarNoteRow.titleWidth(of: note, model: model, showsDays: showsDays, isMarkedBookmarked: isMarked, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2)
             let measure = TitleMeasure(title: note.title, width: width)
             if let extra = titleExtras[measure] { return extra }
             let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
@@ -1207,18 +1266,27 @@ struct SidebarTable: NSViewRepresentable {
             let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
             cell.show(SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded,
                                      wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
-                                     dividesAbove: dividesAbove(row), showsDays: showsDays, showsLetters: showsLetters))
+                                     dividesAbove: dividesAbove(row), showsDays: showsDays, showsLetters: showsLetters,
+                                     isMarkedBookmarked: isMarkedBookmarked(row), isAfterBand: isAfterBand(row)))
             return cell
         }
 
         /// Whether a date's label has a line above it, to part its notes from the group before:
         /// only after another group's notes, not at the top of the list or under a label.
         private func dividesAbove(_ row: Int) -> Bool {
-            guard case .dateGroup = rows[row], row > 0 else { return false }
+            guard row > 0, row < rows.count, case .dateGroup = rows[row] else { return false }
             switch rows[row - 1] {
             case .note, .person: return true
             default: return false
             }
+        }
+
+        /// The heading after a folder's bookmarks: the foot of their band is the line above it.
+        private func isAfterBand(_ row: Int) -> Bool { !bandRows.isEmpty && row == bandRows.upperBound }
+
+        private func isMarkedBookmarked(_ row: Int) -> Bool {
+            guard case .note(let id) = rows[row] else { return false }
+            return model.notesMarkedBookmarked.contains(id)
         }
 
         /// The room above a date's label taken by its line.
@@ -1961,6 +2029,10 @@ struct SidebarRowView: View {
     var showsDays = false
     /// Whether people are under their letters.
     var showsLetters = false
+    /// A note with a ribbon at its end, being bookmarked.
+    var isMarkedBookmarked = false
+    /// A heading just below the band behind a folder's bookmarks.
+    var isAfterBand = false
     private var holdsHeadings: Bool { showsDays || showsLetters }
     /// Where a tag's arrow is: each level's under the name of what it's in.
     static func topicArrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * 14 }
@@ -2101,7 +2173,9 @@ struct SidebarRowView: View {
                 // A line at the top, parting this group from the one before, a little below
                 // the last note so it doesn't crowd it.
                 .overlay(alignment: .top) {
-                    if dividesAbove, holdsHeadings {
+                    if isAfterBand {
+                        // The foot of the band is its line.
+                    } else if dividesAbove, holdsHeadings {
                         MonthLine().padding(.horizontal, -SidebarTableView.rowInset)
                     } else if dividesAbove {
                         Divider()
@@ -2186,7 +2260,8 @@ struct SidebarRowView: View {
         case .note(let id):
             // By its ID, not by going through every note (rows are drawn again and again).
             if let note = model.store.notesByID[id] {
-                SidebarNoteRow(note: note, model: model, wrapsTitle: wrapsTitles, rowWidth: rowWidth, isEmphasized: isEmphasized, showsDays: showsDays)
+                SidebarNoteRow(note: note, model: model, wrapsTitle: wrapsTitles, rowWidth: rowWidth, isEmphasized: isEmphasized, showsDays: showsDays,
+                               isMarkedBookmarked: isMarkedBookmarked)
             }
         case .image(let path):
             if let image = model.store.image(path) {
@@ -2317,6 +2392,8 @@ struct SidebarNoteRow: View {
     var isEmphasized = false
     /// Whether the list is by day, under months.
     var showsDays = false
+    /// With a ribbon at its end.
+    var isMarkedBookmarked = false
 
     /// Between a wrapped title's lines: the system's own spacing was too tight to read.
     static let wrappedLineSpacing: CGFloat = 3
@@ -2364,10 +2441,11 @@ struct SidebarNoteRow: View {
     @MainActor private static var dateWidths: [String: CGFloat] = [:]
 
     /// The room a row `rowWidth` wide leaves its title.
-    @MainActor static func titleWidth(of note: Note, model: VaultModel, showsDays: Bool, rowWidth: CGFloat) -> CGFloat {
+    @MainActor static func titleWidth(of note: Note, model: VaultModel, showsDays: Bool, isMarkedBookmarked: Bool, rowWidth: CGFloat) -> CGFloat {
         let row = SidebarNoteRow(note: note, model: model, showsDays: showsDays)
         var width = rowWidth - padding * 2 - row.indent
         if !note.isDownloaded { width -= iCloudWidth + spacing }
+        if isMarkedBookmarked { width -= BookmarkRibbon.width + spacing }
         switch row.listMark {
         case .symbol: width -= listSymbolWidth + spacing
         case .label: width -= listLabelWidth + spacing
@@ -2406,7 +2484,7 @@ struct SidebarNoteRow: View {
                     .lineSpacing(wrapsTitle ? Self.wrappedLineSpacing : 0)
                     .fixedSize(horizontal: false, vertical: wrapsTitle)
                     // Broken at the width the row's height was measured for.
-                    .frame(width: wrapsTitle ? rowWidth.map { Self.titleWidth(of: note, model: model, showsDays: showsDays, rowWidth: $0) } : nil, alignment: .leading)
+                    .frame(width: wrapsTitle ? rowWidth.map { Self.titleWidth(of: note, model: model, showsDays: showsDays, isMarkedBookmarked: isMarkedBookmarked, rowWidth: $0) } : nil, alignment: .leading)
                 Spacer(minLength: 4)
                 if !note.isDownloaded {
                     Image(systemName: "icloud.and.arrow.down")
@@ -2430,6 +2508,12 @@ struct SidebarNoteRow: View {
                         // baseline, the smaller text and its shading sat low.
                         .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + Self.listLabelLift }
                         .help("A list")
+                }
+                // Before the date, so the dates stay lined up.
+                if isMarkedBookmarked {
+                    BookmarkRibbon(isEmphasized: isEmphasized)
+                        .help("Bookmarked")
+                        .accessibilityLabel("Bookmarked")
                 }
                 if showsDate {
                     Text(dateLabel)

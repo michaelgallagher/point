@@ -2665,14 +2665,16 @@ final class VaultStore: ObservableObject {
     /// Notes bookmarked, in their order: Obsidian's bookmarks (`.obsidian/bookmarks.json`), so
     /// the iPhone (and Obsidian) have the same ones. Kept by path, so a bookmark to a note moved
     /// outside Point (or deleted) is simply not listed.
-    @Published private(set) var bookmarks: [Note.ID] = []
+    @Published private(set) var bookmarks: [Note.ID] = [] { didSet { bookmarkedIDs = Set(bookmarks) } }
+    /// The same, for asking of many notes.
+    private(set) var bookmarkedIDs: Set<Note.ID> = []
 
     /// The bookmarked notes that exist.
     var bookmarkedNotes: [Note] {
         bookmarks.compactMap { notesByID[$0] }
     }
 
-    func isBookmarked(_ id: Note.ID) -> Bool { bookmarks.contains(id) }
+    func isBookmarked(_ id: Note.ID) -> Bool { bookmarkedIDs.contains(id) }
 
     func toggleBookmark(_ id: Note.ID) {
         guard let root else { return }
