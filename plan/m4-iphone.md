@@ -399,7 +399,7 @@ From a conversation with Mike about keeping Point clear and focused. The phone i
 
 - Home: Mike isn't convinced by it yet.
 - Reader mode's menus aren't quite right. One idea: an Aa button in the top bar, with the reading actions together at the top of the menu.
-- People worked out once for both apps: see [Refining Point](refining.md), under People. The Mac could use `SpecialFolders` too.
+- The Mac could use `SpecialFolders` too.
 - A field to find a tag.
 
 ## Decided (27 October 2026)

@@ -85,7 +85,7 @@ See below.
 ## Order
 1. The day from the file name, in filters, lists, sorting and recall. **Built 24 December, for the Mac and iPhone; Mike to try.** It's in the index only. "Date is not set" still finds these notes, as it's about what the note says. Sorting by any property is also much faster (150 ms down to about 3 on 1,250 meetings).
 2. People offered from the title. **Built 25 December, on the Mac; Mike to try.** Only for types of note that mostly have people, and only while a note has none. First names count when one person has them and they're written with a capital. Last time's people aren't offered yet.
-3. Last met and written in. Meetings by date was built without them (28 December), so they're steps of their own: last met once [people are worked out in one place](refining.md), written in with Sources in [Designed views](designed-views.md).
+3. Last met and written in. Meetings by date was built without them (28 December), so they're steps of their own: last met, now [people are worked out in one place](refining.md), written in with Sources in [Designed views](designed-views.md).
 4. A property's page, then Fill in.
 5. The editor for types.
 

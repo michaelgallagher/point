@@ -14,7 +14,7 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 | 4 | One column | `one-column` | **Shelved 24 December.** An experiment, not to be merged |
 | 5 | Search that lands, and small fixes | `small-fixes` | Independent, and quick to judge |
 | 6 | Tags on the iPhone | `iphone-tags` | After the Mac's design has settled |
-| 7 | Ticking nested tags in a filter | | Small, and changes what filters do. After people are worked out once (under piece 4) |
+| 7 | Ticking nested tags in a filter | | Small, and changes what filters do. Next, now people are worked out once (under piece 4) |
 
 **Sketches for piece 4 can start while piece 3 is being built.** They don't touch the same code.
 
@@ -97,17 +97,15 @@ The branch `one-column` keeps what was built, unmerged: a pale tint, one left ed
 - [ ] What's plainly no one's name (organisations, websites) is in its own section after the people, which folds.
 - [ ] Filtered, the count is of people ("3 of 40 people"), not notes.
 
-**People, worked out once** (to do; Mike, 29 December). The Mac's and the iPhone's People were built at the same time, so who counts as a person is worked out in more than one place:
-- the iPhone's `VaultPeople` (IndexKit);
-- the Mac's sidebar and pages, in `VaultStore.refreshTopics`, which `PeopleIndex` (IndexKit) then puts in order;
-- the Mac's `VaultStore.people`, for suggesting names as they're typed, which goes by the people folder and the properties for people instead.
+**People, worked out once** (built 29 December, for Mike to try). `VaultPeople` (IndexKit) says who the people are and which notes are with or by each; `PeopleIndex` puts them in order. Both apps read those, for the list, someone's page, links to them, and who's suggested. Before, the Mac had its own rules in three places and the iPhone in two.
+- [x] The two sets of rules compared on a copy of the real vault's index: the same names on both. The Mac counted a template as a meeting, and now doesn't.
+- [ ] On the Mac, someone's page has the notes that name them by another of their names (`aliases`), as the iPhone's does.
+- [ ] The iPhone sorts People by name, surname or most mentioned, from the button at the top right, with "Organisations and others" in its own section, which folds.
+- [ ] Suggestions while typing are the same people as the list: `@` in a note's text, and `people`, `author` and `authors` in its properties. Those named most in that property come first; organisations are only offered as authors. `@` used to offer only people with a note of their own.
+- [ ] A person's tab, open from last time, shows their note if one's been made since on another device. It showed an empty page; what was typed there never replaced the note, and was kept as a draft.
+- [x] No slower: on a large vault and one ten times its size, the work after a save takes as long as before, off the main thread.
 
-They differ already. The iPhone counts someone's other names (`aliases`) as the same person, leaves out templates, and uses whatever the vault calls its kind for people; the Mac's list does none of these. The Mac sorts by mentions, name or surname and puts what's plainly no one's name apart; the iPhone sorts by name only.
-- [ ] Compare the two lists on the real vault first, to see who's on one and not the other.
-- [ ] One type in IndexKit, tested, says who the people are and which notes are with or by each. `VaultPeople` is the place to start, with `PeopleIndex` for the order.
-- [ ] The Mac's sidebar and pages use it, then the iPhone gets the Mac's sorting and its section for organisations.
-- [ ] Suggestions while typing: decide whether they should be the same people, and say why if not.
-- [ ] No slower than now, on a big vault, on either.
+Properties of the person type with other names (`attendees`) are suggested for, but don't count towards who's on the list.
 
 ## 5. Search that lands, and small fixes
 

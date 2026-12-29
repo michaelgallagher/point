@@ -20,18 +20,17 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 - **The Mac, 26 to 29 December:** a lighter look ([Lightness](plan/lightness.md)), properties as a card that folds ([Properties](plan/properties.md)), notes under months, People sorted three ways, a template for each folder, and tables on a tag's page.
 - **The iPhone, 29 December:** a new Home, tags as a sorted tree, and pages for people ([M4](plan/m4-iphone.md)). Home and the reader's menus aren't settled.
 
-**In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: people worked out once, nested tags in a filter, and VoiceOver below a note's text.
+**In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: nested tags in a filter, and VoiceOver below a note's text.
 
 ## Next, in the order suggested
 
 *Agreed 25 December, updated 29 December.*
 
 1. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
-2. **People, worked out once:** the Mac and the iPhone each have their own code for who the people are, and they differ ([Refining Point](plan/refining.md), under People). First, compare the two lists on the real vault.
-3. **Nested tags in a filter:** ticking a tag inside a ticked one narrows to it ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
-4. **Finish refining:** VoiceOver below a note's text.
+2. **Nested tags in a filter:** ticking a tag inside a ticked one narrows to it ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
+3. **Finish refining:** VoiceOver below a note's text.
 
-**Done:** meetings by date, on the Mac (28 December): sorted by the day they're about, under months ([decisions](plan/decisions.md)). Two ideas that went with it are separate, for later: **"last met"** for a person, once people are worked out in one place, and **Sources by date,** unread first ([Designed views](plan/designed-views.md)).
+**Done:** people, worked out once for both apps (29 December, for Mike to try; [Refining Point](plan/refining.md), under People). Meetings by date, on the Mac (28 December): sorted by the day they're about, under months ([decisions](plan/decisions.md)). Two ideas that went with it are separate, for later: **"last met"** for a person, which can be built now people are worked out in one place, and **Sources by date,** unread first ([Designed views](plan/designed-views.md)).
 
 Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix what turns up.
 
