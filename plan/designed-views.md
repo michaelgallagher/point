@@ -1,6 +1,6 @@
 # Designed views for each type of note
 
-*23–24 December 2026. Ideas and a proposed order, to come back to; nothing here is started. Topics and people come first, in [folders and filters](folders-and-filters.md). Part of [the plan](../PLAN.md).*
+*23–24 December 2026. Ideas and a proposed order, to come back to. Updated 29 December: meetings by date is built, on the Mac; nothing else here is started. Topics and people come first, in [folders and filters](folders-and-filters.md). Part of [the plan](../PLAN.md).*
 
 **The question.** How far is Point being made to suit one person, and could anyone else use it? Is it becoming opinionated about types of note, and is that the point of it? Should the views be something another person could configure?
 
@@ -34,8 +34,8 @@
 - **Left as plain lists:** small folders (recipes, travel, personal), where a special view would be bloat, and a notebook of loose thinking, whose point is having no structure.
 
 ## Steps, after topics and people
-1. Sketch Meetings, with the awkward cases: no people, no date, ten people, several in a day, a narrow window. **Sketched 25 December,** two ways, for Mike to choose: a heading for each day, or days down the side under months. Suggested: days down the side, as it's shorter and dates are easier to run an eye down.
-2. Build "by date" once, for Meetings, then reuse it for Sources. It has to stay instant with well over a thousand rows.
+1. Sketch Meetings, with the awkward cases: no people, no date, ten people, several in a day, a narrow window. **Sketched 25 December,** two ways, for Mike to choose: a heading for each day, or days down the side under months. Suggested: days down the side, as it's shorter and dates are easier to run an eye down. **Settled 28 December** as neither: months that stay at the top, with a little space between days. Days down the side were tried and dropped, as they repeated the title and took its room ([decisions](decisions.md)).
+2. Build "by date" once, for Meetings, then reuse it for Sources. It has to stay instant with well over a thousand rows. **Built 28 December, on the Mac,** for every list with its dates in groups, not only Meetings. The iPhone keeps the old headings. Not started: Sources, unread first.
 3. Sketch and build "by stage", for Blog.
 4. Let a type choose its shape, once all four have proved themselves.
 5. Then decide on Projects, Journal and the iPhone.
@@ -48,5 +48,5 @@ Use each for a week before starting the next.
 - **Tidying dressed up as design.** A view that only works after a clean-up isn't ready for anyone else.
 
 ## Open questions
-1. Is Meetings the right one to do next?
+1. ~~Is Meetings the right one to do next?~~ Yes, and it's built (28 December).
 2. Is Point for other people one day? If so, watch one person with a messy vault for their first hour.

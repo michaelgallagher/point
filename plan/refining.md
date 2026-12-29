@@ -1,6 +1,6 @@
 # Refining Point
 
-*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Updated 25 December: pieces 1 to 3, 6 and most of 5 are built, for Mike to try; piece 4 is shelved. Part of [the plan](../PLAN.md).*
+*24 December 2026. Agreed as the next stretch of work, to go through a piece at a time. Updated 25 December: pieces 1 to 3, 6 and most of 5 are built, for Mike to try; piece 4 is shelved. Updated 29 December: what's next, and in what order, is in the plan. Part of [the plan](../PLAN.md).*
 
 Brings together Mike's notes of 24 December on tags, properties and the sidebar; [the fixes from Unsung](unsung-fixes.md); and what was left over from [folders and filters](folders-and-filters.md).
 
@@ -14,7 +14,7 @@ Brings together Mike's notes of 24 December on tags, properties and the sidebar;
 | 4 | One column | `one-column` | **Shelved 24 December.** An experiment, not to be merged |
 | 5 | Search that lands, and small fixes | `small-fixes` | Independent, and quick to judge |
 | 6 | Tags on the iPhone | `iphone-tags` | After the Mac's design has settled |
-| 7 | Ticking nested tags in a filter | | Next. Small, and changes what filters do |
+| 7 | Ticking nested tags in a filter | | Small, and changes what filters do. After people are worked out once (under piece 4) |
 
 **Sketches for piece 4 can start while piece 3 is being built.** They don't touch the same code.
 

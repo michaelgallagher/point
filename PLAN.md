@@ -4,7 +4,7 @@ A simple, fast, native Markdown notes app for Mac and iPhone that feels like App
 
 The plan is in several documents, in [`plan/`](plan/). This page says where things stand and what's in each.
 
-## Where things stand (25 December 2026)
+## Where things stand (29 December 2026)
 
 **Point is the daily notes app on both devices:** the Mac on the real vault since 29 October, the iPhone since 11 November. Everything in use is on `main`; what isn't merged is experiments ([below](#branches-not-merged)).
 
@@ -17,17 +17,21 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 - **Polish, 24 and 25 December:** see [Refining Point](plan/refining.md#polish-24-and-25-december).
 
 - **Tags on the iPhone, people offered from a title, and a daily copy of the vault,** built 25 December, for Mike to try.
+- **The Mac, 26 to 29 December:** a lighter look ([Lightness](plan/lightness.md)), properties as a card that folds ([Properties](plan/properties.md)), notes under months, People sorted three ways, a template for each folder, and tables on a tag's page.
+- **The iPhone, 29 December:** a new Home, tags as a sorted tree, and pages for people ([M4](plan/m4-iphone.md)). Home and the reader's menus aren't settled.
 
-**In progress:** [Refining Point](plan/refining.md). Its pieces are built and waiting for Mike to try them, bar one left to build: VoiceOver below a note's text.
+**In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: people worked out once, nested tags in a filter, and VoiceOver below a note's text.
 
 ## Next, in the order suggested
 
-*Agreed 25 December.*
+*Agreed 25 December, updated 29 December.*
 
-1. **Meetings by date** ([Designed views](plan/designed-views.md)): sketched 25 December, for Mike to choose between day headings and days down the side. Then build it, with "last met" from the metadata plan, and the same shape for Sources.
-2. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
-3. **Finish refining:** VoiceOver below a note's text.
-4. **People, worked out once:** the Mac and the iPhone each have their own code for who the people are, and they differ ([Refining Point](plan/refining.md), under People).
+1. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
+2. **People, worked out once:** the Mac and the iPhone each have their own code for who the people are, and they differ ([Refining Point](plan/refining.md), under People). First, compare the two lists on the real vault.
+3. **Nested tags in a filter:** ticking a tag inside a ticked one narrows to it ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
+4. **Finish refining:** VoiceOver below a note's text.
+
+**Done:** meetings by date, on the Mac (28 December): sorted by the day they're about, under months ([decisions](plan/decisions.md)). Two ideas that went with it are separate, for later: **"last met"** for a person, once people are worked out in one place, and **Sources by date,** unread first ([Designed views](plan/designed-views.md)).
 
 Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix what turns up.
 
@@ -41,7 +45,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To decide, soon:** the paid developer account. On the free one, the iPhone build of 25 December stops opening around 1 January. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
+**To decide, soon:** the paid developer account. On the free one, the iPhone build of 29 December stops opening on 2 January, at about 10pm. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
 
 **Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
@@ -63,7 +67,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [What Point can learn from Unsung](plan/unsung.md) (24 December): ideas from Marcin Wichary's blog, and [the fixes](plan/unsung-fixes.md) that came of it, all built.
 - [Folders and filters](plan/folders-and-filters.md) (22 to 24 December, built): folders with filters in place of collections, the header, the margin, the palette, and topics becoming tags.
 - [Collections and the margin](plan/collections-and-margin.md) (21 December; the margin is built, collections gave way to folders and filters): a new shape for the Mac app. Collections replace folders as the places you go, and Point writes the properties that put notes in them; each note has a margin showing what Point knows (last time, what's still open); the layout collapses in three widths, tunable in the Debug menu.
-- [Designed views for each type of note](plan/designed-views.md) (24 December, ideas, not started): how opinionated Point is about types of note, whether views should be configurable, and four shapes (nested, A to Z, by date, by stage) that types could share.
+- [Designed views for each type of note](plan/designed-views.md) (24 December, ideas; meetings by date is built): how opinionated Point is about types of note, whether views should be configurable, and four shapes (nested, A to Z, by date, by stage) that types could share.
 - [Editing lists on the iPhone](plan/iphone-list-editing.md) (20 November, built): a list note's or a `list` block's filters, sort and columns changed on the phone, in a sheet, written as one undoable edit.
 - [Slash commands](plan/slash-commands.md) (20 November, built): typing `/` opens a menu at the cursor, on the Mac and the iPhone, of things to put in (a list, table, callout, date, link…); and fences close themselves on Return.
 - [Lists written in a note](plan/inline-lists.md) (20 November, built): a ```` ```list ```` block partway through a note, holding a list's filters, shown as its table; the first 10 rows, then Show all unfolding in place.
