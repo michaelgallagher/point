@@ -6,7 +6,10 @@ import VaultKit
 /// Where the app can go: a note, or one of the lists of notes.
 enum Route: Hashable {
     case note(Note.ID)
-    case notes, bookmarks, recent, folders, tags, types
+    case notes, bookmarks, recent, tags, types
+    /// Everyone the notes name, and one of them.
+    case people
+    case person(String)
     /// Every list note.
     case lists
     /// A kind's notes: those whose `type` is its name.
@@ -16,10 +19,9 @@ enum Route: Hashable {
     case deleted
 }
 
-/// Home, for writing first and browsing when needed: a panel of Folders, Tags and Bookmarks,
-/// each a page of its own; Favourites, if any; then the notes last opened on this phone.
-/// Settings at the top right. Along the bottom: New note (blue), the search field and the
-/// actions. Every other list has Sort (where it can be sorted) in New note's place.
+/// Home: tiles of the places chosen for it, the notes last opened on this phone, then every
+/// place, in the order of the Mac's sidebar. Settings at the top right. Along the bottom: the
+/// search field, and New note. Every other list has Sort (where it can be sorted) at the top.
 struct HomeScreen: View {
     @EnvironmentObject private var store: PhoneStore
     @ObservedObject private var quickActions = QuickActions.shared
@@ -27,6 +29,7 @@ struct HomeScreen: View {
     /// The note just made with New Note, which opens with the cursor in its title.
     @State private var newNote: Note.ID?
     @State private var showsSettings = false
+    @State private var editsPlaces = false
     /// Whether the note being worked on has had its chance to reopen, once, at launch.
     @State private var hasResumed = false
     /// New Folder: where it goes ("" for the top level), and the name being typed.
@@ -37,7 +40,7 @@ struct HomeScreen: View {
     @State private var movingFolder: String?
     @State private var moveProblem: String?
     /// How many of the notes last opened home shows.
-    static let recentOnHome = 10
+    static let recentOnHome = 5
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -124,6 +127,14 @@ struct HomeScreen: View {
             Button("OK", role: .cancel) {}
         }
         .sheet(isPresented: $showsSettings) { SettingsScreen().environmentObject(store) }
+        .sheet(isPresented: $editsPlaces) {
+            NavigationStack {
+                HomePlacesEditor().toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { editsPlaces = false } }
+                }
+            }
+            .environmentObject(store)
+        }
         .onChange(of: quickActions.newNoteRequests) { _, _ in if quickActions.takeNewNote() { quickNote() } }
         // A note made from a list's "New book": opened as a new note is, its title to type.
         .onChange(of: store.openNewNote) { _, id in
@@ -160,6 +171,10 @@ struct HomeScreen: View {
             // place of the note being worked on.
             // `-PhoneOpenTag design`, that tag's page; `-PhoneOpenTag ""`, the list of them.
             if let tag = UserDefaults.standard.string(forKey: "PhoneOpenTag"), path.isEmpty, !notes.isEmpty { path = tag.isEmpty ? [.tags] : [.tags, .tag(tag)] }
+            // `-PhoneOpenFolder Work`, that folder's page.
+            if let folder = UserDefaults.standard.string(forKey: "PhoneOpenFolder"), path.isEmpty, !notes.isEmpty { path = [.folder(folder)] }
+            // `-PhoneOpenPerson "Sam Lee"`, that person's page; `-PhoneOpenPerson ""`, the list of them.
+            if let person = UserDefaults.standard.string(forKey: "PhoneOpenPerson"), path.isEmpty, !notes.isEmpty { path = person.isEmpty ? [.people] : [.people, .person(person)] }
             if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path != [.note(id)], notes.contains(where: { $0.id == id }) {
                 path = [.note(id)]
             }
@@ -182,21 +197,14 @@ struct HomeScreen: View {
 
     private var home: some View {
         List {
-            Section {
-                HomePanel(open: { path.append($0) })
-                    // Which notes are lists, for its Lists and to mark them, and how many notes
-                    // are of each kind: again as the index changes.
-                    .task(id: store.indexUpdates) {
-                        await store.loadLists()
-                        if !store.homeKinds.isEmpty { await store.loadPropertyValues() }
-                    }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+            let places = store.homePlaces
+            if !places.isEmpty {
+                Section {
+                    HomeTiles(places: places, open: { path.append($0.route) }, edit: { editsPlaces = true })
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
             }
-            // (Those in the tree with no notes yet are there too.)
-            let tagCounts = store.arrangesTags ? Dictionary(store.allTags.map { ($0, store.tagCount($0)) }, uniquingKeysWith: { first, _ in first })
-                : Dictionary(store.tags.map { ($0.tag, $0.count) }, uniquingKeysWith: { first, _ in first })
-            FavouritesSection(tagCounts: tagCounts)
             let recent = store.recentlyOpened(limit: Self.recentOnHome, excluding: nil)
             if !recent.isEmpty {
                 Section("Recent") {
@@ -206,7 +214,29 @@ struct HomeScreen: View {
                     }
                 }
             }
+            if store.hasScanned {
+                Section {
+                    ForEach(store.allPlaces.filter(store.isListed), id: \.self) { place in
+                        let (title, symbol) = store.look(of: place)
+                        NavigationLink(value: place.route) { PlaceRow(title: title, symbol: symbol, count: store.count(in: place)) }
+                            .contextMenu {
+                                HomePlaceButton(place: place)
+                                Button("Hide from this list", systemImage: "eye.slash") { withAnimation { store.setListed(place, false) } }
+                                Button("Edit places on home", systemImage: "slider.horizontal.3") { editsPlaces = true }
+                            }
+                    }
+                    NavigationLink(value: Route.deleted) { PlaceRow(title: "Deleted notes", symbol: "trash", count: store.deletedNotes.count, tint: .red) }
+                } header: {
+                    HStack {
+                        Text("Places")
+                        Spacer()
+                        newFolderButton(in: "").labelStyle(.iconOnly)
+                    }
+                }
+            }
         }
+        // Which notes are lists, for Lists and to mark them: again as the index changes.
+        .task(id: store.indexUpdates) { await store.loadLists() }
         // Not until the vault's been read: at launch, it showed for a moment before the notes.
         .overlay { if store.hasScanned, store.notes.isEmpty { ContentUnavailableView("No notes", systemImage: "doc.text",
             description: Text(PhoneVault.isOwnFolder ? "Copy notes into Point’s folder in the Files app, or choose your vault in Settings."
@@ -223,8 +253,12 @@ struct HomeScreen: View {
         case .notes: NotesScreen().pageBar(add { createNote() }, sorts: true) { newFolderButton(in: "") }
         case .bookmarks: BookmarksScreen().pageBar(add { createNote() })
         case .recent: RecentScreen().pageBar(add { createNote() })
-        case .folders: FoldersScreen().pageBar(add { createNote() }) { newFolderButton(in: "") }
-        case .tags: TagsScreen().pageBar(add { createNote() })
+        case .people: PeopleScreen().pageBar(add { createNote() })
+        case .person(let name):
+            PersonScreen(name: name).pageBar(add { createNote(text: Frontmatter.edit(adding: "people", values: [PropertyLinks.linked(name)], isList: true).1) }, sorts: true) {
+                HomePlaceButton(place: .person(name))
+            }
+        case .tags: TagsScreen().pageBar(add { createNote() }) { TagsMenu() }
         case .types: TypesScreen().pageBar(add { createNote() })
         case .lists: ListsScreen().pageBar(add { createNote() }, sorts: true)
         case .kind(let name):
@@ -234,18 +268,18 @@ struct HomeScreen: View {
             }, sorts: !store.tracksReading(kind: name))
         case .tag(let tag):
             TagScreen(tag: tag).pageBar(add { createNote(text: Frontmatter.edit(adding: "tags", values: [tag], isList: true).1) }, sorts: true) {
-                FavouriteButton(favourite: .tag(tag))
+                HomePlaceButton(place: .tag(tag))
             }
         case .folder(""):
             FolderScreen(folder: "").pageBar(add { createNote() }, sorts: true) {
                 newFolderButton(in: "")
-                FavouriteButton(favourite: .folder(""))
+                HomePlaceButton(place: .folder(""))
             }
         case .folder(let folder):
             FolderScreen(folder: folder).pageBar(add { createNote(in: folder) }, sorts: true) {
                 newFolderButton(in: folder)
                 Button("Move folder", systemImage: "folder") { movingFolder = folder }
-                FavouriteButton(favourite: .folder(folder))
+                HomePlaceButton(place: .folder(folder))
             }
         case .deleted: DeletedNotesScreen()
         }
@@ -310,6 +344,15 @@ struct HomeScreen: View {
         path = [.note(id)]
     }
 
+    /// Today, Yesterday, or a date with only what it needs: 16 Dec, or 16 Dec 2025.
+    static func day(for date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return date.formatted(calendar.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year())
+    }
+
     /// Today's time, this week's day, or an older date, as on the Mac.
     static func label(for date: Date) -> String {
         let calendar = Calendar.current
@@ -370,157 +413,6 @@ struct RecentScreen: View {
     }
 }
 
-/// Home's panel: Folders, Tags, Bookmarks and Types, each opening its page, as many as
-/// Settings shows, then any kinds of note chosen to show by themselves. In rows of up to three
-/// (see `rows(of:across:)`), or two where three won't fit; stacked at the largest text sizes.
-private struct HomePanel: View {
-    @EnvironmentObject private var store: PhoneStore
-    @Environment(\.dynamicTypeSize) private var typeSize
-    @AppStorage(HomeTile.folders.key) private var showsFolders = true
-    @AppStorage(HomeTile.tags.key) private var showsTags = true
-    @AppStorage(HomeTile.bookmarks.key) private var showsBookmarks = true
-    @AppStorage(HomeTile.types.key) private var showsTypes = true
-    @AppStorage(HomeTile.lists.key) private var showsLists = true
-    let open: (Route) -> Void
-
-    private static let spacing: CGFloat = 4
-    private static let padding: CGFloat = 12
-    @State private var width: CGFloat = 0
-
-    /// A tile: one of home's places, or a kind of note chosen to show by itself.
-    private enum Tile: Hashable {
-        case place(HomeTile)
-        case kind(String)
-    }
-
-    private var tiles: [Tile] {
-        let places: [HomeTile] = [showsFolders ? .folders : nil, showsTags ? .tags : nil, showsBookmarks ? .bookmarks : nil,
-                                  showsTypes && !store.kinds.isEmpty ? .types : nil,
-                                  showsLists && !store.listNoteIDs.isEmpty ? .lists : nil].compactMap { $0 }
-        // Chosen kinds, in the vault's order of kinds (one no longer in it isn't shown).
-        let kinds = store.kinds.kinds.map(\.name).filter(store.homeKinds.contains)
-        return places.map(Tile.place) + kinds.map(Tile.kind)
-    }
-
-    var body: some View {
-        let tiles = tiles
-        if typeSize.isAccessibilitySize {
-            VStack(spacing: Self.spacing) { ForEach(tiles, id: \.self, content: tile) }
-        } else {
-            // Three across where every title fits whole, at larger text sizes two.
-            rows(of: tiles, across: fitsThree(tiles) ? 3 : 2)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        }
-    }
-
-    /// Whether each tile, a third of the width, has room for its title and its count.
-    private func fitsThree(_ tiles: [Tile]) -> Bool {
-        guard width > 0 else { return true }
-        let room = (width - 2 * Self.spacing) / 3 - 2 * Self.padding
-        let titleFont = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .subheadline).pointSize, weight: .medium)
-        let countFont = UIFont.systemFont(ofSize: UIFont.preferredFont(forTextStyle: .title3).pointSize, weight: .semibold)
-        return tiles.allSatisfy { tile in
-            let (title, _, count, _) = details(tile)
-            let countWidth = ("\(count)" as NSString).size(withAttributes: [.font: countFont]).width
-            return (title as NSString).size(withAttributes: [.font: titleFont]).width <= room
-                && countWidth + countFont.pointSize * 1.5 <= room // The glyph beside it.
-        }
-    }
-
-    private func rows(of tiles: [Tile], across: Int) -> some View {
-        VStack(spacing: Self.spacing) {
-            ForEach(Self.rows(of: tiles, across: across), id: \.self) { row in
-                HStack(spacing: Self.spacing) { ForEach(row, id: \.self, content: tile) }
-            }
-        }
-    }
-
-    /// Rows of at most `across`, as even as they'll go, any longer ones first: across three,
-    /// 4 as 2 over 2, 5 as 3 over 2, 7 as 3, 2 and 2.
-    private static func rows(of tiles: [Tile], across: Int) -> [[Tile]] {
-        guard !tiles.isEmpty else { return [] }
-        let count = (tiles.count + across - 1) / across
-        var rows: [[Tile]] = []
-        var start = 0
-        for index in 0..<count {
-            let length = tiles.count / count + (index < tiles.count % count ? 1 : 0)
-            rows.append(Array(tiles[start..<start + length]))
-            start += length
-        }
-        return rows
-    }
-
-    /// A tile's title, glyph, count, and where it goes.
-    private func details(_ tile: Tile) -> (String, String, Int, Route) {
-        switch tile {
-        case .place(.folders): ("Folders", "folder", store.subfolders(of: "").count, .folders)
-        case .place(.tags): ("Tags", "tag", store.allTags.count, .tags)
-        case .place(.bookmarks): ("Bookmarks", "bookmark", store.bookmarks.count, .bookmarks)
-        case .place(.types): ("Types", "square.grid.2x2", store.kinds.kinds.count, .types)
-        case .place(.lists): ("Lists", "list.bullet.rectangle.portrait", store.listNoteIDs.count, .lists)
-        case .kind(let name): (NoteKinds.plural(name), store.kinds.kinds.first { $0.name == name }?.shownSymbol ?? "doc.text",
-                               store.kindCounts[name.lowercased()] ?? 0, .kind(name))
-        }
-    }
-
-    private func tile(_ tile: Tile) -> some View {
-        let (title, glyph, count, route) = details(tile)
-        return Button { open(route) } label: {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: glyph)
-                        .font(.title3)
-                        .foregroundStyle(Color.accentColor)
-                    Spacer(minLength: 4)
-                    Text("\(count)")
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                }
-                Text(title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    // Every title the same size: a long one is cut short rather than made smaller.
-                    .lineLimit(1)
-            }
-            .padding(Self.padding)
-            // Every tile in a row as wide as the others, whatever its title.
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16, style: .continuous))
-            .contentShape(.rect(cornerRadius: 16, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue("\(count)")
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// What home's panel can show, each turned on or off in Settings.
-enum HomeTile: CaseIterable {
-    case folders, tags, bookmarks, types, lists
-
-    var key: String {
-        switch self {
-        case .folders: "homeShowsFolders"
-        case .tags: "homeShowsTags"
-        case .bookmarks: "homeShowsBookmarks"
-        case .types: "homeShowsTypes"
-        case .lists: "homeShowsLists"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .folders: "Folders"
-        case .tags: "Tags"
-        case .bookmarks: "Bookmarks"
-        case .types: "Types"
-        case .lists: "Lists"
-        }
-    }
-}
-
 /// Every list note, wherever it is, marked as one.
 struct ListsScreen: View {
     @EnvironmentObject private var store: PhoneStore
@@ -545,6 +437,7 @@ struct TypesScreen: View {
                 NavigationLink(value: Route.kind(kind.name)) {
                     PlaceRow(title: NoteKinds.plural(kind.name), symbol: kind.shownSymbol, count: counts[kind.name.lowercased()] ?? 0)
                 }
+                .homePlaceMenu(.kind(kind.name))
             }
         }
         .pageTitle("Types")
@@ -618,186 +511,59 @@ private struct KindNotes: View {
     }
 }
 
-/// Browsing by folder: All notes and the vault root, the vault's folders, then Deleted notes.
-struct FoldersScreen: View {
-    @EnvironmentObject private var store: PhoneStore
-
-    var body: some View {
-        let folders = store.sorted(folders: store.subfolders(of: ""))
-        List {
-            Section {
-                NavigationLink(value: Route.notes) { PlaceRow(title: "All notes", symbol: "doc.text", count: store.notes.count) }
-                // The notes in no folder.
-                NavigationLink(value: Route.folder("")) {
-                    PlaceRow(title: "Vault root", symbol: "tray", count: store.notes(in: "").count)
-                }
-                .favouriteMenu(.folder(""))
-            }
-            if !folders.isEmpty {
-                Section {
-                    ForEach(folders, id: \.self) { folder in
-                        NavigationLink(value: Route.folder(folder)) { FolderRow(folder: folder) }
-                            .favouriteMenu(.folder(folder))
-                    }
-                }
-            }
-            Section {
-                NavigationLink(value: Route.deleted) { PlaceRow(title: "Deleted notes", symbol: "trash", count: store.deletedNotes.count, tint: .red) }
-            }
-        }
-        .pageTitle("Folders")
-    }
-}
-
-/// Every tag: as the vault arranges them, each opening out to those nested in it, then those
-/// with no place yet. In a vault that doesn't arrange them, those nested with slashes.
-struct TagsScreen: View {
-    @EnvironmentObject private var store: PhoneStore
-    /// The tags opened out, by name in lower case, a line each. Kept on the phone.
-    @AppStorage("tagsOpen") private var opened = ""
-
-    /// A tag in the list, by the way down to it.
-    private struct Row: Identifiable {
-        let tag: String, depth: Int, hasNested: Bool, isOpen: Bool
-        let id: String
-    }
-
-    var body: some View {
-        List {
-            if store.arrangesTags { arranged } else { slashed }
-        }
-        .pageTitle("Tags")
-        .overlay { if store.allTags.isEmpty { ContentUnavailableView("No tags", systemImage: "tag") } }
-    }
-
-    @ViewBuilder private var arranged: some View {
-        let open = Set(opened.split(separator: "\n").map(String.init)), unplaced = store.unplacedTags
-        Section {
-            ForEach(rows(store.tagTree.children(of: nil) + store.tagTree.stranded, under: [], open: open)) { row in
-                link(row.tag) {
-                    HStack(spacing: 6) {
-                        // (An arrow's room is kept for every tag, so names at one level line up.)
-                        Group {
-                            if row.hasNested {
-                                Button { toggle(row.tag, open: open) } label: {
-                                    Image(systemName: "chevron.right")
-                                        .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .rotationEffect(.degrees(row.isOpen ? 90 : 0))
-                                        // (Tapped a little past its edges, so its row's no taller than one without.)
-                                        .frame(width: 32, height: 22)
-                                        .contentShape(Rectangle().inset(by: -11))
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(row.isOpen ? "Fold \(row.tag)" : "Unfold \(row.tag)")
-                            } else { Color.clear.frame(width: 32, height: 1) }
-                        }
-                        .padding(.leading, CGFloat(row.depth) * 20 - 10)
-                        CountedRow(title: row.tag, count: store.tagCount(row.tag), isBold: row.depth == 0)
-                    }
-                }
-            }
-        }
-        if !unplaced.isEmpty {
-            Section("Not placed yet") {
-                ForEach(unplaced, id: \.self) { tag in link(tag) { CountedRow(title: tag, count: store.tagCount(tag)) } }
-            }
-        }
-    }
-
-    private var slashed: some View {
-        ForEach(store.sorted(tags: store.tags), id: \.tag) { entry in
-            link(entry.tag) {
-                let depth = entry.tag.split(separator: "/").count - 1
-                PlaceRow(title: depth > 0 ? String(entry.tag.split(separator: "/").last ?? "") : entry.tag, symbol: "tag", count: entry.count)
-                    .padding(.leading, CGFloat(depth) * 20)
-            }
-        }
-    }
-
-    private func link(_ tag: String, @ViewBuilder label: () -> some View) -> some View {
-        NavigationLink(value: Route.tag(tag), label: label).favouriteMenu(.tag(tag))
-    }
-
-    private func rows(_ tags: [String], under path: [String], open: Set<String>) -> [Row] {
-        tags.filter { !path.contains($0) }.flatMap { tag -> [Row] in
-            let nested = store.tagTree.children(of: tag), isOpen = open.contains(tag.lowercased())
-            return [Row(tag: tag, depth: path.count, hasNested: !nested.isEmpty, isOpen: isOpen, id: (path + [tag]).joined(separator: "\n"))]
-                + (isOpen ? rows(nested, under: path + [tag], open: open) : [])
-        }
-    }
-
-    private func toggle(_ tag: String, open: Set<String>) {
-        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default) {
-            opened = open.symmetricDifference([tag.lowercased()]).sorted().joined(separator: "\n")
-        }
-    }
-}
-
-/// A tag's name and how many notes are about it.
-private struct CountedRow: View {
-    let title: String
-    let count: Int
-    var isBold = false
-
-    var body: some View {
-        HStack {
-            Text(title).fontWeight(isBold ? .semibold : .regular)
-            Spacer(minLength: 8)
-            // (None are about one that's only mentioned.)
-            if count > 0 { Text("\(count)").foregroundStyle(.secondary).monospacedDigit() }
-        }
-    }
-}
-
-/// A tag's page, as on the Mac: what it's part of and about, the note with its name, the tags
-/// nested in it, the notes about it, then those that only mention it.
+/// A tag's page, as on the Mac: the way down to it, its name and what it's about, the tags nested
+/// in it, as chips so they don't look like notes, the note with its name, the notes about it,
+/// then those that only mention it.
 struct TagScreen: View {
     @EnvironmentObject private var store: PhoneStore
     let tag: String
     /// Whether the mentions show: nil until it's said, for Point's own idea.
     @State private var opensMentions: Bool?
     @State private var showsAllMentions = false
-    @State private var showsAllNested = false
-    /// How many nested tags, and mentions, show until all are asked for: the notes are what a
-    /// page is mostly opened for, and come after the nested tags.
+    /// Kept as the list of tags is sorted.
+    @AppStorage("tagSort") private var order = TagSort.name
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// How far down its name ends, in the list.
+    @State private var titleEnd: CGFloat = 60
+    /// How many mentions show until all are asked for.
     private static let folded = 5
+    private static let corner: CGFloat = 28
+    /// How far above and below its text a link in the path can be tapped.
+    private static let reach: CGFloat = 12
 
     /// (No "Show all" for one more.)
     private func isCut(_ count: Int, showsAll: Bool) -> Bool { !showsAll && count > Self.folded + 1 }
 
     var body: some View {
-        let tag = store.tagSpelling(tag), found = store.tagNotes(tag), nested = store.tagTree.children(of: tag)
+        let tag = store.tagSpelling(tag), found = store.tagNotes(tag), nested = store.sorted(tags: store.tagTree.children(of: tag), by: order)
         let path = store.tagTree.path(to: tag), description = store.tagTree.description(of: tag)
         // (Most of what there is of a tag that's mentioned more than it's used.)
         let isOpen = opensMentions ?? (found.mentioning.count > found.about.count)
         let mentions = found.mentioning.sorted(by: store.sort)
         List {
-            if !path.isEmpty || description != nil {
-                Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !path.isEmpty { way(path) }
-                        if let description { Text(description).foregroundStyle(.secondary) }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .listRowBackground(Color.clear)
-                    // (In from the row's round corners, which cut off what's in them.)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            Section {
+                VStack(alignment: .leading, spacing: 0) {
+                    // (Over the name, which its links' room for a finger reaches into.)
+                    way(path).padding(.top, -Self.reach).padding(.bottom, 2 - Self.reach).zIndex(1)
+                    Text(tag)
+                        .font(.largeTitle.bold())
+                        // (A long name goes on to more lines, a little smaller if it must be.)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 3)
+                        .minimumScaleFactor(0.75)
+                        .accessibilityAddTraits(.isHeader)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { titleEnd = $0 + 24 }
+                    if let description { Text(description).padding(.top, 6) }
+                    if !nested.isEmpty { TagChips(tags: nested).padding(.top, 14) }
                 }
-                .listSectionSpacing(4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowBackground(Color.clear)
+                // (In from the top and bottom of the row, whose round corners cut off what's in
+                // them; the list's spacing takes the room back.)
+                .listRowInsets(EdgeInsets(top: Self.corner, leading: 0, bottom: Self.corner, trailing: 0))
             }
+            .listSectionSpacing(14 - Self.corner)
             if !found.named.isEmpty {
                 Section { ForEach(found.named) { NoteLink(note: $0) } }
-            }
-            if !nested.isEmpty {
-                Section("Nested tags") {
-                    let isCut = isCut(nested.count, showsAll: showsAllNested)
-                    ForEach(isCut ? Array(nested.prefix(Self.folded)) : nested, id: \.self) { child in
-                        NavigationLink(value: Route.tag(child)) { PlaceRow(title: child, symbol: "tag", count: store.tagCount(child) > 0 ? store.tagCount(child) : nil) }
-                            .favouriteMenu(.tag(child))
-                    }
-                    if isCut { Button("Show all \(nested.count)") { showsAllNested = true } }
-                }
             }
             NoteSections(notes: found.about.sorted(by: store.sort))
             if !mentions.isEmpty {
@@ -822,26 +588,41 @@ struct TagScreen: View {
                 }
             }
         }
-        .pageTitle(tag)
+        .contentMargins(.top, 4 - Self.corner, for: .scrollContent)
+        .modifier(SmallTitle(title: tag, after: titleEnd))
         .overlay {
             if found.about.isEmpty, found.mentioning.isEmpty, found.named.isEmpty, nested.isEmpty { ContentUnavailableView("No notes", systemImage: "tag") }
         }
     }
 
-    /// What it's part of, from the top: each opens its page.
+    /// What it's part of, from the top, each opening its page; for one that's in no other, the
+    /// list of them all. On as many lines as it needs.
     private func way(_ path: [String]) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(Array(path.enumerated()), id: \.offset) { index, name in
-                    if index > 0 { Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary).accessibilityHidden(true) }
-                    Button(name) { store.linkedRoute = .tag(name) }
-                        .buttonStyle(.borderless)
-                        .accessibilityHint("Opens the tag this one is in")
+        ChipFlow(gap: 0, lineGap: 4 - 2 * Self.reach) {
+            if path.isEmpty {
+                step("Tags", to: .tags).accessibilityHint("Opens the list of tags")
+            }
+            ForEach(Array(path.enumerated()), id: \.offset) { index, name in
+                HStack(spacing: 6) {
+                    step(name, to: .tag(name)).accessibilityHint("Opens the tag this one is in")
+                    if index < path.count - 1 {
+                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary).padding(.trailing, 6).accessibilityHidden(true)
+                    }
                 }
             }
-            .font(.subheadline)
         }
-        .scrollIndicators(.hidden)
+        .font(.subheadline)
+    }
+
+    private func step(_ name: String, to route: Route) -> some View {
+        Button { store.linkedRoute = route } label: {
+            Text(name)
+                .foregroundStyle(Color.accentColor)
+                .lineLimit(1)
+                .padding(.vertical, Self.reach)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -859,13 +640,13 @@ struct FolderScreen: View {
                 Section {
                     ForEach(folders, id: \.self) { folder in
                         NavigationLink(value: Route.folder(folder)) { FolderRow(folder: folder) }
-                            .favouriteMenu(.folder(folder))
+                            .homePlaceMenu(.folder(folder))
                     }
                 }
             }
             NoteSections(notes: notes, inFolder: true)
         }
-        .pageTitle(folder.isEmpty ? "Vault root" : (folder as NSString).lastPathComponent)
+        .pageTitle(folder.isEmpty ? "Inbox" : (folder as NSString).lastPathComponent)
         .overlay { if folders.isEmpty && notes.isEmpty { ContentUnavailableView("No notes", systemImage: "folder") } }
     }
 }
@@ -1086,6 +867,31 @@ private struct PageTitle: ViewModifier {
     }
 }
 
+/// The system's small title, once a page's own large one, in its list, has scrolled away.
+private struct SmallTitle: ViewModifier {
+    let title: String
+    /// How far it scrolls first.
+    let after: CGFloat
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .opacity(isShown ? 1 : 0)
+                        .animation(.easeOut(duration: 0.2), value: isShown)
+                        .accessibilityHidden(!isShown)
+                }
+            }
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > after } action: { _, shown in isShown = shown }
+    }
+}
+
 extension View {
     func pageTitle(_ title: String) -> some View { modifier(PageTitle(title: title)) }
 
@@ -1163,7 +969,7 @@ struct FolderPicker: View {
             pick(folder)
             dismiss()
         } label: {
-            Label(name, systemImage: "folder")
+            Label(name, systemImage: store.symbol(ofFolder: folder))
                 .padding(.leading, CGFloat(depth) * 20)
         }
         .foregroundStyle(.primary)
@@ -1236,7 +1042,7 @@ private struct SortOrders: View {
 /// date if given. A note that says when it was read (a clip, or a kind with `read`) has a
 /// check at its right once read, and is marked read (a clip, filed in Sources too) or unread
 /// with a swipe or on long-press, with a bookmark.
-private struct NoteLink: View {
+struct NoteLink: View {
     @EnvironmentObject private var store: PhoneStore
     let note: Note
     var title: String?
@@ -1278,15 +1084,13 @@ private struct NoteLink: View {
     }
 }
 
-/// Bookmarks, Recent, Tags, or a tag: its symbol, its name, and how many.
-private struct PlaceRow: View {
+/// A place, or a type of note: its symbol, its name, and how many.
+struct PlaceRow: View {
     let title: String
     let symbol: String
     let count: Int?
     /// The title and symbol's colour, if not the usual.
     var tint: Color?
-    /// The count's, if not the usual.
-    var countColor: Color?
 
     var body: some View {
         HStack {
@@ -1298,147 +1102,19 @@ private struct PlaceRow: View {
             Spacer()
             if let count {
                 Text("\(count)")
-                    .foregroundStyle(countColor.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                    .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
         }
     }
 }
 
-/// Home's Favourites: folders and tags chosen from their menus (`favouriteMenu`), on the
-/// highlight colour, in white. Not there until something's added. Missing ones (a folder
-/// gone, a tag no note has now) aren't shown, but are kept, in case they come back.
-private struct FavouritesSection: View {
-    @EnvironmentObject private var store: PhoneStore
-    let tagCounts: [String: Int]
-    @State private var edits = false
-
-    var body: some View {
-        let shown = store.favourites.filter { favourite in
-            switch favourite {
-            case .folder(let folder): folder.isEmpty || store.folders.contains(folder)
-            case .tag(let tag): tagCounts[tag] != nil
-            }
-        }
-        if !shown.isEmpty {
-            Section {
-                ForEach(shown, id: \.self) { favourite in
-                    NavigationLink(value: favourite.route) {
-                        HStack(spacing: 14) {
-                            row(favourite)
-                            // The system's own was grey on the blue.
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.6))
-                        }
-                    }
-                        .navigationLinkIndicatorVisibility(.hidden)
-                        .foregroundStyle(.white)
-                        .listRowBackground(Color.accentColor)
-                        .listRowSeparatorTint(.white.opacity(0.3))
-                        .favouriteMenu(favourite)
-                        .swipeActions {
-                            Button("Remove", systemImage: "star.slash", role: .destructive) { store.toggleFavourite(favourite) }
-                        }
-                }
-            } header: {
-                // Reordered here, not by dragging: a long press is Remove from Favourites, and
-                // a drag let go over it removed the row.
-                HStack {
-                    Text("Favourites")
-                    Spacer()
-                    Button("Edit") { edits = true }
-                        .font(.subheadline)
-                }
-            }
-            .sheet(isPresented: $edits) {
-                FavouritesEditor(shown: shown, label: label).environmentObject(store)
-            }
-        }
-    }
-
-    /// A favourite's name and symbol.
-    private func label(_ favourite: Favourite) -> (title: String, symbol: String) {
-        switch favourite {
-        case .folder(let folder):
-            (folder.isEmpty ? "Vault root" : (folder as NSString).lastPathComponent, folder.isEmpty ? "tray" : "folder")
-        case .tag(let tag): (tag, "tag")
-        }
-    }
-
-    private func row(_ favourite: Favourite) -> some View {
-        let count = switch favourite {
-        case .folder(let folder): folder.isEmpty ? store.notes(in: "").count : store.noteCount(inFolder: folder)
-        case .tag(let tag): tagCounts[tag]
-        }
-        let (title, symbol) = label(favourite)
-        return PlaceRow(title: title, symbol: symbol, count: count, tint: .white, countColor: .white.opacity(0.6))
-    }
-}
-
-/// Favourites, to put in order and take off.
-private struct FavouritesEditor: View {
-    @EnvironmentObject private var store: PhoneStore
-    @Environment(\.dismiss) private var dismiss
-    @State var shown: [Favourite]
-    let label: (Favourite) -> (title: String, symbol: String)
-
-    var body: some View {
-        NavigationStack {
-            List {
-                ForEach(shown, id: \.self) { favourite in
-                    let (title, symbol) = label(favourite)
-                    Label(title, systemImage: symbol)
-                }
-                .onMove { offsets, destination in
-                    shown.move(fromOffsets: offsets, toOffset: destination)
-                    store.reorderFavourites(shown)
-                }
-                .onDelete { offsets in
-                    for favourite in offsets.map({ shown[$0] }) { store.toggleFavourite(favourite) }
-                    shown.remove(atOffsets: offsets)
-                    if shown.isEmpty { dismiss() }
-                }
-            }
-            .environment(\.editMode, .constant(.active))
-            .navigationTitle("Favourites")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
-/// Adds a folder or tag to Favourites, or takes it off, in an action menu.
-private struct FavouriteButton: View {
-    @EnvironmentObject private var store: PhoneStore
-    let favourite: Favourite
-
-    var body: some View {
-        let isFavourite = store.isFavourite(favourite)
-        Button(isFavourite ? "Remove from favourites" : "Add to favourites", systemImage: isFavourite ? "star.slash" : "star") {
-            store.toggleFavourite(favourite)
-        }
-    }
-}
-
-extension View {
-    /// Add to Favourites (or Remove), on a long press.
-    fileprivate func favouriteMenu(_ favourite: Favourite) -> some View {
-        contextMenu { FavouriteButton(favourite: favourite) }
-    }
-}
-
-private struct FolderRow: View {
+struct FolderRow: View {
     @EnvironmentObject private var store: PhoneStore
     let folder: String
 
     var body: some View {
-        PlaceRow(title: (folder as NSString).lastPathComponent, symbol: "folder", count: store.noteCount(inFolder: folder))
+        PlaceRow(title: (folder as NSString).lastPathComponent, symbol: store.symbol(ofFolder: folder), count: store.noteCount(inFolder: folder))
     }
 }
 

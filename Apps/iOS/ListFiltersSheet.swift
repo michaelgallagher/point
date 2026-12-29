@@ -314,7 +314,7 @@ struct ListConditionScreen: View {
             Section {
                 Picker("Folder", selection: $row.text) {
                     if row.text.isEmpty { Text("Choose").tag("") }
-                    ForEach(store.folders, id: \.self) { Label($0, systemImage: "folder").tag($0) }
+                    ForEach(store.folders, id: \.self) { Label($0, systemImage: store.symbol(ofFolder: $0)).tag($0) }
                 }
                 .pickerStyle(.navigationLink)
             }

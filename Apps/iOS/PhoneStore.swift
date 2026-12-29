@@ -11,7 +11,7 @@ import VaultKit
 /// opened most recently, the one being worked on, and search.
 @MainActor
 final class PhoneStore: ObservableObject {
-    @Published private(set) var notes: [Note] = [] { didSet { tagPages = nil } }
+    @Published private(set) var notes: [Note] = [] { didSet { tagPages = nil; folderCounts = nil } }
     /// Whether the vault has been read since launch: until then, no notes doesn't mean none.
     @Published private(set) var hasScanned = false
     /// Whether the app has what it needs to show, after launch: the notes, folders and tags. Until
@@ -19,6 +19,9 @@ final class PhoneStore: ObservableObject {
     @Published private(set) var isReady = false
     /// Every folder in the vault, by path ("Projects/Point").
     @Published private(set) var folders: [String] = []
+    /// Those for templates and attachments, and any holding nothing else: not listed on home
+    /// unless they're switched on.
+    @Published private(set) var hiddenFolders: Set<String> = []
     /// Each note's tags, from the search index (nested tags as written: `work/point`).
     @Published private(set) var tagsByNote: [Note.ID: [String]] = [:] { didSet { tagPages = nil } }
     /// The tags in each note's properties, which say what it's about; those in its text only
@@ -27,15 +30,31 @@ final class PhoneStore: ObservableObject {
     /// How the vault's tags are arranged, and what each is about (`.point/tags.json`). Only read
     /// here: it's changed on the Mac.
     @Published private(set) var tagTree = TopicTree() { didSet { tagPages = nil } }
+    /// The icons chosen for folders on the Mac (`.point/sidebar.json`). Only read here.
+    @Published private(set) var placeIcons = PlaceIcons()
+    /// The order the Mac's sidebar has been dragged into, for home's places (`SidebarPlace.key`s).
+    @Published private(set) var placeOrder: [String]?
+    /// Everyone the notes name, for People: from the index, after each change to it.
+    @Published private(set) var vaultPeople = VaultPeople()
+    private var vaultPeopleKinds: NoteKinds?
     /// The property names used in notes, with how many notes use each, most used first.
     @Published private(set) var propertyNames: [(name: String, count: Int)] = []
     @Published private(set) var bookmarks: [ObsidianBookmarks.Bookmark] = []
-    /// The folders and tags on home's Favourites, in their order: the phone's own, in its
-    /// defaults, not the vault's (Obsidian has nothing like it).
-    @Published private(set) var favourites: [Favourite] = UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("favourites"))
-        .flatMap { try? JSONDecoder().decode([Favourite].self, from: $0) } ?? [] {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(favourites), forKey: PhoneVault.defaultsKey("favourites")) }
+    /// The places on home's tiles, in their order, once they've been chosen: the phone's own, in
+    /// its defaults, not the vault's. Until then, `homePlaces` picks some.
+    @Published private(set) var chosenHomePlaces: [HomePlace]? = UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("homePlaces"))
+        .flatMap { try? JSONDecoder().decode([HomePlace].self, from: $0) } {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(chosenHomePlaces), forKey: PhoneVault.defaultsKey("homePlaces")) }
     }
+    /// The places switched on or off in home's list. The rest are as `isListed` has them.
+    @Published private(set) var listedPlaces: [HomePlace: Bool] = UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("listedPlaces"))
+        .flatMap { try? JSONDecoder().decode([HomePlace: Bool].self, from: $0) } ?? [:] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(listedPlaces), forKey: PhoneVault.defaultsKey("listedPlaces")) }
+    }
+    /// What home had before its tiles were places: Favourites, then the types with a tile.
+    private let earlierHomePlaces: [HomePlace] = (UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("favourites"))
+        .flatMap { try? JSONDecoder().decode([HomePlace].self, from: $0) } ?? [])
+        + (UserDefaults.standard.stringArray(forKey: PhoneVault.defaultsKey("homeKinds")) ?? []).map(HomePlace.kind)
     /// What's typed in the search field, and what's found.
     let search = PhoneSearch()
     /// Goes up each time the search index takes in changed notes, for what's read from it to
@@ -306,15 +325,18 @@ final class PhoneStore: ObservableObject {
     private func scan(only files: Set<URL>? = nil) async {
         let root = root
         let start = CACurrentMediaTime()
-        // On the first read, the tags and properties the index had last time are read beside the
-        // scan, so home has its tags when it shows; the index catches up after.
-        let early: Task<([Note.ID: [String]]?, [Note.ID: [String]]?, [(name: String, count: Int)]?), Never>? = isReady ? nil : index.map { index in
-            Task { (try? await index.tagsByNote(), await Self.propertyTags(in: index), try? await index.propertyNames()) }
-        }
         // The vault's settings files, read beside the scan, off the main thread: in iCloud Drive
         // a read waits for iCloud, which froze the app and got it stopped at launch.
         let reading = settingsCache.reading
         let settingsRead = Task.detached(priority: .userInitiated) { VaultSettingsRead(root, reading: reading) }
+        // On the first read, the tags and properties the index had last time are read beside the
+        // scan, so home has its tags when it shows; the index catches up after.
+        let early: Task<([Note.ID: [String]]?, [Note.ID: [String]]?, [(name: String, count: Int)]?, [Note.ID: [String: [String]]]?), Never>? = isReady ? nil : index.map { index in
+            Task {
+                (try? await index.tagsByNote(), await Self.propertyTags(in: index), try? await index.propertyNames(),
+                 await Self.peopleValues(in: index, kinds: settingsRead.value.kinds))
+            }
+        }
         let notesAtStart = notes
         let listed: [Note]
         var result: VaultScanner.Scan?
@@ -377,10 +399,11 @@ final class PhoneStore: ObservableObject {
         }
         let appearedNow = before.isEmpty ? [] : scanned.filter { before[$0.id] == nil }
         if let early {
-            let (tags, propertyTags, names) = await early.value
+            let (tags, propertyTags, names, people) = await early.value
             if let tags { tagsByNote = tags }
             if let propertyTags { propertyTagsByNote = propertyTags }
             if let names { propertyNames = names }
+            if let people { await findPeople(in: people, notes: scanned, kinds: read.kinds, templates: read.settings.templatesFolder) }
         }
         if scanned != notes { notes = scanned }
         hasScanned = true
@@ -421,11 +444,19 @@ final class PhoneStore: ObservableObject {
         }
         if read.propertyTypes != propertyTypes { propertyTypes = read.propertyTypes }
         if read.settings != settings { settings = read.settings }
+        let holding = Set(notes.map { FolderTree.folder(of: $0.id) }).union(embeds.images.map { FolderTree.folder(of: $0.path) })
+        let hidden = SpecialFolders.hidden([settings.templatesFolder, settings.attachmentFolder], among: folders, holding: holding)
+        if hidden != hiddenFolders { hiddenFolders = hidden }
         // (One that can't be read, or made sense of, leaves the tree as it was.)
         if let tree = read.tagTree, tree != tagTree { tagTree = tree }
+        // (One that can't be read, or made sense of, leaves the icons as they were.)
+        if let sidebar = read.sidebar {
+            self.sidebar = sidebar
+            let icons = PlaceIcons(sidebar)
+            if icons != placeIcons { placeIcons = icons }
+            if sidebar.order != placeOrder { placeOrder = sidebar.order }
+        }
         templates = read.templates
-        // (Kept as it was if it can't be read, or made sense of.)
-        if let sidebar = read.sidebar { self.sidebar = sidebar }
         if read.kinds != kinds { kinds = read.kinds }
         var pointTypes = read.pointTypes
         pointTypes.implied = kinds.choice.map { [kinds.property: $0] } ?? [:]
@@ -449,6 +480,9 @@ final class PhoneStore: ObservableObject {
         if changed > 0 || tagsByNote.isEmpty, let tags = try? await index.tagsByNote() { tagsByNote = tags }
         if changed > 0 || propertyTagsByNote.isEmpty, let tags = await Self.propertyTags(in: index) { propertyTagsByNote = tags }
         if changed > 0 || propertyNames.isEmpty, let names = try? await index.propertyNames() { propertyNames = names }
+        if changed > 0 || vaultPeopleKinds != kinds, let values = await Self.peopleValues(in: index, kinds: kinds) {
+            await findPeople(in: values, notes: scanned, kinds: kinds, templates: settings.templatesFolder)
+        }
         if changed > 0 || noteDetailsKinds != kinds, let values = try? await index.firstValues(of: [kinds.property, "format", "read"]) {
             var details = values.mapValues { NoteDetail(values: $0, typeProperty: kinds.property.lowercased()) }
             // Clips say how long they take to read, in lists.
@@ -682,15 +716,6 @@ final class PhoneStore: ObservableObject {
     /// What notes can be (`.point/kinds.json`), as on the Mac: offered for new notes from
     /// home's New note, and as `type`'s choices.
     @Published private(set) var kinds = NoteKinds()
-    /// The kinds home shows as tiles of their own, by name, chosen in Settings (each vault its own).
-    @Published var homeKinds: [String] = UserDefaults.standard.stringArray(forKey: PhoneVault.defaultsKey("homeKinds")) ?? [] {
-        didSet { UserDefaults.standard.set(homeKinds, forKey: PhoneVault.defaultsKey("homeKinds")) }
-    }
-
-    /// Shows a kind on home as a tile of its own, or stops.
-    func toggleHomeKind(_ name: String) {
-        if let index = homeKinds.firstIndex(of: name) { homeKinds.remove(at: index) } else { homeKinds.append(name) }
-    }
 
     /// How many notes are of each kind, by its name in lowercase (once property values are loaded).
     var kindCounts: [String: Int] {
@@ -1426,11 +1451,15 @@ final class PhoneStore: ObservableObject {
             let folder = ((newPath + "/" + inside) as NSString).deletingLastPathComponent
             moved(note, to: root.appendingPathComponent(newPath + "/" + inside), in: folder)
         }
-        // Favourites follow it, and anything inside it.
-        favourites = favourites.map { favourite in
-            guard case .folder(let folder) = favourite, folder == path || folder.hasPrefix(prefix) else { return favourite }
+        // Its tile on home follows it, and those of anything inside it, and whether it's listed.
+        func follow(_ place: HomePlace) -> HomePlace {
+            guard case .folder(let folder) = place, folder == path || folder.hasPrefix(prefix) else { return place }
             return .folder(newPath + folder.dropFirst(path.count))
         }
+        let places = chosenHomePlaces ?? homePlaces, followed = places.map(follow)
+        if followed != places { chosenHomePlaces = followed }
+        let listed = Dictionary(listedPlaces.map { (follow($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        if listed != listedPlaces { listedPlaces = listed }
         Task { await reload() }
         return newPath
     }
@@ -1439,6 +1468,12 @@ final class PhoneStore: ObservableObject {
         let message: String
         init(_ message: String) { self.message = message }
         var errorDescription: String? { message }
+    }
+
+    /// A folder's icon: the one chosen for it on the Mac, or the usual. "" is the vault root, the
+    /// Mac's Inbox.
+    func symbol(ofFolder folder: String) -> String {
+        folder.isEmpty ? placeIcons.root ?? "tray" : placeIcons.folders[folder] ?? "folder"
     }
 
     /// The folders directly inside `folder` ("" for the vault's top level), by name.
@@ -1460,27 +1495,34 @@ final class PhoneStore: ObservableObject {
         return folders.sorted { (newest[$0] ?? .distantPast) > (newest[$1] ?? .distantPast) }
     }
 
-    /// `tags` in the chosen order: as given (by name), or by the newest note with each, with
-    /// nested tags still under their parents.
-    func sorted(tags: [(tag: String, count: Int)]) -> [(tag: String, count: Int)] {
-        guard sort != .title else { return tags }
-        var newest: [String: Date] = [:]
-        for note in notes {
-            for tag in tagsByNote[note.id] ?? [] {
-                let parts = tag.split(separator: "/").map(String.init)
-                for depth in 1...max(parts.count, 1) {
-                    let tag = parts.prefix(depth).joined(separator: "/")
-                    newest[tag] = max(newest[tag] ?? .distantPast, sortDate(note))
-                }
-            }
+    /// Tags at one level of the list, in the order chosen for it.
+    func sorted(tags: [String], by order: TagSort) -> [String] {
+        let known = knownTagPages()
+        return order.sorted(tags, counts: arrangesTags ? known.counts : Dictionary(self.tags.map { ($0.tag.lowercased(), $0.count) }, uniquingKeysWith: +),
+                            newest: order == .edited ? tagsNewest() : [:])
+    }
+
+    /// When a note with a tag, or one nested in it, was last edited.
+    func tagEdited(_ name: String) -> Date? { tagsNewest()[name.lowercased()] }
+
+    private func tagsNewest() -> [String: Date] {
+        var known = knownTagPages()
+        if let newest = known.newest { return newest }
+        let newest: [String: Date]
+        if arrangesTags {
+            newest = tagTree.newest(ofNotes: notes.lazy.compactMap { note in self.propertyTagsByNote[note.id].map { ($0, note.modified) } })
+        } else {
+            newest = TopicTree().newest(ofNotes: notes.lazy.compactMap { note in self.tagsByNote[note.id].map { ($0.flatMap(Self.slashed), note.modified) } })
         }
-        let nested = Dictionary(grouping: tags) { ($0.tag as NSString).deletingLastPathComponent }
-        func walk(_ parent: String) -> [(tag: String, count: Int)] {
-            (nested[parent] ?? [])
-                .sorted { (newest[$0.tag] ?? .distantPast) > (newest[$1.tag] ?? .distantPast) }
-                .flatMap { [$0] + walk($0.tag) }
-        }
-        return walk("")
+        known.newest = newest
+        tagPages = known
+        return newest
+    }
+
+    /// A tag, and each it's nested in with slashes.
+    private static func slashed(_ tag: String) -> [String] {
+        let parts = tag.split(separator: "/").map(String.init)
+        return (1...max(parts.count, 1)).map { parts.prefix($0).joined(separator: "/") }
     }
 
     private func sortDate(_ note: Note) -> Date { sort == .created ? note.created : note.modified }
@@ -1492,23 +1534,32 @@ final class PhoneStore: ObservableObject {
 
     /// How many notes are in a folder, and the folders inside it.
     func noteCount(inFolder folder: String) -> Int {
-        let prefix = folder + "/"
-        return notes.count { $0.id.hasPrefix(prefix) }
+        if let folderCounts { return folderCounts[folder] ?? 0 }
+        var counts: [String: Int] = [:]
+        for note in notes {
+            var folder = FolderTree.folder(of: note.id)
+            while !folder.isEmpty {
+                counts[folder, default: 0] += 1
+                folder = FolderTree.parent(of: folder)
+            }
+        }
+        folderCounts = counts
+        return counts[folder] ?? 0
     }
+    /// Worked out once for them all, until the notes change: home lists every folder at the top.
+    private var folderCounts: [String: Int]?
 
     /// Every tag, with how many notes have it (or a tag nested under it), by name.
     var tags: [(tag: String, count: Int)] {
+        var known = knownTagPages()
+        if let slashed = known.slashed { return slashed }
         var counts: [String: Int] = [:]
-        for tags in tagsByNote.values {
-            // Each note counts once for a tag, and once for each tag it's nested under.
-            var seen: Set<String> = []
-            for tag in tags {
-                let parts = tag.split(separator: "/").map(String.init)
-                for depth in 1...max(parts.count, 1) { seen.insert(parts.prefix(depth).joined(separator: "/")) }
-            }
-            for tag in seen { counts[tag, default: 0] += 1 }
-        }
-        return counts.map { ($0.key, $0.value) }.sorted { $0.tag.localizedStandardCompare($1.tag) == .orderedAscending }
+        // Each note counts once for a tag, and once for each tag it's nested under.
+        for tags in tagsByNote.values { for tag in Set(tags.flatMap(Self.slashed)) { counts[tag, default: 0] += 1 } }
+        let slashed = counts.map { (tag: $0.key, count: $0.value) }.sorted { $0.tag.localizedStandardCompare($1.tag) == .orderedAscending }
+        known.slashed = slashed
+        tagPages = known
+        return slashed
     }
 
     /// The notes with a tag (or one nested under it), in the chosen order.
@@ -1543,6 +1594,10 @@ final class PhoneStore: ObservableObject {
         var unplaced: [String] = []
         var titles: [String: [Note.ID]] = [:]
         var of: [String: TagNotes] = [:]
+        /// When a note of each was last edited, once it's been asked for.
+        var newest: [String: Date]?
+        /// Every tag with how many notes have it, as nested with slashes, once it's been asked for.
+        var slashed: [(tag: String, count: Int)]?
     }
     private var tagPages: TagPages?
 
@@ -1563,6 +1618,9 @@ final class PhoneStore: ObservableObject {
     var allTags: [String] {
         arrangesTags ? knownTagPages().spellings.values.sorted { $0.localizedStandardCompare($1) == .orderedAscending } : tags.map(\.tag)
     }
+    /// How many tags there are, and whether there's one of a name.
+    var tagTotal: Int { arrangesTags ? knownTagPages().spellings.count : tags.count }
+    func hasTag(_ name: String) -> Bool { arrangesTags ? knownTagPages().spellings[name.lowercased()] != nil : tags.contains { $0.tag.lowercased() == name.lowercased() } }
     var unplacedTags: [String] { knownTagPages().unplaced }
     /// A tag as the tree spells it, or its notes do.
     func tagSpelling(_ name: String) -> String { knownTagPages().spellings[name.lowercased()] ?? name }
@@ -1740,36 +1798,184 @@ final class PhoneStore: ObservableObject {
         if shown != bookmarks { bookmarks = shown }
     }
 
-    // MARK: Favourites
+    // MARK: People
 
-    func isFavourite(_ favourite: Favourite) -> Bool { favourites.contains(favourite) }
+    private static func peopleValues(in index: SearchIndex, kinds: NoteKinds) async -> [Note.ID: [String: [String]]]? {
+        try? await index.propertyValues(named: VaultPeople.properties + [kinds.property.lowercased()])
+    }
 
-    /// Adds it to the end of Favourites, or takes it off.
-    func toggleFavourite(_ favourite: Favourite) {
-        UISelectionFeedbackGenerator().selectionChanged()
-        if let index = favourites.firstIndex(of: favourite) {
-            favourites.remove(at: index)
-        } else {
-            favourites.append(favourite)
+    private func findPeople(in values: [Note.ID: [String: [String]]], notes: [Note], kinds: NoteKinds, templates: String) async {
+        let start = CACurrentMediaTime()
+        let found = await Task.detached(priority: .userInitiated) {
+            VaultPeople(notes: notes, values: values, typeProperty: kinds.property, personType: kinds.personKind?.name ?? "Person", templatesFolder: templates)
+        }.value
+        vaultPeopleKinds = kinds
+        PhoneVault.log("found \(found.people.count) people in \(Int((CACurrentMediaTime() - start) * 1000)) ms")
+        if found != vaultPeople { vaultPeople = found }
+    }
+
+    /// The folder people's notes are in, whose place shows everyone the notes name, as on the Mac.
+    var peopleFolder: String? { vaultPeople.people.isEmpty ? nil : pointTypes.peopleFolder(among: subfolders(of: "")) }
+
+    /// The notes that link to someone, by any of their names, less those with or by them.
+    func mentions(of person: VaultPeople.Person) async -> [Note.ID] {
+        guard let index else { return [] }
+        var seen = Set(person.with + person.by + [person.note].compactMap { $0 }), found: [Note.ID] = []
+        for name in person.names {
+            found += ((try? await index.notes(matching: NoteQuery([.linksTo(name)]))) ?? []).filter { seen.insert($0).inserted }
+        }
+        return found
+    }
+
+    // MARK: Home's places
+
+    /// Everywhere home can list, in the order of the Mac's sidebar: Inbox, then the rest as they've
+    /// been dragged there, any it doesn't have after the one they'd usually follow.
+    var allPlaces: [HomePlace] {
+        let peopleFolder = peopleFolder
+        var usual: [HomePlace] = [.allNotes]
+        if tagTotal > 0 { usual.append(.tags) }
+        if peopleFolder == nil, !vaultPeople.people.isEmpty { usual.append(.people) }
+        usual += subfolders(of: "").map { $0 == peopleFolder ? .people : .folder($0) }
+        var last: [HomePlace] = [.bookmarks]
+        if !listNoteIDs.isEmpty { last.append(.lists) }
+        if !kinds.isEmpty { last.append(.types) }
+        func key(_ place: HomePlace) -> String {
+            switch place {
+            case .allNotes: SidebarPlace.everything.key
+            case .folder(let folder): SidebarPlace.folder(folder).key
+            case .tags: SidebarPlace.tags.key
+            case .people: SidebarPlace.folder(peopleFolder ?? "People").key
+            case .bookmarks: SidebarPlace.bookmarks.key
+            case .lists: SidebarPlace.lists.key
+            case .types: SidebarPlace.types.key
+            case .tag, .kind, .person: "" // (Not listed.)
+            }
+        }
+        // (Those the Mac's sidebar isn't showing go at the end, not after whichever folder's last by name.)
+        let known = Set(placeOrder ?? [])
+        usual += last.filter { known.contains(key($0)) }
+        last.removeAll { known.contains(key($0)) }
+        let byKey = Dictionary(usual.map { (key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        return [.folder("")] + SidebarSettings(order: placeOrder).arranged(usual.map(key)).compactMap { byKey[$0] } + last
+    }
+
+    /// Whether home lists a place: unless it's been said, all but Bookmarks, Lists, Types and the
+    /// folders for templates and attachments.
+    func isListed(_ place: HomePlace) -> Bool {
+        if let chosen = listedPlaces[place] { return chosen }
+        return switch place {
+        case .bookmarks, .lists, .types: false
+        case .folder(let folder): !hiddenFolders.contains(folder)
+        default: true
         }
     }
 
-    /// Favourites in the order shown (`shown`, those whose folder or tag is still there),
-    /// with the rest after, in case they come back.
-    func reorderFavourites(_ shown: [Favourite]) {
-        favourites = shown + favourites.filter { !shown.contains($0) }
+    func setListed(_ place: HomePlace, _ isListed: Bool) { listedPlaces[place] = isListed }
+
+    /// The places on home's tiles: those chosen, or until any are, what home had before, made up
+    /// to six with People, Tags, Bookmarks and the fullest folders. One that's missing (a folder
+    /// gone, a tag no note has now) isn't shown, but is kept, in case it comes back.
+    var homePlaces: [HomePlace] {
+        var seen: Set<HomePlace> = []
+        func shown(_ places: [HomePlace]) -> [HomePlace] { places.map(standing).filter { exists($0) && seen.insert($0).inserted } }
+        if let chosenHomePlaces { return shown(chosenHomePlaces) }
+        let earlier = shown(earlierHomePlaces)
+        guard earlier.count < 6 else { return earlier }
+        let folders = subfolders(of: "").filter { !hiddenFolders.contains($0) }.sorted { noteCount(inFolder: $0) > noteCount(inFolder: $1) }.map(HomePlace.folder)
+        let more = shown([.people, .tags] + (bookmarks.isEmpty ? [] : [.bookmarks]) + folders)
+        return earlier + more.prefix(6 - earlier.count)
+    }
+
+    /// The People folder is People.
+    private func standing(_ place: HomePlace) -> HomePlace {
+        if case .folder(let folder) = place, folder == peopleFolder { return .people }
+        return place
+    }
+
+    private func exists(_ place: HomePlace) -> Bool {
+        switch place {
+        case .folder(let folder): folder.isEmpty || folders.contains(folder)
+        case .tag(let tag): hasTag(tag)
+        case .person(let name): vaultPeople.person(named: name) != nil
+        case .kind(let name): kinds.kind(named: name) != nil
+        case .people: !vaultPeople.people.isEmpty
+        case .tags: tagTotal > 0
+        case .types: !kinds.isEmpty
+        case .lists: !listNoteIDs.isEmpty
+        case .allNotes, .bookmarks: true
+        }
+    }
+
+    func isOnHome(_ place: HomePlace) -> Bool { homePlaces.contains(standing(place)) }
+
+    /// Adds a place to the end of home's tiles, or takes it off.
+    func toggleHomePlace(_ place: HomePlace) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        let place = standing(place), shown = homePlaces
+        setHomePlaces(shown.contains(place) ? shown.filter { $0 != place } : shown + [place], shown: shown)
+    }
+
+    /// Home's tiles as they've been put in order. Any chosen that `shown` left out, as they're
+    /// missing for now, follow.
+    func setHomePlaces(_ places: [HomePlace], shown: [HomePlace]) {
+        let missing = (chosenHomePlaces ?? []).filter { !shown.contains(standing($0)) && !places.contains($0) }
+        chosenHomePlaces = places + missing
+    }
+
+    /// What a place is called, and its icon.
+    func look(of place: HomePlace) -> (title: String, symbol: String) {
+        switch place {
+        case .folder(let folder): (folder.isEmpty ? "Inbox" : (folder as NSString).lastPathComponent, symbol(ofFolder: folder))
+        case .tag(let tag): (tagSpelling(tag), "tag")
+        case .person(let name): (name, "person")
+        case .kind(let name): (NoteKinds.plural(name), kinds.kind(named: name)?.shownSymbol ?? "doc.text")
+        case .allNotes: ("All notes", placeIcons.allNotes ?? "doc.text")
+        case .people: (peopleFolder.map { ($0 as NSString).lastPathComponent } ?? "People", peopleFolder.flatMap { placeIcons.folders[$0] } ?? "person.2")
+        case .tags: ("Tags", "tag")
+        case .bookmarks: ("Bookmarks", "bookmark")
+        case .types: ("Types", "square.grid.2x2")
+        case .lists: ("Lists", "list.bullet.rectangle.portrait")
+        }
+    }
+
+    /// How many notes, or whatever else, are in one of the places home lists.
+    func count(in place: HomePlace) -> Int? {
+        switch place {
+        case .folder(let folder): folder.isEmpty ? notes.count { !$0.id.contains("/") } : noteCount(inFolder: folder)
+        case .allNotes: notes.count
+        case .people: vaultPeople.people.count
+        case .tags: tagTotal
+        case .bookmarks: bookmarks.count
+        case .types: kinds.kinds.count
+        case .lists: listNoteIDs.count
+        case .tag, .person, .kind: nil
+        }
     }
 }
 
-/// A folder or a tag on home's Favourites.
-enum Favourite: Hashable, Codable {
+/// Somewhere home has a tile for, or lists. (Kept in the defaults by these names: `folder` and
+/// `tag` are as they were in Favourites.)
+enum HomePlace: Hashable, Codable {
+    /// "" is Inbox: the notes in no folder.
     case folder(String)
     case tag(String)
+    case person(String)
+    case kind(String)
+    case allNotes, people, tags, bookmarks, types, lists
 
     var route: Route {
         switch self {
         case .folder(let folder): .folder(folder)
         case .tag(let tag): .tag(tag)
+        case .person(let name): .person(name)
+        case .kind(let name): .kind(name)
+        case .allNotes: .notes
+        case .people: .people
+        case .tags: .tags
+        case .bookmarks: .bookmarks
+        case .types: .types
+        case .lists: .lists
         }
     }
 }
@@ -2006,6 +2212,23 @@ extension PhoneStore {
     }
 }
 
+/// The icons chosen on the Mac for folders, All notes and the vault root, less any this iOS
+/// doesn't have: they show as usual.
+struct PlaceIcons: Equatable {
+    var folders: [String: String] = [:]
+    var allNotes: String?
+    var root: String?
+
+    init() {}
+
+    init(_ sidebar: SidebarSettings) {
+        func known(_ icon: String?) -> String? { icon.flatMap { UIImage(systemName: $0) == nil ? nil : $0 } }
+        folders = sidebar.folders.compactMapValues { known($0.icon) }
+        allNotes = folders.removeValue(forKey: "")
+        root = known(sidebar.inboxIcon)
+    }
+}
+
 /// The vault's settings files, read together off the main thread (see `PhoneStore.scan`).
 private struct VaultSettingsRead: Sendable {
     let bookmarks: [ObsidianBookmarks.Bookmark]
@@ -2016,7 +2239,7 @@ private struct VaultSettingsRead: Sendable {
     let kinds: NoteKinds
     /// Nil if the file's there but can't be read, or made sense of.
     let tagTree: TopicTree?
-    /// Nil likewise.
+    /// How the Mac's sidebar is set up. Nil if the file's there but can't be read, or made sense of.
     let sidebar: SidebarSettings?
     /// How long reading them took, to log if iCloud kept them waiting.
     let milliseconds: Int
@@ -2037,9 +2260,9 @@ private struct VaultSettingsRead: Sendable {
         if let data = reading(tags) { tagTree = try? TopicTree(json: data) } else {
             tagTree = FileManager.default.fileExists(atPath: tags.path) ? nil : TopicTree()
         }
-        let folders = root.appendingPathComponent(SidebarSettings.path)
-        if let data = reading(folders) { sidebar = try? SidebarSettings(json: data) } else {
-            sidebar = FileManager.default.fileExists(atPath: folders.path) ? nil : SidebarSettings()
+        let sidebarFile = root.appendingPathComponent(SidebarSettings.path)
+        if let data = reading(sidebarFile) { sidebar = try? SidebarSettings(json: data) } else {
+            sidebar = FileManager.default.fileExists(atPath: sidebarFile.path) ? nil : SidebarSettings()
         }
         milliseconds = Int((CACurrentMediaTime() - start) * 1000)
     }
