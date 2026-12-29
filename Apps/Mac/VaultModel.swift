@@ -122,6 +122,7 @@ final class VaultModel: ObservableObject {
     }
     func move(noteID: Note.ID, toFolder folder: String) { store.move(noteID: noteID, toFolder: folder) }
     func moveFolder(_ path: String, into parent: String) { store.moveFolder(path, into: parent) }
+    func renameFolder(_ path: String, to name: String) { store.renameFolder(path, to: name) }
     var trashedNotes: [VaultTrash.Item] { store.trashedNotes }
 
     /// What a dragged sidebar row carries: a note's ID, or for a folder, this and its path.
@@ -1158,6 +1159,7 @@ final class VaultModel: ObservableObject {
         for p in panes.indices {
             for t in panes[p].tabs.indices {
                 var tab = panes[p].tabs[t]
+                guard tab.noteID == old || tab.backStack.contains(old) || tab.forwardStack.contains(old) else { continue }
                 if tab.noteID == old { tab.noteID = new }
                 tab.backStack = tab.backStack.map { $0 == old ? new : $0 }
                 tab.forwardStack = tab.forwardStack.map { $0 == old ? new : $0 }
@@ -1386,6 +1388,13 @@ final class VaultModel: ObservableObject {
     @Published var isShowingUnusedImages = false
     /// Where a new folder is being made, while the New Folder sheet is showing.
     @Published var creatingFolder: FolderRequest?
+    /// The folder being renamed, while that sheet is showing.
+    @Published var renamingFolder: FolderToRename?
+
+    struct FolderToRename: Identifiable {
+        let path: String
+        var id: String { path }
+    }
 
     struct FolderRequest: Identifiable {
         /// The folder it goes in ("" for the vault root).

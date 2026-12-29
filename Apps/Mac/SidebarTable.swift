@@ -1694,6 +1694,7 @@ struct SidebarTable: NSViewRepresentable {
                     menu.addItem(item("Change Icon…") { $0.editingSidebar = .icon(place) })
                 }
                 if let path, let root = model.root {
+                    if !path.isEmpty { menu.addItem(item("Rename Folder…") { $0.renamingFolder = .init(path: path) }) }
                     menu.addItem(item("New Folder Inside…") { $0.newFolder(in: path) })
                     menu.addItem(item("Show in Finder") { _ in
                         NSWorkspace.shared.activateFileViewerSelecting([path.isEmpty ? root : root.appendingPathComponent(path)])
