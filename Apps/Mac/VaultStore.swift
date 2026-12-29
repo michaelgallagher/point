@@ -721,14 +721,6 @@ final class VaultStore: ObservableObject {
             notes[index] = Note(id: newID, url: url, title: title ?? NoteNames.shownTitle(name: name, url: url),
                                 modified: note.modified, created: note.created, isDownloaded: true)
         }
-        if let start = untitled.removeValue(forKey: note.id) { untitled[newID] = start }
-        // What search has learned about it follows it too.
-        searchHistory.renamed(from: note.id, to: newID)
-        foldMemory?.renamed(from: note.id, to: newID)
-        undoHistories.renamed(from: note.id, to: newID)
-        versions?.move(from: note.id, to: newID)
-        if pendingOpen?.id == note.id { pendingOpen?.id = newID }
-        saveSearchHistory()
         // A bookmark follows its note.
         if bookmarks.contains(note.id), let root {
             do {
@@ -738,7 +730,20 @@ final class VaultStore: ObservableObject {
             }
             loadBookmarks()
         }
-        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": note.id, "new": newID])
+        carry(note.id, to: newID)
+    }
+
+    /// Has what Point keeps about a note (what search has learned, folds, undo, versions), and
+    /// the windows showing it, go by its new ID.
+    private func carry(_ id: Note.ID, to newID: Note.ID) {
+        if let start = untitled.removeValue(forKey: id) { untitled[newID] = start }
+        searchHistory.renamed(from: id, to: newID)
+        foldMemory?.renamed(from: id, to: newID)
+        undoHistories.renamed(from: id, to: newID)
+        versions?.move(from: id, to: newID)
+        if pendingOpen?.id == id { pendingOpen?.id = newID }
+        saveSearchHistory()
+        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": id, "new": newID])
     }
 
     /// Moves a note to the vault's trash (its `.trash` folder, whatever Obsidian is set to:
@@ -926,44 +931,100 @@ final class VaultStore: ObservableObject {
         return path.hasPrefix(rootPath + "/") || (allowingRoot && path == rootPath)
     }
 
-    /// Moves a folder, with its notes and folders, into another folder ("" is the vault
-    /// root). Open notes save first and keep showing, under their new paths. Links by name,
-    /// as Obsidian makes them, keep working; links written as paths aren't rewritten.
+    /// Moves a folder, with its notes and folders, into another folder ("" is the vault root).
     /// Only folders the vault has, both resolving to places inside it: a path dropped from
     /// elsewhere (`../..`, or a link out of the vault) moves nothing.
     func moveFolder(_ path: String, into parent: String) {
-        guard let root, !path.isEmpty, FolderTree.parent(of: path) != parent,
-              folders.contains(path), parent.isEmpty || folders.contains(parent) else { return }
-        let source = root.appendingPathComponent(path)
+        guard let root, FolderTree.parent(of: path) != parent, parent.isEmpty || folders.contains(parent) else { return }
         let destination = parent.isEmpty ? root : root.appendingPathComponent(parent)
-        guard Self.isInside(source, root, allowingRoot: false), Self.isInside(destination, root, allowingRoot: true) else { return }
+        guard Self.isInside(destination, root, allowingRoot: true) else { return }
+        relocate(path, into: parent, "move", "moved") { try NoteFiles.moveFolder($0, into: destination) }
+    }
+
+    /// Renames a folder where it is.
+    func renameFolder(_ path: String, to name: String) {
+        relocate(path, into: FolderTree.parent(of: path), "rename", "renamed") { try NoteFiles.renameFolder($0, to: name) }
+    }
+
+    /// Moves or renames a folder with `change`, which returns its new URL, in `parent`. Its open notes save
+    /// first and keep showing, under their new paths; everything that names it by path follows:
+    /// links, lists, the vault's settings, and what Point keeps about it.
+    private func relocate(_ path: String, into parent: String, _ verb: String, _ done: String, _ change: (URL) throws -> URL) {
+        guard let root, !path.isEmpty, folders.contains(path) else { return }
+        let source = root.appendingPathComponent(path)
+        guard Self.isInside(source, root, allowingRoot: false) else { return }
         let prefix = path + "/"
-        let moving = notes.filter { $0.id.hasPrefix(prefix) }
-        guard saveBeforeMoving(moving, "moved") else { return }
-        do {
-            let url = try NoteFiles.moveFolder(source, into: destination)
-            moving.forEach { EditorSession.release($0.url) }
-            let newPath = parent.isEmpty ? url.lastPathComponent : parent + "/" + url.lastPathComponent
-            for note in moving {
-                let newID = newPath + "/" + note.id.dropFirst(prefix.count)
-                replace(note, with: newID, url: root.appendingPathComponent(newID))
-            }
-            // Pins to the folder, or to folders inside it, follow it.
-            let moved = pins.map { pin -> SidebarPlace in
-                guard case .folder(let pinned) = pin, pinned == path || pinned.hasPrefix(prefix) else { return pin }
-                return .folder(newPath + pinned.dropFirst(path.count))
-            }
-            if moved != pins {
-                pins = moved
-                UserDefaults.standard.set(pins.map(\.key), forKey: "pins." + Self.vaultKey(root))
-            }
-            // Its icon, and the filters saved in it.
-            changeSidebar("Couldn’t keep the folder’s icon and filters") { _ = $0.movingFolder(path, to: newPath) }
-            NotificationCenter.default.post(name: .pointFolderMoved, object: self, userInfo: ["old": path, "new": newPath])
-            Task { await reload() }
-        } catch {
-            Self.showProblem("Couldn’t move “\(FolderTree.name(of: path))”", error)
+        let vaultBefore = notes, moving = notes.filter { $0.id.hasPrefix(prefix) }
+        guard saveBeforeMoving(moving, done) else { return }
+        let url: URL
+        do { url = try change(source) } catch {
+            return Self.showProblem("Couldn’t \(verb) “\(FolderTree.name(of: path))”", error)
         }
+        let newPath = parent.isEmpty ? url.lastPathComponent : parent + "/" + url.lastPathComponent
+        guard newPath != path else { return }
+        let move = FolderMove(from: path, to: newPath)
+        moving.forEach { EditorSession.release($0.url) }
+        // The list changed once, not for each note: everything worked out from it is worked out again.
+        notes = notes.map { note in
+            guard note.id.hasPrefix(prefix) else { return note }
+            let newID = newPath + "/" + note.id.dropFirst(prefix.count)
+            return Note(id: newID, url: root.appendingPathComponent(newID), title: note.title,
+                        modified: note.modified, created: note.created, isDownloaded: note.isDownloaded)
+        }
+        func moved(_ folder: String) -> String {
+            folder == path ? newPath : folder.hasPrefix(prefix) ? newPath + folder.dropFirst(path.count) : folder
+        }
+        folders = folders.map(moved)
+        // Before the notes' own, so a bookmark moves once, with the rest.
+        let failed = move.updateSettings(vault: root)
+        for note in moving { carry(note.id, to: newPath + "/" + note.id.dropFirst(prefix.count)) }
+        settings = ObsidianSettings.load(vault: root)
+        let implied = pointTypes.implied
+        pointTypes = PointTypes.load(vault: root)
+        pointTypes.implied = implied
+        loadKinds()
+        loadBookmarks()
+        do { try trashBook?.follow(move) } catch {
+            PointLog.problem("couldn't have the trash's records follow \(path): \(error.localizedDescription)")
+        }
+        refreshTrash()
+        // Pins to the folder, or to folders inside it, follow it.
+        let movedPins = pins.map { pin -> SidebarPlace in
+            guard case .folder(let pinned) = pin else { return pin }
+            return .folder(moved(pinned))
+        }
+        if movedPins != pins {
+            pins = movedPins
+            UserDefaults.standard.set(pins.map(\.key), forKey: "pins." + Self.vaultKey(root))
+        }
+        // Whether it's unfolded in the sidebar, sorted by day, and showing only what's unread.
+        let defaults = UserDefaults.standard, expandedKey = "expandedSidebarFolders", unreadKey = "onlyUnread." + Self.vaultKey(root)
+        if let expanded = defaults.string(forKey: expandedKey) {
+            let new = expanded.split(separator: "\n").map { moved(String($0)) }.joined(separator: "\n")
+            if new != expanded { defaults.set(new, forKey: expandedKey) }
+        }
+        func movedKey(_ key: String) -> String {
+            guard case .folder(let folder)? = SidebarPlace(key: key) else { return key }
+            return SidebarPlace.folder(moved(folder)).key
+        }
+        let byDay = Dictionary(placesByDay.map { (movedKey($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
+        if byDay != placesByDay { placesByDay = byDay }
+        if let unread = defaults.stringArray(forKey: unreadKey) { defaults.set(unread.map(movedKey), forKey: unreadKey) }
+        // Its icon, and the filters saved in it.
+        changeSidebar("Couldn’t keep the folder’s icon and filters") { _ = $0.movingFolder(path, to: newPath) }
+        NotificationCenter.default.post(name: .pointFolderMoved, object: self, userInfo: ["old": path, "new": newPath])
+        NotificationCenter.default.post(name: .pointSaveNow, object: self)
+        Task.detached(priority: .userInitiated) {
+            let result = move.updateNotes(vaultBefore, root: root) { ListDefinition.moving(move, in: $0) }
+            let name = FolderTree.name(of: newPath)
+            await Self.report(result, for: name)
+            await self.announce(result.updatedNotes, to: name)
+        }
+        if !failed.isEmpty {
+            Self.showProblem("Some settings still name “\(FolderTree.name(of: path))”",
+                             detail: "The folder was \(done), but Point couldn’t change these files in the vault:\n\n" + failed.map { "• " + $0 }.joined(separator: "\n"))
+        }
+        Task { await reload() }
     }
 
     /// Points every link to `note` at its new title, in the background. Open notes save

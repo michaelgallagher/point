@@ -7,6 +7,8 @@ public enum NoteFiles {
         case titleTaken(String)
         case folderTaken(String)
         case folderIntoItself
+        case folderName
+        case folderNameInLinks
 
         public var errorDescription: String? {
             switch self {
@@ -14,6 +16,8 @@ public enum NoteFiles {
             case .titleTaken(let title): "There's already a note called “\(title)”."
             case .folderTaken(let name): "There's already a folder called “\(name)” there."
             case .folderIntoItself: "A folder can't go inside itself."
+            case .folderName: "A folder needs a name that doesn't start with a dot."
+            case .folderNameInLinks: "A folder's name can't have # ^ | [ or ] in it, as links to its notes wouldn't work."
             }
         }
     }
@@ -137,6 +141,30 @@ public enum NoteFiles {
         guard parent != source, !parent.path.hasPrefix(source.path + "/") else { throw FileError.folderIntoItself }
         let destination = parent.appendingPathComponent(source.lastPathComponent)
         guard !FileManager.default.fileExists(atPath: destination.path) else { throw FileError.folderTaken(source.lastPathComponent) }
+        try relocate(source, to: destination)
+        return destination
+    }
+
+    /// Renames a folder where it is, with everything in it, and returns its new URL. If there's
+    /// a folder or file by that name there already, nothing's renamed.
+    public static func renameFolder(_ url: URL, to name: String) throws -> URL {
+        // Folder names can't contain the path separators macOS and Obsidian use.
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+        guard !name.isEmpty, !name.hasPrefix(".") else { throw FileError.folderName }
+        guard name.rangeOfCharacter(from: CharacterSet(charactersIn: "#^|[]").union(.newlines)) == nil else { throw FileError.folderNameInLinks }
+        let source = url.standardizedFileURL
+        let destination = source.deletingLastPathComponent().appendingPathComponent(name, isDirectory: true)
+        if name == source.lastPathComponent { return url }
+        // A change of case alone is the same folder, on a disk that doesn't tell them apart.
+        let isCaseChange = name.lowercased() == source.lastPathComponent.lowercased()
+        if !isCaseChange, FileManager.default.fileExists(atPath: destination.path) { throw FileError.folderTaken(name) }
+        try relocate(source, to: destination)
+        return destination
+    }
+
+    private static func relocate(_ source: URL, to destination: URL) throws {
         var coordinationError: NSError?
         var moveError: Error?
         NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: source, options: .forMoving, writingItemAt: destination, options: .forReplacing, error: &coordinationError) { from, to in
@@ -147,7 +175,6 @@ public enum NoteFiles {
             }
         }
         if let error = coordinationError ?? moveError { throw error }
-        return destination
     }
 
     /// Moves a note to the trash Obsidian is set to use.

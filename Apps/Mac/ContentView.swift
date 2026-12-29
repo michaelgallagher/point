@@ -174,6 +174,9 @@ struct ContentView: View {
         .sheet(item: $model.creatingFolder) { request in
             NewFolderSheet(parent: request.parent)
         }
+        .sheet(item: $model.renamingFolder) { folder in
+            RenameFolderSheet(path: folder.path)
+        }
         .sheet(isPresented: $model.isCreatingFromTemplate) {
             TemplatePicker()
         }
@@ -951,6 +954,47 @@ struct RenameAcrossVaultSheet: View {
         case (.tag(let old), .tag(let current)) where old.lowercased() == current.lowercased(): model.browse(.tag(new))
         default: break
         }
+    }
+}
+
+private struct RenameFolderSheet: View {
+    @EnvironmentObject private var model: VaultModel
+    @Environment(\.dismiss) private var dismiss
+    let path: String
+    @State private var name = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Rename folder")
+                .font(.headline)
+            TextField("Name", text: $name)
+                .frame(width: 320)
+                .onSubmit(rename)
+            Text("Links to what’s in it will be updated.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Rename", action: rename)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canRename)
+            }
+        }
+        .padding(20)
+        .onAppear { name = FolderTree.name(of: path) }
+    }
+
+    private var canRename: Bool {
+        let new = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !new.isEmpty && new != FolderTree.name(of: path)
+    }
+
+    private func rename() {
+        guard canRename else { return }
+        dismiss()
+        model.renameFolder(path, to: name)
     }
 }
 

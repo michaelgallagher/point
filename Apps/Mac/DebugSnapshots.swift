@@ -122,6 +122,40 @@ enum DebugSnapshots {
                 }
             }
         }
+        if UserDefaults.standard.bool(forKey: "PointFolderRenameTest") {
+            // `-PointFolderRenameTest YES`: in a vault with `Zz rename test/Plan.md` and Links.md
+            // (linking to it by path), renames that folder with the note in it open and being
+            // written, and says how long the app was held. (An odd name, as which folders are
+            // unfolded is kept for every vault.)
+            Task { @MainActor in
+                func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+                func check(_ name: String, _ passed: Bool, _ detail: String = "") { Trace.mark("folder rename: \(passed ? "pass" : "FAIL") \(name) \(passed ? "" : detail)") }
+                @MainActor func text(_ id: String) -> String { (try? String(contentsOf: model.root!.appendingPathComponent(id), encoding: .utf8)) ?? "(no file)" }
+                await wait(4)
+                let count = model.notes.count
+                model.selection = "Zz rename test/Plan.md"
+                model.browse(.folder("Zz rename test"))
+                model.togglePin(.folder("Zz rename test"))
+                await wait(1.5)
+                NotificationCenter.default.post(name: .pointInsertText, object: model, userInfo: ["text": "Typed before ", "noteID": "Zz rename test/Plan.md"])
+                let start = Date()
+                model.renameFolder("Zz rename test", to: "Zz renamed test")
+                Trace.mark("folder rename: held for \(Int(Date().timeIntervalSince(start) * 1000)) ms, with \(count) notes")
+                check("the open note follows", model.selection == "Zz renamed test/Plan.md", model.selection ?? "none")
+                check("the place follows", model.place == .folder("Zz renamed test"), model.place.key)
+                check("the pin follows", model.isPinned(.folder("Zz renamed test")) && !model.isPinned(.folder("Zz rename test")))
+                await wait(1)
+                NotificationCenter.default.post(name: .pointInsertText, object: model, userInfo: ["text": "Typed after ", "noteID": "Zz renamed test/Plan.md"])
+                await wait(12)
+                let plan = text("Zz renamed test/Plan.md")
+                check("what was typed is kept", plan.contains("Typed before") && plan.contains("Typed after"), plan)
+                check("links follow", text("Links.md").contains("[[Zz renamed test/Plan]]"), text("Links.md"))
+                check("nothing's left behind", !FileManager.default.fileExists(atPath: model.root!.appendingPathComponent("Zz rename test").path))
+                check("every note's still listed", model.notes.count == count && !model.notes.contains { $0.id.hasPrefix("Zz rename test/") }, "\(model.notes.count)")
+                model.togglePin(.folder("Zz renamed test"))
+                Trace.mark("folder rename: done")
+            }
+        }
         if UserDefaults.standard.bool(forKey: "PointFolderTemplateTest") {
             // `-PointFolderTemplateTest YES`: in a vault with Other.md, a Card template (with a
             // `made:` property), a type Meeting, and folders Work (starting notes from Card),

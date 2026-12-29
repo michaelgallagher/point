@@ -227,7 +227,10 @@ public struct SidebarSettings: Codable, Equatable, Sendable {
             path == old ? new : path.hasPrefix(old + "/") ? new + path.dropFirst(old.count) : path
         }
         let before = self
-        for index in filters.indices { filters[index].folder = filters[index].folder.map(moved) }
+        for index in filters.indices {
+            filters[index].folder = filters[index].folder.map(moved)
+            filters[index].terms = filters[index].terms.map { FilterText.moving(FolderMove(from: old, to: new), in: $0) }
+        }
         folders = Dictionary(folders.map { (moved($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
         // "folder:…", or pinned, "pin:folder:…".
         order = order?.map { key in

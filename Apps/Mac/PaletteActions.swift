@@ -131,6 +131,9 @@ struct PaletteAction {
         if case .tag(let tag) = place {
             actions.append(PaletteAction(name: "Rename Tag…", symbol: "pencil", perform: .run { model.renamingAcrossVault = .tag(tag) }))
         }
+        if let folder, !folder.isEmpty {
+            actions.append(PaletteAction(name: "Rename Folder…", symbol: "pencil", perform: .run { model.renamingFolder = .init(path: folder) }))
+        }
         if let folder, let root = model.store.root {
             let url = folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true)
             actions.append(PaletteAction(name: "Show in Finder", symbol: "finder", perform: .run {

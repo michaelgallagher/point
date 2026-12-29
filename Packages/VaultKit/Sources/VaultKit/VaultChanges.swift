@@ -159,7 +159,7 @@ public enum VaultChanges {
 
     /// A property's lines with new values, written as it writes them: its key as it was
     /// (quoted, say), a list in brackets kept in brackets, and each value it had as written.
-    static func rewritten(_ property: Frontmatter.Property, values: [String]) -> String {
+    public static func rewritten(_ property: Frontmatter.Property, values: [String]) -> String {
         let key = String(property.written.prefix { $0 != ":" })
         let firstLine = property.written.prefix { $0 != "\n" }
         if property.isList, firstLine.contains("[") {

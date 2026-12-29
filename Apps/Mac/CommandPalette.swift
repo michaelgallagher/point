@@ -1052,6 +1052,8 @@ struct PaletteCommand {
         // What's browsed renamed everywhere, and the last such change undone.
         switch model.place {
         case .tag(let tag) where model.shownTag(model.selection) == nil: commands.append(PaletteCommand(name: "Rename Tag…", shortcut: nil) { model.renamingAcrossVault = .tag(tag) })
+        case .folder(let path) where !path.isEmpty:
+            commands.append(PaletteCommand(name: "Rename Folder…", shortcut: nil) { model.renamingFolder = .init(path: path) })
         case .property(let name): commands.append(PaletteCommand(name: "Rename Property…", shortcut: nil) { model.renamingAcrossVault = .property(name) })
         case .propertyValue(let name, let value):
             commands.append(PaletteCommand(name: "Change Value…", shortcut: nil) { model.renamingAcrossVault = .value(property: name, value: value) })

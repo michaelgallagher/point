@@ -1419,18 +1419,34 @@ final class PhoneStore: ObservableObject {
     }
 
     /// Moves a folder, with everything in it, into another ("" for the vault's top level), as on
-    /// the Mac, and returns its new path. Links by name, as Obsidian makes them, keep working;
-    /// links written as paths aren't rewritten. Throws with a message to show if it can't move.
+    /// the Mac, and returns its new path. Throws with a message to show if it can't move.
     func moveFolder(_ path: String, into parent: String) throws -> String {
+        try relocate(path, into: parent) { try NoteFiles.moveFolder($0, into: url(ofFolder: parent)) }
+    }
+
+    /// Renames a folder where it is, as on the Mac, and returns its new path. Throws with a
+    /// message to show if it can't be renamed.
+    func renameFolder(_ path: String, to name: String) throws -> String {
+        try relocate(path, into: FolderTree.parent(of: path)) { try NoteFiles.renameFolder($0, to: name) }
+    }
+
+    /// Moves or renames a folder with `change`, which returns its new URL, in `parent`. What names it by path
+    /// follows: links, lists, the vault's settings, and home's tiles.
+    private func relocate(_ path: String, into parent: String, _ change: (URL) throws -> URL) throws -> String {
+        // Whatever's being written is saved first, where it is now.
+        NotificationCenter.default.post(name: .phoneSaveNow, object: nil)
         let prefix = path + "/"
-        let moving = notes.filter { $0.id.hasPrefix(prefix) }
-        let url = try NoteFiles.moveFolder(url(ofFolder: path), into: url(ofFolder: parent))
+        let vaultBefore = notes, moving = notes.filter { $0.id.hasPrefix(prefix) }
+        let url = try change(url(ofFolder: path))
         let newPath = parent.isEmpty ? url.lastPathComponent : parent + "/" + url.lastPathComponent
+        guard newPath != path else { return path }
         for note in moving {
             let inside = note.id.dropFirst(prefix.count)
             let folder = ((newPath + "/" + inside) as NSString).deletingLastPathComponent
-            moved(note, to: root.appendingPathComponent(newPath + "/" + inside), in: folder)
+            moved(note, to: root.appendingPathComponent(newPath + "/" + inside), in: folder, title: note.title)
         }
+        folders = folders.map { $0 == path ? newPath : $0.hasPrefix(prefix) ? newPath + $0.dropFirst(path.count) : $0 }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         // Its tile on home follows it, and those of anything inside it, and whether it's listed.
         func follow(_ place: HomePlace) -> HomePlace {
             guard case .folder(let folder) = place, folder == path || folder.hasPrefix(prefix) else { return place }
@@ -1440,8 +1456,40 @@ final class PhoneStore: ObservableObject {
         if followed != places { chosenHomePlaces = followed }
         let listed = Dictionary(listedPlaces.map { (follow($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
         if listed != listedPlaces { listedPlaces = listed }
-        Task { await reload() }
+        let move = FolderMove(from: path, to: newPath), root = root, trash = PhoneVault.defaultsKey("trashRecords")
+        Task.detached(priority: .userInitiated) {
+            // (Off the main thread: iCloud may have to fetch any of these.)
+            var failed = move.updateSettings(vault: root)
+            if !Self.moveSidebar(move, root: root) { failed.append(SidebarSettings.path) }
+            do { try Self.trashBook(root: root, key: trash).follow(move) } catch { failed.append("the trash's records") }
+            if !failed.isEmpty { PhoneVault.log("couldn't have these follow a moved folder: \(failed.joined(separator: ", "))") }
+            let result = move.updateNotes(vaultBefore, root: root) { ListDefinition.moving(move, in: $0) }
+            if !result.updatedNotes.isEmpty { PhoneVault.log("updated links in \(result.updatedNotes.count) notes") }
+            let missed = result.skippedNotes.count + result.unreadNotes.count
+            if missed > 0 { PhoneVault.log("couldn't update links in \(missed) notes") }
+            if !failed.isEmpty || missed > 0 {
+                let parts = (missed > 0 ? [missed == 1 ? "1 note" : "\(missed) notes"] : []) + failed
+                await self.say(folderProblem: "The folder’s in its new place, but these couldn’t be read or changed, so they may still name the old one: \(parts.joined(separator: ", ")).")
+            }
+            await self.reload()
+        }
         return newPath
+    }
+
+    /// What didn't follow a folder that moved, to say so.
+    @Published var folderProblem: String?
+    private func say(folderProblem: String) { self.folderProblem = folderProblem }
+
+    /// The Mac's sidebar settings (icons, saved filters, templates) following a moved folder.
+    /// False if they couldn't be read or written.
+    nonisolated private static func moveSidebar(_ move: FolderMove, root: URL) -> Bool {
+        let url = root.appendingPathComponent(SidebarSettings.path)
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        guard let text = try? NoteReader.read(contentsOf: url), var sidebar = try? SidebarSettings(json: Data(text.utf8)) else { return false }
+        guard sidebar.movingFolder(move.old, to: move.new) else { return true }
+        guard let json = try? sidebar.json(),
+              case .saved? = try? NoteWriter.write(String(decoding: json, as: UTF8.self), to: url, expecting: text, ifChanged: .report) else { return false }
+        return true
     }
 
     struct FolderError: LocalizedError {
