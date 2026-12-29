@@ -21,6 +21,13 @@ This repository is public.
 - Anything about the real vault (names, note titles, folders, counts) goes in `.claude/`, which git ignores. Never in `plan/`, code, comments or tests: make up examples.
 - Try things on a copy of a vault, never the real one.
 
+## Where to work
+
+- **Make every code change in its own worktree,** never in the main folder: Mike, or another session, may be working there. `git worktree add -b <name> build/worktrees/<name>`, then run `xcodegen` in it.
+- Before changing anything, run `git status`. Uncommitted changes you didn't make are someone else's: leave them alone.
+- If files or commits you didn't make appear while you work, stop and say so before going on.
+- Never commit or push unless Mike asks. Leave the work uncommitted in its worktree, and say where it is when you finish.
+
 ## Checking work
 
 - `Point.xcodeproj` is generated: change `project.yml`, then run `xcodegen`.
