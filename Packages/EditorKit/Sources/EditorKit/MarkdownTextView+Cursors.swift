@@ -162,7 +162,7 @@ extension MarkdownTextView {
         if found.location == NSNotFound {
             found = text.range(of: needle, options: [], range: NSRange(location: 0, length: text.length))
         }
-        guard found.location != NSNotFound, !current.contains(found) else { return NSSound.beep() }
+        guard found.location != NSNotFound, !current.contains(found) else { return Beep.play() }
         setCursors(main: found, others: current)
         scrollRangeToVisible(found)
     }

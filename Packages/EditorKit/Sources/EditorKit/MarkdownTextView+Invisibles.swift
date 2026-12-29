@@ -14,7 +14,7 @@ extension MarkdownTextView {
     /// `MarkdownEditing.joiningLines`), as one step to undo; beeps if there's nothing to join.
     @objc public func joinLines(_ sender: Any?) {
         guard let edit = MarkdownEditing(text: string, tokens: tokens, selection: selectedRange()).joiningLines() else {
-            NSSound.beep()
+            Beep.play()
             return
         }
         apply(edit)
@@ -27,7 +27,7 @@ extension MarkdownTextView {
         let text = string as NSString
         let body = NSRange(location: bodyStart, length: text.length - bodyStart)
         guard let found = Invisibles.nextOdd(after: NSMaxRange(selectedRange()), in: text, within: body) else {
-            NSSound.beep()
+            Beep.play()
             return
         }
         setSelectedRange(found)
@@ -43,7 +43,7 @@ extension MarkdownTextView {
         let body = NSRange(location: bodyStart, length: text.length - bodyStart)
         let range = selection.length > 0 ? NSIntersectionRange(selection, body) : body
         guard let edit = Invisibles.cleanUp(text, within: range, selection: selection) else {
-            NSSound.beep()
+            Beep.play()
             return
         }
         apply(edit)

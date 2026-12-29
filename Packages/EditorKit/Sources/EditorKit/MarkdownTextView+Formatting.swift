@@ -237,7 +237,7 @@ extension MarkdownTextView {
         }
 
         if down {
-            guard NSMaxRange(block) < text.length else { return NSSound.beep() }
+            guard NSMaxRange(block) < text.length else { return Beep.play() }
             let below = foldedUnit(around: NSMaxRange(block))
             let (blockText, blockBreak) = split(text.substring(with: block))
             let (belowText, belowBreak) = split(text.substring(with: below))
@@ -250,7 +250,7 @@ extension MarkdownTextView {
             let refolding = refold(in: union, block: block, to: start, other: below, to: block.location)
             if replace(union, with: replacement, select: NSRange(location: start + offset, length: max(0, length))) { refolding() }
         } else {
-            guard block.location > 0 else { return NSSound.beep() }
+            guard block.location > 0 else { return Beep.play() }
             let above = foldedUnit(around: block.location - 1)
             let (blockText, blockBreak) = split(text.substring(with: block))
             let (aboveText, aboveBreak) = split(text.substring(with: above))
@@ -283,7 +283,7 @@ extension MarkdownTextView {
     func changeIndent(by step: Int) {
         let lines = selectedLineRanges().map { parts(ofLineAt: $0) }
         guard lines.contains(where: { $0.listMarker != nil }) else {
-            NSSound.beep()
+            Beep.play()
             return
         }
         rewriteSelectedLines { line in
@@ -622,7 +622,7 @@ extension MarkdownTextView {
         guard let request = sender as? ListHighlightRequest else { return }
         let character: Character?
         if let colour = request.colour {
-            guard let highlight = listHighlights.first(where: { Self.colourName($0.color) == colour }) else { return NSSound.beep() }
+            guard let highlight = listHighlights.first(where: { Self.colourName($0.color) == colour }) else { return Beep.play() }
             character = highlight.character
         } else {
             character = nil
@@ -633,7 +633,7 @@ extension MarkdownTextView {
             guard case .listItem = token.kind, token.syntax.first != nil else { return false }
             return NSLocationInRange(token.range.location, lines) || NSLocationInRange(lines.location, token.range)
         }
-        guard !items.isEmpty else { return NSSound.beep() }
+        guard !items.isEmpty else { return Beep.play() }
         // One edit across the items' lines (one undo), each item's highlight character written
         // or removed in it, from the last so the earlier positions hold. The selection grows and
         // shrinks with the changes inside it, so it still covers the same items next time.

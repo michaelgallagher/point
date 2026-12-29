@@ -51,7 +51,7 @@ extension MarkdownTextView {
 
     /// Asks for an image file, and embeds it at the cursor.
     private func chooseImageToInsert() {
-        guard let window, saveImage != nil else { return NSSound.beep() }
+        guard let window, saveImage != nil else { return Beep.play() }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true

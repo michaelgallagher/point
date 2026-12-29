@@ -26,14 +26,14 @@ extension MarkdownTextView {
     /// ⌥⌘[: folds the heading or list item the cursor is on, or failing that, the heading or
     /// list item it's inside.
     @objc public func foldLine(_ sender: Any?) {
-        guard let line = foldableLine(around: selectedRange().location), !folds.contains(line) else { return NSSound.beep() }
+        guard let line = foldableLine(around: selectedRange().location), !folds.contains(line) else { return Beep.play() }
         setFolded(true, line: line)
     }
 
     /// ⌥⌘]: unfolds the cursor's line.
     @objc public func unfoldLine(_ sender: Any?) {
         let line = lineStart(of: selectedRange().location)
-        guard folds.contains(line) else { return NSSound.beep() }
+        guard folds.contains(line) else { return Beep.play() }
         setFolded(false, line: line)
     }
 

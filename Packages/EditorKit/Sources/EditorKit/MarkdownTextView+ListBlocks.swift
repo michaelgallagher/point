@@ -42,7 +42,7 @@ extension MarkdownTextView {
         guard !tokens.contains(where: { token in
             if case .codeBlock = token.kind { return NSLocationInRange(selection.location, token.range) && selection.location > token.range.location }
             return false
-        }) else { return NSSound.beep() }
+        }) else { return Beep.play() }
         let block = "```\(MarkdownStyler.listLanguage)\n```"
         func isBlank(_ range: NSRange) -> Bool {
             text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

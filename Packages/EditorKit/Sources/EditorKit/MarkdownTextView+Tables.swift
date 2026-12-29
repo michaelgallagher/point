@@ -245,7 +245,7 @@ extension MarkdownTextView {
     /// Undo, taking back the edit before a table's tidying with it, so a step that changes
     /// nothing visible is never undone on its own.
     @objc public func undo(_ sender: Any?) {
-        guard let undoManager, undoManager.canUndo else { return NSSound.beep() }
+        guard let undoManager, undoManager.canUndo else { return Beep.play() }
         let tidied = undoManager.undoActionName == Self.tidyTableActionName
         undoManager.undo()
         if tidied, undoManager.canUndo { undoManager.undo() }
@@ -253,7 +253,7 @@ extension MarkdownTextView {
 
     /// Redo, putting a table's tidying back with the edit before it.
     @objc public func redo(_ sender: Any?) {
-        guard let undoManager, undoManager.canRedo else { return NSSound.beep() }
+        guard let undoManager, undoManager.canRedo else { return Beep.play() }
         undoManager.redo()
         if undoManager.redoActionName == Self.tidyTableActionName { undoManager.redo() }
     }
@@ -265,7 +265,7 @@ extension MarkdownTextView {
     @objc public func insertTable(_ sender: Any?) {
         let text = string as NSString
         let selection = selectedRange()
-        guard renderedTable(at: selection.location) == nil else { return NSSound.beep() }
+        guard renderedTable(at: selection.location) == nil else { return Beep.play() }
         let table = MarkdownTable.blank(columns: 3, bodyRows: 2).markdown()
         func isBlank(_ range: NSRange) -> Bool {
             text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -300,10 +300,10 @@ extension MarkdownTextView {
 
     /// Changes a table's shape, then puts the cursor in the cell that `change` returns.
     private func reshapeTable(_ sender: Any?, _ change: (inout MarkdownTable, TableCell) -> TableCell?) {
-        guard let (token, lines, cell) = commandTarget(sender) else { return NSSound.beep() }
+        guard let (token, lines, cell) = commandTarget(sender) else { return Beep.play() }
         var table = MarkdownTable(lines: lines, text: string as NSString)
         let before = table
-        guard let target = change(&table, cell), table != before else { return NSSound.beep() }
+        guard let target = change(&table, cell), table != before else { return Beep.play() }
         rewriteTable(token, as: table, selecting: target)
     }
 
@@ -364,7 +364,7 @@ extension MarkdownTextView {
 
     /// Removes the whole table, and the line break after it.
     @objc public func deleteTable(_ sender: Any?) {
-        guard let (token, _, _) = commandTarget(sender) else { return NSSound.beep() }
+        guard let (token, _, _) = commandTarget(sender) else { return Beep.play() }
         let text = string as NSString
         var range = token.range
         let after = NSMaxRange(text.lineRange(for: NSRange(location: NSMaxRange(range), length: 0)))

@@ -214,7 +214,7 @@ extension MarkdownTextView {
     /// Tab, Shift-Tab and Return in a cell, as in the note's table.
     func cellCommand(_ cell: TableCellView, _ move: TableMove) {
         cellSelectionChanged(cell)
-        if !moveInTable(move) { NSSound.beep() }
+        if !moveInTable(move) { Beep.play() }
     }
 
     enum CellExit { case up, down, left, right }
