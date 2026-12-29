@@ -26,6 +26,9 @@ struct LetterScrubber: View {
 
     /// As wide as the room beside the rows.
     static var width: CGFloat { SidebarTableView.rowInset }
+    /// How much narrower the rows are beside them: a selected row's highlight reaches further
+    /// than its words, and would be under the letters.
+    static let room: CGFloat = 8
 
     var body: some View {
         let letters = PeopleIndex.alphabet + (people.letters.last == PeopleIndex.noLetter ? [PeopleIndex.noLetter] : [])
