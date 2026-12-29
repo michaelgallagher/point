@@ -17,6 +17,16 @@ struct RelatedSheet: View {
         let related = session.related
         NavigationStack {
             List {
+                // The type chips, first in the list and scrolling with it. (Kept at the top, the
+                // list showed between them.)
+                if !related.types.isEmpty {
+                    Section {
+                        TypeChips(types: related.types, selection: $session.relatedType)
+                            .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                            .listRowBackground(Color.clear)
+                    }
+                    .listSectionSpacing(0)
+                }
                 ForEach(related.tiers) { tier in
                     tierSection(tier, related: related)
                 }
@@ -25,14 +35,8 @@ struct RelatedSheet: View {
                 }
             }
             .listStyle(.sidebar)
-            // The type chips under the title, staying as the list scrolls.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if !related.types.isEmpty {
-                    TypeChips(types: related.types, selection: $session.relatedType)
-                        .padding(.leading, 20)
-                        .padding(.vertical, 8)
-                }
-            }
+            // (The list's own room above its first section is for a heading, not chips.)
+            .contentMargins(.top, related.types.isEmpty ? nil : 0, for: .scrollContent)
             .navigationTitle("Related notes")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -162,8 +166,9 @@ private struct TypeChips: View {
                     chip(item.type, count: item.count, isOn: isOn) { selection = isOn ? nil : item.type }
                 }
             }
-            .padding(.trailing, 16)
+            .padding(.horizontal, 4)
         }
+        .scrollClipDisabled()
     }
 
     private func chip(_ title: String, count: Int?, isOn: Bool, action: @escaping () -> Void) -> some View {
