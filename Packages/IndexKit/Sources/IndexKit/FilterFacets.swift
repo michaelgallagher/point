@@ -12,6 +12,10 @@ public struct FilterFacets: Equatable, Sendable {
         public var noteCount: Int
         /// Each value as a list shows it (a link by its name), once whatever its case.
         public var values: [Value]
+        /// The values more than one of the notes has: filtering by any other finds a single
+        /// note, which a search for its words finds anyway. (Titles, addresses and summaries
+        /// are nearly all left out by this.)
+        public var sharedValues: ArraySlice<Value> { values.prefix { $0.count > 1 } }
     }
 
     public struct Value: Equatable, Sendable {
@@ -31,6 +35,9 @@ public struct FilterFacets: Equatable, Sendable {
         self.properties = properties
         self.tags = tags
     }
+
+    /// The tags more than one of the notes has (see `Property.sharedValues`).
+    public var sharedTags: ArraySlice<Value> { tags.prefix { $0.count > 1 } }
 
     public func property(_ name: String) -> Property? {
         properties.first { $0.name.lowercased() == name.lowercased() }

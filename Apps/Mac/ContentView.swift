@@ -239,8 +239,10 @@ private struct NoteList: View {
     @FocusState private var searchFocused: Bool
     /// The suggestion chosen with the arrow keys, if any.
     @State private var highlighted: Int?
-    /// Escape hides the suggestions until the text changes.
+    /// The list of filters to choose from, put away until the text changes.
     @State private var dismissed = false
+    /// How wide the row of filters is, for the suggestions that take its place.
+    @State private var filterRowWidth: CGFloat = 200
     /// The pinned controls' height, chips and all (not the suggestions, which float over the
     /// list): room the list leaves at its top.
     @State private var controlsHeight: CGFloat = topControlsGap + fieldHeight + topControlsPadding - topControlsGap + FilterChip.height + fieldPadding
@@ -257,11 +259,16 @@ private struct NoteList: View {
             .overlay(alignment: .top) { topControls }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
         .onChange(of: model.searchFocusRequest) { DispatchQueue.main.async { searchFocused = true } }
-        .onChange(of: searchFocused) { dismissed = false }
+        .onChange(of: searchFocused) {
+            dismissed = false
+            highlighted = nil
+            filterTools.isTyping = searchFocused
+        }
         .onAppear(perform: watchEscape)
         .onDisappear {
             if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
             escapeMonitor = nil
+            filterTools.isTyping = false
         }
         .overlay {
             if let message = model.errorMessage {
@@ -274,8 +281,8 @@ private struct NoteList: View {
     }
 
     /// While the filters show, Escape clears them wherever the keyboard is: in the list, the
-    /// tree, or nowhere in particular. What's typed first, then the rest. Not while typing: in the field, Escape goes step by step
-    /// (see `FilterField`), and a note's text or a property being edited keeps its own Escape.
+    /// tree, or nowhere in particular. What's typed first, then the rest. Not while typing: in the field, Escape cancels
+    /// what's typed (see `FilterField`), and a note's text or a property being edited keeps its own Escape.
     /// Nor with a sheet up, and anything else Escape stands for (a button's Cancel or Done) is
     /// done first, instead.
     private func watchEscape() {
@@ -300,22 +307,21 @@ private struct NoteList: View {
     private static let topControlsPadding: CGFloat = topControlsGap + 8
 
     private var suggestions: [VaultModel.FilterSuggestion] {
-        searchFocused && !dismissed ? model.filterSuggestions() : []
+        guard searchFocused, !dismissed else { return [] }
+        let found = model.filterSuggestions()
+        return model.isChoosingFilter ? found : FilterSuggestionChips.fitting(found, in: filterRowWidth)
     }
 
     private func pick(_ suggestion: VaultModel.FilterSuggestion) {
         model.pickFilterSuggestion(suggestion)
-        // They stay, ticked, to pick more: Escape or a click elsewhere puts them away.
+        searchFocused = true // Ready for more.
     }
 
     /// The field, and ⋯ beside it. (A row of filters is below, and sort is in the column's bar.)
     private func controlsRow(suggestions: [VaultModel.FilterSuggestion]) -> some View {
         HStack(alignment: .bottom, spacing: TopBar.buttonSpacing) {
             FilterField(isFocused: $searchFocused, height: Self.fieldHeight, suggestions: suggestions,
-                        highlighted: $highlighted, dismissed: $dismissed, pick: pick) {
-                // Return opens the top note.
-                if let first = model.sidebarRows(collapsed: [], content: .notes).lazy.compactMap(\.noteID).first { model.selection = first }
-            }
+                        isList: model.isChoosingFilter, highlighted: $highlighted, dismissed: $dismissed, pick: pick)
             if !model.listsArrangedTags { FilterOptionsButton() }
         }
         // In line with the chips and the title above.
@@ -323,8 +329,9 @@ private struct NoteList: View {
         .padding(.trailing, Self.fieldPadding)
     }
 
-    /// The controls pinned at the top: the search field, then the filters as chips, and
-    /// the suggestions opening down from the field over them and the list. The suggestions are in the
+    /// The controls pinned at the top: the search field, then the filters as chips (where
+    /// suggestions for plain words show too, covering no notes), and, while a filter's being
+    /// chosen, the list of them opening down from the field over the notes. That list is in the
     /// same stack, so it grows to hold them (glass reaching outside its view isn't drawn), but
     /// only the controls and chips are measured for the room the list leaves.
     private var topControls: some View {
@@ -345,21 +352,22 @@ private struct NoteList: View {
     private var showsTopControls: Bool { model.listsArrangedTags || filterTools.isShown && model.place != .trash }
 
     private func topTools(suggestions: [VaultModel.FilterSuggestion]) -> some View {
-        ZStack(alignment: .top) {
+        let isList = model.isChoosingFilter
+        return ZStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 0) {
                 controlsRow(suggestions: suggestions)
                     .padding(.top, Self.topControlsGap)
                     .padding(.bottom, Self.topControlsPadding - Self.topControlsGap)
                 // (Inbox has none to offer.)
                 if FilterRow.isShown(for: model) {
-                    FilterRow()
+                    FilterRow(suggestions: isList ? [] : suggestions, highlighted: highlighted, pick: pick) { filterRowWidth = $0 }
                         .padding(.leading, NoteListTopBar.titleInset)
                         .padding(.trailing, Self.fieldPadding)
                         .padding(.bottom, Self.fieldPadding)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-            if !suggestions.isEmpty {
+            if isList, !suggestions.isEmpty {
                 FilterSuggestionList(suggestions: suggestions, highlighted: $highlighted, pick: pick)
                     .padding(.leading, NoteListTopBar.titleInset)
                     .padding(.trailing, Self.fieldPadding)
@@ -483,10 +491,11 @@ extension SidebarPlace {
 }
 
 /// The filter field, at the top of the note list: what's typed, looked for in titles and text, with
-/// what's filtering as chips below it (see `FilterRow`). While a word is typed, what it could
-/// mean among the notes here is suggested under it (drawn by the list); picking one (with the
-/// arrow keys and Return, or a click) makes it a chip. Terms typed in full (`#work`,
-/// `has:read`) become chips at a space.
+/// what's filtering as chips below it (see `FilterRow`). Return or ↓ opens the first note found and
+/// moves to the list, leaving what's typed. Filters the words could mean are suggested in the
+/// row below (Tab goes to them), or listed under the field while one's being chosen (`#`,
+/// `status:`: ↓ goes to them); picking one makes it a chip. Terms typed in full (`#work`,
+/// `has:read`) become chips at a space. Escape cancels.
 private struct FilterField: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
@@ -496,16 +505,48 @@ private struct FilterField: View {
     let height: CGFloat
     /// What the word being typed could mean (worked out by the list, which draws them).
     let suggestions: [VaultModel.FilterSuggestion]
-    /// The suggestion chosen with the arrow keys, if any.
+    /// Whether they're listed under the field, not in the row of filters.
+    let isList: Bool
+    /// The suggestion chosen with the keys, if any.
     @Binding var highlighted: Int?
-    /// Escape hides the suggestions until the text changes.
+    /// The list put away until the text changes.
     @Binding var dismissed: Bool
     let pick: (VaultModel.FilterSuggestion) -> Void
-    let onSubmit: () -> Void
+
+    /// On to the notes found.
+    private func finish() {
+        model.takeTypedTerms(finished: true)
+        filterTools.openTopNote?()
+    }
+
+    private func pickHighlighted() -> KeyPress.Result {
+        guard let highlighted, suggestions.indices.contains(highlighted) else { return .ignored }
+        pick(suggestions[highlighted])
+        return .handled
+    }
+
+    /// Tab: along the suggestions in the row, then on to the notes. From the list of filters,
+    /// picks the one highlighted, or moves on. ⇧Tab goes back along the row.
+    private func tab(back: Bool) -> KeyPress.Result {
+        guard !model.noteFilter.isEmpty else { return .ignored }
+        if back {
+            guard !isList, let at = highlighted else { return .ignored }
+            highlighted = at == 0 ? nil : at - 1
+            return .handled
+        }
+        if isList {
+            if pickHighlighted() == .handled { return .handled }
+        } else if (highlighted ?? -1) + 1 < suggestions.count {
+            highlighted = (highlighted ?? -1) + 1
+            return .handled
+        }
+        finish()
+        return .handled
+    }
 
     var body: some View {
         field
-        .help("Search titles and text. Return keeps the words as a filter, to add more.")
+        .help("Search titles and text. Return opens the first note found.")
         // Backspace in an empty field takes the last token away. (The text field takes the
         // key before `onKeyPress` would see it.)
         .onAppear {
@@ -532,44 +573,27 @@ private struct FilterField: View {
                 .textFieldStyle(.plain)
                 .focused(isFocused)
                 .frame(minWidth: 40)
-                .onSubmit {
-                    let typed = model.noteFilter.contains { !$0.isWhitespace }
-                    model.takeTypedTerms(finished: true)
-                    // What's typed becomes a chip, and the field is ready for
-                    // more; with nothing typed, Return opens the first note.
-                    if typed {
-                        _ = model.takeTypedWords()
-                        DispatchQueue.main.async { isFocused.wrappedValue = true }
-                    } else {
-                        onSubmit()
-                    }
-                }
+                .onSubmit(finish)
                 .onKeyPress(.downArrow) {
-                    if dismissed { dismissed = false; return .handled }
-                    guard !suggestions.isEmpty else { return .ignored }
+                    guard isList, !suggestions.isEmpty else { finish(); return .handled }
                     highlighted = min((highlighted ?? -1) + 1, suggestions.count - 1)
                     return .handled
                 }
                 .onKeyPress(.upArrow) {
-                    guard let current = highlighted else { return .ignored }
-                    highlighted = current == 0 ? nil : current - 1
+                    guard isList, !suggestions.isEmpty else { return .ignored }
+                    // Up from the top puts the list away.
+                    if let current = highlighted, current > 0 { highlighted = current - 1 } else { (highlighted, dismissed) = (nil, true) }
                     return .handled
                 }
-                .onKeyPress(.return) {
-                    guard let index = highlighted, index < suggestions.count else { return .ignored }
-                    pick(suggestions[index])
-                    return .handled
-                }
+                .onKeyPress(.return) { pickHighlighted() }
+                .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { tab(back: $0.modifiers.contains(.shift) || $0.key != .tab) }
                 .onKeyPress(.escape) {
-                    if !suggestions.isEmpty {
-                        dismissed = true
-                        highlighted = nil
-                    } else if !model.noteFilter.isEmpty {
-                        model.noteFilter = "" // What's picked is in the chips below.
-                    } else if model.canClearFilters {
-                        model.clearAllFilters()
+                    if isList, !suggestions.isEmpty {
+                        (highlighted, dismissed) = (nil, true)
                     } else {
-                        isFocused.wrappedValue = false // Nothing left to clear.
+                        // Cancels the search. (What's picked stays, in the chips below.)
+                        model.noteFilter = ""
+                        filterTools.takeKeyboard?()
                     }
                     return .handled
                 }
@@ -699,7 +723,8 @@ struct ChipFlowLayout: Layout {
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         for (index, view) in subviews.enumerated() {
             let ideal = view.sizeThatFits(.unspecified)
-            let w = min(ideal.width, width)
+            // Too long for a line, one may have a shorter form (a filter by many values).
+            let w = ideal.width <= width ? ideal.width : min(view.sizeThatFits(ProposedViewSize(width: width, height: nil)).width, width)
             if x > 0, x + w > width {
                 x = 0
                 y += rowHeight + lineSpacing
@@ -726,7 +751,7 @@ struct ChipFlowLayout: Layout {
     }
 }
 
-/// What the word being typed could mean, under the field: values, tags, properties, times.
+/// The filters that match one being typed (`#gar`, `status:`), under the field.
 private struct FilterSuggestionList: View {
     let suggestions: [VaultModel.FilterSuggestion]
     @Binding var highlighted: Int?
@@ -739,7 +764,7 @@ private struct FilterSuggestionList: View {
                 HStack(spacing: 8) {
                     Image(systemName: suggestion.symbol)
                         .frame(width: 16)
-                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : suggestion.isPicked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
                     Text(suggestion.label)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -757,7 +782,7 @@ private struct FilterSuggestionList: View {
                 .contentShape(Rectangle())
                 .lightsWhenPointedAt(index, $highlighted)
                 .onTapGesture { pick(suggestion) }
-                .accessibilityAddTraits(suggestion.isPicked ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAddTraits(.isButton)
             }
         }
         .padding(5)

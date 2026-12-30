@@ -489,7 +489,7 @@ enum DebugSnapshots {
                         Trace.mark("filters: typing \(model.window?.firstResponder is NSText), can clear \(model.canClearFilters), save \(model.canSaveFilter), suggests \(model.filterSuggestions().map(\.label))")
                     case "unread": model.toggleOnlyUnread()
                     case "type": model.noteFilter = rest
-                    case "return": model.takeTypedTerms(finished: true); _ = model.takeTypedWords() // As Return in the search field.
+                    case "return": model.takeTypedTerms(finished: true); model.filterTools.openTopNote?() // As Return in the search field.
                     case "turn": if let term = model.filterTokens.last { model.filterTokens[model.filterTokens.count - 1] = FilterText.toggled(term) }
                     case "choices":
                         Task {
@@ -552,7 +552,8 @@ enum DebugSnapshots {
         // window), tracing the tokens, the text and the suggestions after each.
         if let spec = UserDefaults.standard.string(forKey: "PointFilterKeys") {
             let keys: [String: (String, UInt16)] = ["down": ("\u{F701}", 125), "up": ("\u{F700}", 126), "return": ("\r", 36),
-                                                    "escape": ("\u{1b}", 53), "backspace": ("\u{7f}", 51)]
+                                                    "escape": ("\u{1b}", 53), "backspace": ("\u{7f}", 51),
+                                                    "tab": ("\t", 48)]
             for (step, action) in spec.split(separator: "|").map(String.init).enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4 + Double(step)) {
                     // How long the change and the redraw it causes hold the main thread: until
@@ -579,6 +580,36 @@ enum DebugSnapshots {
                             list.contentView.scroll(to: NSPoint(x: 0, y: 1200))
                             list.reflectScrolledClipView(list.contentView)
                         }
+                    } else if action.hasPrefix("click:") || action.hasPrefix("popclick:") {
+                        // `click:220,88` in the window, or `popclick:` in the pop-out, from its top left.
+                        let at = action.drop { $0 != ":" }.dropFirst().split(separator: ",").compactMap { Double($0) }
+                        let isPopout = action.hasPrefix("pop")
+                        if at.count == 2, let window = isPopout ? NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) : model.window {
+                            let point = NSPoint(x: at[0], y: window.frame.height - at[1])
+                            let number = window.windowNumber
+                            func event(_ type: NSEvent.EventType) -> NSEvent? {
+                                NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                   windowNumber: number, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                            }
+                            // The release first in the queue: the press is tracked until it comes.
+                            if let down = event(.leftMouseDown), let up = event(.leftMouseUp) {
+                                NSApp.postEvent(down, atStart: false)
+                                NSApp.postEvent(up, atStart: false)
+                            }
+                        }
+                    } else if action.hasPrefix("popkey:"), let window = NSApp.windows.first(where: { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) {
+                        // `popkey:down`, `popkey:return`, `popkey:cmd-return`, in the pop-out.
+                        let name = action.dropFirst(7), isCommand = name.hasPrefix("cmd-")
+                        if let (characters, code) = keys[String(isCommand ? name.dropFirst(4) : name)],
+                           let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: isCommand ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil, characters: characters,
+                                                        charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) {
+                            window.sendEvent(event)
+                        }
+                    } else if action.hasPrefix("go:") {
+                        // Typed and Return at once, before the index can answer.
+                        model.noteFilter = String(action.dropFirst(3))
+                        model.filterTools.openTopNote?()
                     } else if action.hasPrefix("text:") {
                         model.noteFilter = String(action.dropFirst(5))
                     } else if let (characters, code) = keys[action], let window = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 600 }),
@@ -588,7 +619,7 @@ enum DebugSnapshots {
                         NSApp.sendEvent(event)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        Trace.mark("keys \(action): tools \(model.showsFilterTools) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
+                        Trace.mark("keys \(action): popout \(NSApp.windows.contains { $0.isVisible && String(describing: type(of: $0)).contains("Popover") }) typing \(model.filterTools.isTyping) keyboard \(model.window?.firstResponder.map { String(describing: type(of: $0)) } ?? "-") choosing \(model.isChoosingFilter) tools \(model.showsFilterTools) offered \(model.offeredFilters) tokens \(model.filterTokens) text \"\(model.noteFilter)\" unread \(model.showsOnlyUnread) suggested \(model.filterSuggestions().map(\.label).prefix(4)) selection \(model.selection ?? "-")")
                     }
                 }
             }
