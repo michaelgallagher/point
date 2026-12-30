@@ -108,25 +108,10 @@ extension MarkdownTextView {
         let cursor = selectedRange()
         guard cursor.length == 0 else { return nil }
         let line = text.lineRange(for: NSRange(location: cursor.location, length: 0))
-        var index = cursor.location
-        while index > line.location {
-            let c = text.character(at: index - 1)
-            if c == 64 { // "@"
-                if index - 1 > line.location, let before = Unicode.Scalar(text.character(at: index - 2)),
-                   !CharacterSet.whitespaces.contains(before), !"([{\"'".unicodeScalars.contains(before) { return nil }
-                let range = NSRange(location: index, length: cursor.location - index)
-                guard !tokens.contains(where: { token in
-                    switch token.kind {
-                    case .code, .codeBlock, .wikiLink, .embed, .link, .url, .frontmatter: NSLocationInRange(index - 1, token.range)
-                    default: false
-                    }
-                }) else { return nil }
-                return range
-            }
-            guard let scalar = Unicode.Scalar(c), CharacterSet.alphanumerics.contains(scalar) || c == 45 || c == 46 || c == 39 else { return nil }
-            index -= 1
-        }
-        return nil
+        let before = text.substring(with: NSRange(location: line.location, length: cursor.location - line.location)) as NSString
+        guard let name = MarkdownEditing.mention(in: before),
+              MarkdownEditing.canMention(at: line.location + name.location - 1, in: tokens) else { return nil }
+        return NSRange(location: line.location + name.location, length: name.length)
     }
 
 }

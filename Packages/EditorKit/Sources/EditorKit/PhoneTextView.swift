@@ -25,7 +25,7 @@ public final class PhoneTextView: UITextView {
     public private(set) var lastParseMilliseconds: Double = 0
     /// Called after each edit, with the text as it is now.
     public var onTextChange: ((String) -> Void)?
-    /// Called as the cursor moves into or out of a `[[link` or `#tag` being typed.
+    /// Called as the cursor moves into or out of a `[[link`, `#tag` or `@name` being typed.
     public var onCompletionChange: ((MarkdownEditing.Completion?) -> Void)?
     private var completion: MarkdownEditing.Completion?
     /// Called when a `list` block has just been made by typing (Return after ```` ```list ````,
@@ -523,6 +523,36 @@ public final class PhoneTextView: UITextView {
     }
 }
 
+extension PhoneTextView {
+    /// Brings the note's `updated` date up to now, as part of saving an edit, without it being
+    /// something to undo. It goes through the text system: put straight in the text, UIKit forgets
+    /// everything there was to undo. Only for a date as long as the one there, as each step to
+    /// undo is kept as a place in the text, and what's below would move. False if it's left:
+    /// another length (`fillInUpdated`, on leaving), or an accent or the like half typed.
+    public func stampUpdated(_ range: NSRange, with date: String) -> Bool {
+        guard markedTextRange == nil, (date as NSString).length == range.length,
+              let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length), let place = textRange(from: start, to: end) else { return false }
+        let old = selectedRange
+        isAdjustingSelection = true
+        undoManager?.disableUndoRegistration()
+        replace(place, withText: date)
+        undoManager?.enableUndoRegistration()
+        restylePending()
+        isAdjustingSelection = false
+        cursor = old.location
+        if selectedRange != old { selectedRange = old }
+        return true
+    }
+
+    /// Fills in an `updated` date of another length, as the note is left: what there was to undo
+    /// is let go, as its places in the text are no longer right.
+    public func fillInUpdated(_ range: NSRange, with date: String) {
+        applyAboveBody(range, with: date)
+        undoManager?.removeAllActions()
+    }
+}
+
 extension PhoneTextView: UITextViewDelegate {
     /// Keeps edits out of the frontmatter, and has Return continue lists and quotes.
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
@@ -612,7 +642,9 @@ extension PhoneTextView: @preconcurrency NSTextStorageDelegate {
 
     /// Says when what can be completed at the cursor has changed.
     func updateCompletion() {
-        let new = selectedRange.length == 0 ? MarkdownEditing.completion(in: textStorage.string, at: selectedRange.location) : nil
+        let new = selectedRange.length == 0 ? MarkdownEditing.completion(in: textStorage.string, at: selectedRange.location) { [tokens] in
+            MarkdownEditing.canMention(at: $0, in: tokens)
+        } : nil
         // After the completion's change, which puts the bar's tools back: the menu again.
         let completionChanged = new != completion
         defer { updateSlashMenu(force: completionChanged && !slashOffered.isEmpty) }

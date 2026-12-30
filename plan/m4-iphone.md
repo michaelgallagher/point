@@ -69,7 +69,7 @@ Two screens and a button.
 
 **Coming back:** opened the same day as last editing a note (and without going home or opening another note since), the app goes straight back into it, where the cursor was. Otherwise it opens home. This is what makes a day at a workshop work: unlock, tap, keep typing.
 
-**Getting to a new note even faster:** pressing and holding the app icon offers New Note (a home screen quick action, which needs no extension). With the paid developer account: a Lock Screen and Control Center control (also the Action button), and Siri, as [decided](decisions.md#quick-capture-iphone).
+**Getting to a new note even faster:** pressing and holding the app icon offers New Note (a home screen quick action, which needs no extension). Later: a widget, a Lock Screen and Control Center control (also the Action button), and Siri. See [Quick capture](quick-capture.md).
 
 ## What it leaves out (at first)
 
@@ -85,7 +85,7 @@ Folders and the tag tree, the properties editor, templates and daily notes, the 
 
 ## Steps
 
-Each ends with a build on the iPhone to try. Free-account builds work for steps 0 to 4; they expire after 7 days and can't have extensions.
+Each ends with a build on the iPhone to try. Free-account builds work for steps 0 to 4; they expire after 7 days. (Whether they can have extensions is [untested](quick-capture.md#the-developer-account).)
 
 0. **The spike (the risk first):** an iOS target; VaultKit's watcher made Mac only; the editor showing a note in a `UITextView` with the Markdown hidden. Measure on the iPhone 13: opening the longest note, and typing in it. If TextKit 1 on iOS fights back, this is where we find out.
 1. **Looking up:** home with search, bookmarks and recent, opening notes to read. The vault in the app's Documents folder.

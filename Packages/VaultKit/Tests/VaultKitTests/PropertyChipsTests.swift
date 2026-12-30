@@ -114,6 +114,14 @@ struct UpdatedStampTests {
         #expect(stamped("---\ntype: A\n---\nNew", saved: "---\ntype: A\n---\nOld") == nil)
         #expect(stamped("New", saved: "Old") == nil)
     }
+
+    @Test func givesTheWholeTextForAChangeNotTyped() {
+        let saved = "---\ntype: Topic\nupdated: 2026-12-01\n---\nOld\n"
+        #expect(UpdatedStamp.stamped(saved.replacingOccurrences(of: "Old", with: "==Old=="), saved: saved, now: now)
+                == "---\ntype: Topic\nupdated: 2026-12-22\n---\n==Old==\n")
+        let read = saved.replacingOccurrences(of: "Topic", with: "Media")
+        #expect(UpdatedStamp.stamped(read, saved: saved, now: now) == read)
+    }
 }
 
 struct PropertyFoldingTests {

@@ -156,6 +156,12 @@ public enum UpdatedStamp {
         return frontmatter.edit(setting: property.key, to: [PropertyDate.format(now, like: value, calendar: calendar)], isList: false)
     }
 
+    /// The text with its date brought up to now, if what's under the properties differs from
+    /// `saved`: for a change written straight to the file, not typed in an editor.
+    public static func stamped(_ text: String, saved: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+        edit(text, saved: saved, now: now, calendar: calendar).map { (text as NSString).replacingCharacters(in: $0.0, with: $0.1) } ?? text
+    }
+
     private static func stale(_ frontmatter: Frontmatter?, now: Date, calendar: Calendar) -> Frontmatter.Property? {
         guard let property = frontmatter?.properties.first(where: { names.contains($0.key.lowercased()) }), !property.isList else { return nil }
         let written = property.values.first?.trimmingCharacters(in: .whitespaces) ?? ""

@@ -28,11 +28,12 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 
 ## Next, in the order suggested
 
-*Agreed 25 December, updated 29 December.*
+*Agreed 25 December, updated 30 December.*
 
-1. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
-2. **Nested tags in a filter:** ticking a tag inside a ticked one narrows to it ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
-3. **Finish refining:** VoiceOver below a note's text.
+1. **Bringing the iPhone up to date,** ahead of the full screen bug ([the steps](plan/iphone-catch-up.md)). Recall is the first big piece.
+2. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
+3. **Nested tags in a filter:** picking a tag inside a picked one narrows to it, for both apps, as part of the iPhone's filters ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
+4. **Finish refining:** VoiceOver below a note's text.
 
 **Done:** people, worked out once for both apps (29 December, for Mike to try; [Refining Point](plan/refining.md), under People). Meetings by date, on the Mac (28 December): sorted by the day they're about, under months ([decisions](plan/decisions.md)). Two ideas that went with it are separate, for later: **"last met"** for a person, which can be built now people are worked out in one place, and **Sources by date,** unread first ([Designed views](plan/designed-views.md)).
 
@@ -48,7 +49,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To decide, soon:** the paid developer account. On the free one, the iPhone build of 30 December stops opening on 6 January, at about 4:25pm. Installing again only moves the date with a new signing profile: move Point's own out of `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, then do a clean build with `-allowProvisioningUpdates`. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
+**The developer account** stays a free one for now (30 December). On it, the iPhone build of 30 December stops opening on 6 January, at about 4:25pm. Installing again only moves the date with a new signing profile: move Point's own out of `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, then do a clean build with `-allowProvisioningUpdates`. The paid one would end the 7-day builds and bring Siri; [quick capture](plan/quick-capture.md) may be the reason to pay.
 
 **Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
@@ -65,6 +66,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [Milestones](plan/milestones.md): M0 to M6.
 
 **Work, newest first**
+- [Bringing the iPhone up to date](plan/iphone-catch-up.md) (30 December, in progress): what the phone is for, and the steps: small gaps, recall, filters, lists.
 - [Refining Point](plan/refining.md) (24 December, in progress): six pieces in order: finish tags, change over the real vault, nothing lost, one column (shelved), search and small fixes, tags on the iPhone.
 - [Doing more with metadata](plan/metadata.md) (24 December, step 1 built): what to take from Datasette, the rule for what Point may write by itself, and five steps.
 - [What Point can learn from Unsung](plan/unsung.md) (24 December): ideas from Marcin Wichary's blog, and [the fixes](plan/unsung-fixes.md) that came of it, all built.
@@ -102,6 +104,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [M3.5, Mac refinements](plan/m3.5-mac-refinements.md) (18–24 October): parts A to H.
 
 **Ideas**
+- [Quick capture on the iPhone](plan/quick-capture.md) (30 December): getting a thought down from the home or Lock Screen, and Point working out later what it relates to.
 - [Investigations and open questions](plan/investigations.md): daily notes as a meeting log, and questions still open.
 - [Answers and actions, apart from their views](plan/answers-and-actions.md) (25 December): what Point knows and can do, usable in the margin, in a note, from the palette or by Claude; not scheduled.
 - [Optional: tabs kept alive](plan/tabs-kept-alive.md) (5 November): keeping each open tab's editor so switching tabs is instant; for later, if switching feels slow again.

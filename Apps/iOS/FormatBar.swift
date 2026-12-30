@@ -22,6 +22,8 @@ final class FormatBar: UIView {
     /// Off in the title, which has no styles.
     /// What goes in a link for a note title picked (its name, and its title as the label).
     var linkText: ((String) -> String)?
+    /// The same for a person picked after an `@`.
+    var personLinkText: ((String) -> String)?
 
     var showsTools = true {
         didSet { glass.isHidden = !showsTools }
@@ -160,7 +162,11 @@ final class FormatBar: UIView {
             configuration.titleLineBreakMode = .byTruncatingTail
             let choice = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in
                 guard let self else { return }
-                let choice = completion.kind == .note ? self.linkText?(title) ?? title : title
+                let choice = switch completion.kind {
+                case .note: self.linkText?(title) ?? title
+                case .person: self.personLinkText?(title) ?? title
+                case .tag: title
+                }
                 self.textView?.format { $0.complete(completion, with: choice) }
             })
             choice.widthAnchor.constraint(lessThanOrEqualToConstant: 240).isActive = true
