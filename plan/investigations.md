@@ -16,9 +16,25 @@ Today, each meeting gets its own note, because finding things inside daily notes
 - **Auto-hide the list in narrow windows:** shrinking a window below a set width hides the note list (filed 18 October 2026, not started).
 
 ## Search by meaning, and what else embeddings could do (filed 29 December 2026)
-Not started. The first ideas are in [M5](milestones.md) and under AI in [decisions](decisions.md), from before related notes and tag suggestions were built without embeddings. **Waiting for Mike to describe what's wanted, in some detail:** that comes first, and the rest is worked out from it.
+Not started. The first ideas are in [M5](milestones.md) and under AI in [decisions](decisions.md), from before related notes and tag suggestions were built without embeddings. What's wanted comes first, and the rest is worked out from it.
 
-**What Mike wants:** *to be written.*
+**What Mike wants** (30 December 2026; a first description, more to come):
+- **A small briefing.** When starting a meeting, or starting to write something, it sums up what he needs to know about the topic.
+- **What there is now falls short of that.** "Last time" mostly says what happened last time, going by a narrow set of characteristics. Its summaries are sometimes useful, sometimes not, and not usually amazing.
+- **Giving the right information seems extremely difficult.**
+- **Open question:** does the way he takes notes need to change for this to work better?
+- **Beyond one note:** an overview of a folder, a tag or a person, a weekly digest, or some other way to get context, history and insight out of the vault without reading all the notes.
+- **A new kind of recall:** what the note says as it's written should bring back past thinking on it. The title and people alone can't.
+- **Last time should make sense by itself:** its points leave out who or what they're about.
+
+**Tried on five real cases** (30 December 2026, on a copy; the cases, results and sketches are kept privately). A small test, with the right answers picked by hand:
+- **The notes had the answers** in all five, so note-taking isn't the main problem.
+- **Point's matching found 2 of the 34 notes worth finding.** Apple's contextual embeddings found none in their first 20. Searching for the note's subjects did best: 12, with the subjects picked by Claude, but 4 when the on-device model picked them.
+- **Lines repeated across notes,** such as a regular meeting's list of teams, swamp the matching and need leaving out.
+- **The on-device model's briefings aren't good enough:** they read well, but made decisions out of agenda items.
+- **Last time is a small fix:** asking for points that make sense to someone who hasn't read the note was enough on the one note where it was checked closely.
+
+**To decide:** whether something better than the on-device model may write overviews. [Decisions](decisions.md) says AI is on-device only.
 
 Then, to investigate:
 - **Examples to test with:** from that description, and from real searches that missed because the note used other words. Failed searches alone won't show the whole need. (Real ones are kept privately.)
