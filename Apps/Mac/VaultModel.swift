@@ -337,10 +337,13 @@ final class VaultModel: ObservableObject {
         store.forgetSearchHistory()
     }
 
-    /// Copies a wiki link to a note, to paste in another.
+    /// Copies a wiki link to a note, to paste in another, and says so for a moment (but not
+    /// over a warning, which is there to be read).
     func copyLink(to note: Note) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("[[\(LinkResolver.linkText(for: note))]]", forType: .string)
+        guard store.vaultChangeNotice?.isWarning != true else { return }
+        store.vaultChangeNotice = .init(text: "Link copied", canUndo: false, symbol: "link")
     }
 
     func showInFinder(_ note: Note) {
