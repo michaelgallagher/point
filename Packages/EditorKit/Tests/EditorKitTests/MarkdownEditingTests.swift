@@ -153,6 +153,15 @@ struct MarkdownEditingTests {
         #expect(completion("# Hea|ding") == nil)
         #expect(completion("a#b|") == nil)
         #expect(completion("plain|") == nil)
+        #expect(completion("met @Sa|")?.kind == .person)
+        #expect(completion("met @Sa|")?.partial == "Sa")
+        #expect(completion("@|")?.partial == "")
+        #expect(completion("(@O'Ne|")?.partial == "O'Ne")
+        #expect(completion("met @Sam and|") == nil)
+        #expect(completion("me@example|") == nil)
+        #expect(completion("[[@Sa|")?.kind == .note)
+        #expect(completion("@Sam #wo|")?.kind == .tag)
+        #expect(completion("one @Sa\ntwo|") == nil)
     }
 
     @Test func completes() {
@@ -175,6 +184,11 @@ struct MarkdownEditingTests {
         let tagEdit = MarkdownEditing(text: tag, selection: NSRange(location: 5, length: 0))
             .complete(MarkdownEditing.completion(in: tag, at: 5)!, with: "work")
         #expect(tagEdit == MarkdownEdit(range: NSRange(location: 3, length: 2), replacement: "work ", selection: NSRange(location: 8, length: 0)))
+
+        let person = "met @Sa today"
+        let personEdit = MarkdownEditing(text: person, selection: NSRange(location: 7, length: 0))
+            .complete(MarkdownEditing.completion(in: person, at: 7)!, with: "Sam Lee")
+        #expect(personEdit == MarkdownEdit(range: NSRange(location: 4, length: 3), replacement: "[[Sam Lee]]", selection: NSRange(location: 15, length: 0)))
     }
 }
 

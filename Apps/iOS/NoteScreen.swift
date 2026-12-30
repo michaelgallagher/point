@@ -1538,6 +1538,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         switch completion.kind {
         case .note: store.titleSuggestions(for: completion.partial).filter { $0 != note.title }
         case .tag: store.tagSuggestions(for: completion.partial)
+        case .person: store.peopleSuggestions(for: completion.partial, in: .text)
         }
     }
 
@@ -2213,6 +2214,7 @@ struct EditorView: UIViewRepresentable {
         bar.onHideKeyboard = { [weak session] in session?.hideKeyboard() }
         session.formatBar = bar
         bar.linkText = { [weak session] in session?.store.linkText(forTitle: $0) ?? $0 }
+        bar.personLinkText = { [weak session] in session?.store.linkText(forPerson: $0) ?? $0 }
         textView.onCompletionChange = { [weak bar, weak session] completion in
             bar?.show(completion, choices: completion.flatMap { session?.choices(for: $0) } ?? [])
         }

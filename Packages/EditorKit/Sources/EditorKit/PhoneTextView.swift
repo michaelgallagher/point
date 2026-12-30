@@ -25,7 +25,7 @@ public final class PhoneTextView: UITextView {
     public private(set) var lastParseMilliseconds: Double = 0
     /// Called after each edit, with the text as it is now.
     public var onTextChange: ((String) -> Void)?
-    /// Called as the cursor moves into or out of a `[[link` or `#tag` being typed.
+    /// Called as the cursor moves into or out of a `[[link`, `#tag` or `@name` being typed.
     public var onCompletionChange: ((MarkdownEditing.Completion?) -> Void)?
     private var completion: MarkdownEditing.Completion?
     /// Called when a `list` block has just been made by typing (Return after ```` ```list ````,
@@ -612,7 +612,9 @@ extension PhoneTextView: @preconcurrency NSTextStorageDelegate {
 
     /// Says when what can be completed at the cursor has changed.
     func updateCompletion() {
-        let new = selectedRange.length == 0 ? MarkdownEditing.completion(in: textStorage.string, at: selectedRange.location) : nil
+        let new = selectedRange.length == 0 ? MarkdownEditing.completion(in: textStorage.string, at: selectedRange.location) { [tokens] in
+            MarkdownEditing.canMention(at: $0, in: tokens)
+        } : nil
         // After the completion's change, which puts the bar's tools back: the menu again.
         let completionChanged = new != completion
         defer { updateSlashMenu(force: completionChanged && !slashOffered.isEmpty) }

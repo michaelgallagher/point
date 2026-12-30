@@ -272,6 +272,7 @@ private struct NotesEditor: UIViewRepresentable {
         textView.listHighlights = session.store.listHighlights
         let bar = FormatBar(textView: textView)
         bar.linkText = { [weak session] in session?.store.linkText(forTitle: $0) ?? $0 }
+        bar.personLinkText = { [weak session] in session?.store.linkText(forPerson: $0) ?? $0 }
         textView.inputAccessoryView = bar
         textView.onCompletionChange = { [weak bar, weak session] completion in
             bar?.show(completion, choices: completion.flatMap { session?.choices(for: $0) } ?? [])

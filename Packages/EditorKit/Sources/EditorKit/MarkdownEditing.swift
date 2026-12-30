@@ -553,15 +553,17 @@ public struct MarkdownEditing {
     /// What's being typed at the cursor that can be completed: `partial`, after `[[` or `#`, at
     /// `range`.
     public struct Completion: Equatable, Sendable {
-        public enum Kind: Sendable { case note, tag }
+        /// A person's: what's typed after an `@`, in `range` without it.
+        public enum Kind: Sendable { case note, tag, person }
         public let kind: Kind
         public let partial: String
         public let range: NSRange
     }
 
     /// The completion at a cursor, if there is one. Static, without parsing: it's asked each
-    /// time the cursor moves.
-    public static func completion(in text: String, at cursor: Int) -> Completion? {
+    /// time the cursor moves. (`isPlain` is asked only once an `@` is found: whether it's in
+    /// ordinary text, not code, a link or a web address.)
+    public static func completion(in text: String, at cursor: Int, isPlain: (Int) -> Bool = { _ in true }) -> Completion? {
         let text = text as NSString
         guard cursor <= text.length else { return nil }
         let line = text.lineRange(for: NSRange(location: cursor, length: 0))
@@ -575,6 +577,11 @@ public struct MarkdownEditing {
             }
         }
 
+        if let name = mention(in: before) {
+            guard isPlain(line.location + name.location - 1) else { return nil }
+            return Completion(kind: .person, partial: before.substring(with: name), range: NSRange(location: line.location + name.location, length: name.length))
+        }
+
         // A tag: `#` at the start of a word, then what a tag can hold, up to the cursor.
         var start = before.length
         while start > 0, let scalar = Unicode.Scalar(before.character(at: start - 1)),
@@ -585,8 +592,36 @@ public struct MarkdownEditing {
         return Completion(kind: .tag, partial: partial, range: NSRange(location: line.location + start, length: (partial as NSString).length))
     }
 
+    /// The name being typed after an `@` at the end of `before` (a line, up to the cursor):
+    /// `@Sa` gives the range of `Sa`. The `@` starts a word (not `me@example.com`), and the name
+    /// so far has no spaces. Both editors' rule.
+    static func mention(in before: NSString) -> NSRange? {
+        var start = before.length
+        while start > 0 {
+            let c = before.character(at: start - 1)
+            if c == 64 { // "@"
+                if start > 1, let scalar = Unicode.Scalar(before.character(at: start - 2)),
+                   !CharacterSet.whitespaces.contains(scalar), !"([{\"'".unicodeScalars.contains(scalar) { return nil }
+                return NSRange(location: start, length: before.length - start)
+            }
+            guard let scalar = Unicode.Scalar(c), CharacterSet.alphanumerics.contains(scalar) || c == 45 || c == 46 || c == 39 else { return nil }
+            start -= 1
+        }
+        return nil
+    }
+
+    /// Whether an `@` at `location` is in ordinary text, where it can name someone.
+    static func canMention(at location: Int, in tokens: [MarkdownToken]) -> Bool {
+        !tokens.contains { token in
+            switch token.kind {
+            case .code, .codeBlock, .wikiLink, .embed, .link, .url, .frontmatter: NSLocationInRange(location, token.range)
+            default: false
+            }
+        }
+    }
+
     /// Finishes a completion: a note's title with the brackets closed (past any already
-    /// there), or a tag followed by a space.
+    /// there), a tag followed by a space, or a link to a person in place of the `@` and name.
     public func complete(_ completion: Completion, with choice: String) -> MarkdownEdit {
         switch completion.kind {
         case .note:
@@ -601,6 +636,11 @@ public struct MarkdownEditing {
             }
             return MarkdownEdit(range: NSRange(location: start, length: close.location - start), replacement: choice,
                                 selection: NSRange(location: start + (choice as NSString).length + 2, length: 0))
+        case .person:
+            let whole = NSRange(location: completion.range.location - 1, length: completion.range.length + 1)
+            let replacement = "[[\(choice)]]"
+            return MarkdownEdit(range: whole, replacement: replacement,
+                                selection: NSRange(location: whole.location + (replacement as NSString).length, length: 0))
         case .tag:
             let replacement = choice + " "
             return MarkdownEdit(range: completion.range, replacement: replacement,
