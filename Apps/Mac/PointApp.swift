@@ -255,6 +255,9 @@ struct AppCommands: Commands {
             }
             .shortcut(.toggleBookmark, in: shortcuts)
             .disabled(ids.isEmpty)
+            Button("Copy Link to Note") { if let model, let note = model.selectedNote { model.copyLink(to: note) } }
+                .shortcut(.copyLink, in: shortcuts)
+                .disabled(model?.selectedNote == nil)
             Button("Show in Finder") { if let model, let note = model.selectedNote { model.showInFinder(note) } }
                 .shortcut(.showInFinder, in: shortcuts)
                 .disabled(model?.selectedNote == nil)

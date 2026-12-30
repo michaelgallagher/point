@@ -1102,6 +1102,7 @@ struct PaletteCommand {
                 PaletteCommand(name: "Add Tag…", shortcut: nil) { model.tagging = note },
                 PaletteCommand(name: model.isBookmarked(note.id) ? "Remove Bookmark" : "Add Bookmark", shortcut: nil, learnedAs: "bookmark") { model.toggleBookmark(note.id) },
                 PaletteCommand(name: "Earlier Versions…", shortcut: nil, symbol: "clock.arrow.circlepath") { model.showVersions(of: note) },
+                PaletteCommand(name: "Copy Link to Note", shortcut: ShortcutStore.shared.label(for: .copyLink), symbol: "link") { model.copyLink(to: note) },
                 PaletteCommand(name: "Show in Finder", shortcut: ShortcutStore.shared.label(for: .showInFinder)) { model.showInFinder(note) },
             ]
             if model.canMarkRead(note.id) {
