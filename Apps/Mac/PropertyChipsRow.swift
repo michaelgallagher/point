@@ -448,12 +448,11 @@ struct FactView: View {
 
 /// A tag's icon and name, as its pill has them. (Only a tag written in a note's text has a hash.)
 struct TagLabel: View {
-    @ObservedObject private var lightness = Lightness.shared
     let name: String
 
     var body: some View {
         HStack(spacing: 4) {
-            if lightness.look.tags == .pill {
+            if LightLook.now.tags == .pill {
                 Image(systemName: "tag").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             Text(name).lineLimit(1).truncationMode(.tail)

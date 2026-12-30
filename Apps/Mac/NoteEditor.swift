@@ -178,7 +178,7 @@ private struct NoteHeader: View {
     }
 
     /// Whether the line above the title shows: the note's folders.
-    private var showsPath: Bool { LightLook.now.showsPath && session.note.id.contains("/") }
+    private var showsPath: Bool { session.note.id.contains("/") }
 
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {

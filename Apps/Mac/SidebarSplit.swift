@@ -345,12 +345,8 @@ final class SidebarSplitController: NSSplitViewController {
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
         // The standard (not compact) height: room for tabs as tall as a selected row.
-        // (Compact in the slim bar being tried: see `LightLook`.)
+        // (Compact in the slim bar: see `LightLook`.)
         window.toolbarStyle = LightLook.now.isBarSlim ? .unifiedCompact : .unified
-        lightnessWatch = Lightness.shared.changed.sink { [weak self] in
-            self?.view.window?.toolbarStyle = LightLook.now.isBarSlim ? .unifiedCompact : .unified
-            DispatchQueue.main.async { self?.placeSidebarButton() }
-        }
         // The tabs are in the title bar's strip, and a press there would move the window
         // before a tab could take the drag: the window holds still only while the pointer is
         // over them (`WindowMoveGuard`).
@@ -373,7 +369,6 @@ final class SidebarSplitController: NSSplitViewController {
     }
 
     private var windowObservers: [NSObjectProtocol] = []
-    private var lightnessWatch: AnyCancellable?
 
     override func toggleSidebar(_ sender: Any?) {
         if let onToggle { onToggle() } else { super.toggleSidebar(sender) }

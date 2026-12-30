@@ -333,7 +333,6 @@ private struct ClearFiltersButton: View {
 
 /// The look of the row's buttons: quiet, and coloured while filtering.
 private struct PillLabel: View {
-    @ObservedObject private var lightness = Lightness.shared
     let text: String
     let isOn: Bool
     var arrow = true
@@ -359,7 +358,7 @@ private struct PillLabel: View {
         .padding(.trailing, hasRemove ? Self.removeWidth : 8)
         .frame(height: FilterChip.height)
         .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-        .background { if isOn { FilterFace(isLit: isHovering) } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : lightness.look.fillsFilters ? 0.05 : 0)) } }
+        .background { if isOn { FilterFace(isLit: isHovering) } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : LightLook.now.fillsFilters ? 0.05 : 0)) } }
         .contentShape(ChipShape.filter)
         .onHover { isHovering = $0 }
     }

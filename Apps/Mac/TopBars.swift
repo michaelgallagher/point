@@ -1179,7 +1179,6 @@ struct SortButton: View {
 /// hover (as Safari's and Finder's toolbar icons are without Liquid Glass).
 struct BarIconFace: View {
     /// Drawn again as the bar's size changes.
-    @ObservedObject private var lightness = Lightness.shared
     let symbol: String
     var enabled = true
     var isHovering = false

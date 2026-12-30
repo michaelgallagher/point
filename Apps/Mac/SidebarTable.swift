@@ -965,7 +965,6 @@ struct SidebarTable: NSViewRepresentable {
             let width: CGFloat
             let wraps: Bool
             let density: VaultModel.SidebarDensity
-            var look = LightLook.now
             let dateStyle: VaultModel.ListDateStyle
             let sort: NoteSort
             let listDate: VaultModel.ListDate
@@ -1031,7 +1030,7 @@ struct SidebarTable: NSViewRepresentable {
         private func measuredHeight(ofRow index: Int, in tableView: NSTableView, _ context: HeightContext,
                                     secondLines hasSecondLine: (Note.ID) -> Bool, marked: Set<Note.ID>) -> CGFloat {
             let density = context.density
-            func row(places: Bool) -> CGFloat { context.look.rowHeight(places: places, density: density) }
+            func row(places: Bool) -> CGFloat { LightLook.now.rowHeight(places: places, density: density) }
             switch rows[index] {
             case .dateGroup: return (holdsHeadings ? density.heldHeadingHeight : density.headerHeight) + (dividesAbove(index) ? Self.groupLineRoom : 0)
             case .header(.unplacedTopics): return row(places: false) + 14

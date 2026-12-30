@@ -616,7 +616,6 @@ struct FilterChip: View {
     static let height = LightLook.chipHeight
     /// Between lines of filters: a point more than between filters on a line (6), to look the same.
     nonisolated static let lineSpacing: CGFloat = 7
-    @ObservedObject private var lightness = Lightness.shared
 
     init(label: String, negated: Bool, help: String, remove: @escaping () -> Void) {
         self.label = label

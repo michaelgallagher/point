@@ -1,13 +1,12 @@
 import AppKit
-import Combine
 import EditorKit
 import SwiftUI
 
-/// How the app looks, in the parts made lighter (see plan/lightness.md). `lighter` is the look
-/// Point has, and a release build's always it. `today` is the one before, which a debug build can
-/// still switch to while it runs (Debug › Lightness…), or change each part by itself.
-struct LightLook: Hashable, Codable, Sendable {
-    enum Tabs: String, Codable, CaseIterable, Sendable {
+/// How the app looks: its sizes, shapes and colours (see plan/lightness.md). There's one look, the
+/// same in every build, and nothing to switch it. (Some parts are still named as the choices they
+/// were while it was being settled.)
+struct LightLook: Hashable, Sendable {
+    enum Tabs: Sendable {
         /// In a grey rail, the current one raised on white.
         case rail
         /// No rail: the current one on pale grey, as a selected row is.
@@ -16,7 +15,7 @@ struct LightLook: Hashable, Codable, Sendable {
         case words
     }
 
-    enum Headings: String, Codable, CaseIterable, Sendable {
+    enum Headings: Sendable {
         /// As chosen in Settings.
         case asSet
         /// The first two a little larger than the text, the rest its size.
@@ -43,7 +42,6 @@ struct LightLook: Hashable, Codable, Sendable {
     var fillsFilters = true
 
     // A note.
-    var showsPath = true
     /// The title's size, at the usual text scale. (Nil: 24 for 15-point text.)
     var titleSize: Double?
     var tags = Typography.TagShape.pill
@@ -75,30 +73,17 @@ struct LightLook: Hashable, Codable, Sendable {
     /// in rows one after another are well apart.
     static let chipHeight: CGFloat = 20
 
-    static let today = LightLook()
-
-    /// From saved settings, over the lighter look: what's been chosen is kept as parts are
-    /// added and taken away.
-    static func from(saved: String) -> LightLook? {
-        func parts(_ data: Data?) -> [String: Any]? { data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
-        guard let chosen = parts(saved.data(using: .utf8)), let usual = parts(try? JSONEncoder().encode(LightLook.lighter)),
-              let data = try? JSONSerialization.data(withJSONObject: usual.merging(chosen) { $1 }),
-              let look = try? JSONDecoder().decode(LightLook.self, from: data) else { return nil }
-        return look
-    }
-
     /// As Mike settled it, 26 December 2026. Rows' heights and the type's sizes are left out, as
     /// they're for Settings to say (Density, and Text: see `Typography.usual`).
-    static let lighter = LightLook(
+    private static let lighter = LightLook(
         showsPlaceCounts: true, colorsPlaceIcons: true,
         isBarSlim: true, tabs: .rail, fillsSearchField: true, fillsFilters: false,
-        showsPath: true, tags: .chip, colorsProperties: true,
+        tags: .chip, colorsProperties: true,
         textTags: .chip, bullets: .dash,
         isOneShape: true, listBarsLikeTop: true)
 
-    /// The look now. Read by sizes worked out away from a view; set only by `Lightness`, on the
-    /// main thread, where every one of them is read.
-    nonisolated(unsafe) fileprivate(set) static var now = LightLook.lighter
+    /// The look: there's one, in every build.
+    static let now = lighter
 
     /// A row in a table: its height with one line and with two. (The second line and its gap
     /// take what they do in Settings' densities.)
@@ -288,163 +273,3 @@ struct FilterFace: View {
         if LightLook.now.isOneShape { ChipFace(isFaint: isFaint, isLit: isLit) } else { Capsule().fill(Color.accentColor.opacity(isFaint ? 0.08 : 0.15)) }
     }
 }
-
-/// Which look is on, and what the lighter one is. Changes show at once in every window.
-@MainActor final class Lightness: ObservableObject {
-    static let shared = Lightness()
-
-    /// The look as drawn. Views that would otherwise not be drawn again watch this.
-    @Published private(set) var look = LightLook.lighter
-    /// Sent once the look has changed, for the windows to lay themselves out again.
-    let changed = PassthroughSubject<Void, Never>()
-    /// Asks every window for its text at 100%.
-    let wantsActualSize = PassthroughSubject<Void, Never>()
-
-    var isOn = true { didSet { if isOn != oldValue { apply() } } }
-    var chosen = LightLook.lighter { didSet { if chosen != oldValue { apply() } } }
-
-    #if DEBUG
-    // (The daily app shares these settings, but a release build never reads them.)
-    private static let onKey = "light.on", lookKey = "light.look"
-    /// Given for one run, for a picture of it: not kept.
-    private static let given = ProcessInfo.processInfo.environment["POINT_LIGHT"]
-    #endif
-
-    private init() {
-        #if DEBUG
-        let saved = Self.given ?? UserDefaults.standard.string(forKey: Self.lookKey)
-        if let look = saved.flatMap(LightLook.from(saved:)) { chosen = look }
-        isOn = Self.given != nil || UserDefaults.standard.object(forKey: Self.onKey) == nil || UserDefaults.standard.bool(forKey: Self.onKey)
-        look = isOn ? chosen : .today
-        LightLook.now = look
-        #endif
-    }
-
-    private func apply() {
-        let next = isOn ? chosen : .today
-        LightLook.now = next
-        look = next
-        changed.send()
-        #if DEBUG
-        guard Self.given == nil else { return }
-        UserDefaults.standard.set(isOn, forKey: Self.onKey)
-        if let data = try? JSONEncoder().encode(chosen) { UserDefaults.standard.set(String(decoding: data, as: UTF8.self), forKey: Self.lookKey) }
-        #endif
-    }
-}
-
-#if DEBUG
-/// A debug build's panel for trying the lighter look: a switch between it and today's, and each
-/// part of it by itself.
-@MainActor enum LightnessTuner {
-    private static var panel: NSPanel?
-
-    static func show() {
-        if let panel { return panel.orderFront(nil) }
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 700),
-                            styleMask: [.titled, .closable, .resizable, .utilityWindow], backing: .buffered, defer: false)
-        panel.title = "Lightness"
-        panel.isFloatingPanel = true
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.isReleasedWhenClosed = false
-        panel.contentView = NSHostingView(rootView: TunerView(lightness: .shared))
-        panel.center()
-        panel.orderFront(nil)
-        self.panel = panel
-    }
-
-    private struct TunerView: View {
-        @ObservedObject var lightness: Lightness
-        /// As ⌘+ and ⌘− leave it: the sizes here are before it.
-        @AppStorage("textScale") private var textScale = 1.0
-
-        private var look: Binding<LightLook> { Binding(get: { lightness.chosen }, set: { lightness.chosen = $0 }) }
-
-        var body: some View {
-            Form {
-                Picker("Look", selection: Binding(get: { lightness.isOn }, set: { lightness.isOn = $0 })) {
-                    Text("Before").tag(false)
-                    Text("Lighter").tag(true)
-                }
-                .pickerStyle(.segmented)
-                Group {
-                    Section("Lists") {
-                        row("Places", look.placeRow, 28, 24...36)
-                        row("Notes and tags", look.noteRow, 28, 24...36)
-                        Toggle("Counts beside places", isOn: look.showsPlaceCounts)
-                        Toggle("Blue icons", isOn: look.colorsPlaceIcons)
-                    }
-                    Section("Top bar") {
-                        Toggle("Slim", isOn: look.isBarSlim)
-                        Picker("Tabs", selection: look.tabs) {
-                            Text("Rail").tag(LightLook.Tabs.rail)
-                            Text("Plain").tag(LightLook.Tabs.plain)
-                            Text("Words only").tag(LightLook.Tabs.words)
-                        }
-                    }
-                    Section("Shapes") {
-                        Toggle("One shape for controls and chips", isOn: look.isOneShape)
-                        Toggle("List headings have the top bar's type and line", isOn: look.listBarsLikeTop)
-                    }
-                    Section("Search and filters") {
-                        Toggle("Grey search field", isOn: look.fillsSearchField)
-                        Toggle("Grey pills behind filters", isOn: look.fillsFilters)
-                    }
-                    Section("Properties") {
-                        tagShape("Tags under the title", look.tags)
-                        Toggle("People in blue", isOn: look.colorsProperties)
-                    }
-                    Section("Text") {
-                        if abs(textScale - 1) > 0.01 {
-                            let size = lightness.chosen.textSize ?? 14
-                            LabeledContent("Zoomed to \(textScale.formatted(.percent.precision(.fractionLength(0)))): \(size.formatted())-point text shows at \((size * textScale).rounded().formatted())") {
-                                Button("Actual size") { lightness.wantsActualSize.send() }
-                            }
-                        }
-                        tagShape("Tags in the text", look.textTags)
-                        Picker("Lists", selection: look.bullets) {
-                            Text("Dots").tag(Typography.Bullet.dot)
-                            Text("Dashes").tag(Typography.Bullet.dash)
-                        }
-                        Toggle("Folder above the title", isOn: look.showsPath)
-                        row("Title", look.titleSize, 18, 14...32)
-                        row("Text", look.textSize, 14, 12...24)
-                        row("Line height", look.lineHeight, 1.3, 1...1.6, step: 0.05)
-                        Picker("Headings", selection: look.headings) {
-                            Text("As in Settings").tag(LightLook.Headings.asSet)
-                            Text("Quieter").tag(LightLook.Headings.quiet)
-                            Text("One size").tag(LightLook.Headings.oneSize)
-                        }
-                    }
-                }
-                .disabled(!lightness.isOn)
-                HStack {
-                    Spacer()
-                    Button("Reset") { lightness.chosen = .lighter }
-                }
-            }
-            .formStyle(.grouped)
-            .frame(minWidth: 340, minHeight: 300)
-        }
-
-        private func tagShape(_ title: String, _ shape: Binding<Typography.TagShape>) -> some View {
-            Picker(title, selection: shape) {
-                Text("Pills").tag(Typography.TagShape.pill)
-                Text("Chips").tag(Typography.TagShape.chip)
-                Text("Words").tag(Typography.TagShape.word)
-            }
-        }
-
-        private func row(_ title: String, _ value: Binding<Double?>, _ usual: Double, _ range: ClosedRange<Double>, step: Double = 1) -> some View {
-            LabeledContent(title) {
-                HStack {
-                    Slider(value: Binding(get: { value.wrappedValue ?? usual }, set: { value.wrappedValue = ($0 / step).rounded() * step }), in: range)
-                    Text((value.wrappedValue ?? usual).formatted(.number.precision(.fractionLength(step < 1 ? 2 : 0))))
-                        .monospacedDigit()
-                        .frame(width: 34, alignment: .trailing)
-                }
-            }
-        }
-    }
-}
-#endif
