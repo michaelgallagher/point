@@ -4,7 +4,7 @@ A simple, fast, native Markdown notes app for Mac and iPhone that feels like App
 
 The plan is in several documents, in [`plan/`](plan/). This page says where things stand and what's in each.
 
-## Where things stand (29 December 2026)
+## Where things stand (30 December 2026)
 
 **Point is the daily notes app on both devices:** the Mac on the real vault since 29 October, the iPhone since 11 November. Everything in use is on `main`; what isn't merged is experiments ([below](#branches-not-merged)).
 
@@ -19,6 +19,10 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 - **Tags on the iPhone, people offered from a title, and a daily copy of the vault,** built 25 December, for Mike to try.
 - **The Mac, 26 to 29 December:** a lighter look ([Lightness](plan/lightness.md)), properties as a card that folds ([Properties](plan/properties.md)), notes under months, People sorted three ways, a template for each folder, and tables on a tag's page.
 - **The iPhone, 29 December:** a new Home, tags as a sorted tree, and pages for people ([M4](plan/m4-iphone.md)). Home and the reader's menus aren't settled.
+- **The Mac, 30 December:**
+  - **Log,** one type for any record of a stretch of time (a day, a week, a review). Point tells a weekly one by its name ([Folders and filters](plan/folders-and-filters.md)). Built, for Mike to try.
+  - **⇧⌘C** copies a wiki link to the note (tried by Mike), and "Link copied" shows for a moment (for Mike to try).
+  - **Filters and bookmarks:** searching the notes list finds notes first, each filter is one chip, and a note's bookmark is a ribbon beside its title.
 
 **In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: nested tags in a filter, and VoiceOver below a note's text.
 
@@ -44,7 +48,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To decide, soon:** the paid developer account. On the free one, the iPhone build of 29 December stops opening on 2 January, at about 10pm. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
+**To decide, soon:** the paid developer account. On the free one, the iPhone build of 30 December stops opening on 2 January, at about 10pm: installing again doesn't move the date while the signing profile is the same. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
 
 **Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
