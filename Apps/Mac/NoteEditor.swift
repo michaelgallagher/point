@@ -223,7 +223,7 @@ private struct NoteHeader: View {
                 TitleField(note: session.note, model: model, toText: { session.focusText() }, dayBelow: dayBelow,
                            toNext: { if showsChips { chipEntries += 1 } else { session.focusText() } },
                            arrow: isUnfolded.map { isOpen in
-                               PropertiesArrow(isOpen: isOpen, type: model.store.noteType(of: shownFrontmatter), turns: session.isFoldingProperties, action: toggleProperties)
+                               PropertiesArrow(isOpen: isOpen, turns: session.isFoldingProperties, action: toggleProperties)
                            })
                 if !model.showsMarkdown(inPane: paneID), model.describing == session.note.id || DescriptionField.property(of: session.frontmatter) != nil {
                     DescriptionField(session: session, model: model)

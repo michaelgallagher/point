@@ -583,7 +583,6 @@ private struct AddPropertyRow: View {
 /// every note of its type.
 struct PropertiesArrow: View {
     let isOpen: Bool
-    let type: String
     /// Turned as the properties open or fold, not as another note's shown.
     let turns: Bool
     let action: () -> Void
@@ -602,7 +601,7 @@ struct PropertiesArrow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }
-        .help((isOpen ? "Fold properties into a line" : "Show all properties") + (type.isEmpty ? "" : ", for every \(type) note"))
-        .accessibilityLabel(isOpen ? "Fold properties" : "Show all properties")
+        .help(isOpen ? "Minimise properties" : "Show all properties")
+        .accessibilityLabel(isOpen ? "Minimise properties" : "Show all properties")
     }
 }
