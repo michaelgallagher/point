@@ -74,7 +74,7 @@ public struct FilterText: Equatable, Sendable {
                 }
                 if negated {
                     filters.append(.not(filter))
-                } else if let key = Self.alternativeKey(body), !wantsAll.contains(key == "#" ? "tags" : key) {
+                } else if let key = Self.alternativeKey(body), !wantsAll.contains(key) {
                     if let index = alternatives[key] {
                         if case .any(let some) = filters[index] { filters[index] = .any(some + [filter]) } else { filters[index] = .any([filters[index], filter]) }
                     } else {
@@ -150,11 +150,12 @@ public struct FilterText: Equatable, Sendable {
 
     /// What a term is one of the alternatives for: tags, or a property's values
     /// (`status:draft`); nil for one that narrows on its own (`published>2020`, `@today`).
+    /// Tags are the same however they're written (`#soup`, `tags=soup`).
     private static func alternativeKey(_ token: String) -> String? {
-        if token.hasPrefix("#") { return "#" }
+        if token.hasPrefix("#") { return "tags" }
         guard let mark = token.firstIndex(where: { marks.contains($0) }), ":=".contains(token[mark]) else { return nil }
         let name = token[..<mark].lowercased()
-        return name == "tag" || (name == "tags" && token[mark] == ":") ? "#" : name
+        return name == "tag" ? "tags" : name
     }
 
     private static func term(_ token: String, now: Date, calendar: Calendar, isProperty: (String) -> Bool) -> Term {
@@ -253,6 +254,18 @@ public struct FilterText: Equatable, Sendable {
 // MARK: Suggesting
 
 extension FilterText {
+    /// Whether what's being typed at the end of a field is a filter, to choose from a list
+    /// (`#`, `@`, `status:`, or any with `-` before it), rather than words to find notes with.
+    public static func isChoosing(_ text: String, isProperty: (String) -> Bool) -> Bool {
+        guard let last = text.last, let word = tokens(text).last else { return false }
+        // Finished by a space, unless that's inside quotes.
+        guard !last.isWhitespace || !word.count(where: { $0 == "\"" }).isMultiple(of: 2) else { return false }
+        let body = word.hasPrefix("-") ? word.dropFirst() : word[...]
+        if let first = body.first, "#@".contains(first) { return true }
+        guard let colon = body.firstIndex(of: ":"), colon != body.startIndex else { return false }
+        return isProperty(String(body[..<colon]))
+    }
+
     /// What's being typed at the end of a field, to suggest for: its last few plain words
     /// together, longest first, then fewer (`with service design`, `service design`, `design`),
     /// each with how many words it is. A term (`#work`) ends them. A space after a word doesn't
@@ -328,7 +341,7 @@ extension FilterText {
     public static func withoutIdleMatchingAll(_ terms: [String]) -> [String] {
         terms.filter { term in
             guard let property = propertyMatchingAll(term) else { return true }
-            return terms.count { (property == "tags" && $0.hasPrefix("#")) || reading($0).map { $0.property == property && $0.value != nil } ?? false } > 1
+            return terms.count { picked($0).map { $0.property == property && $0.value != nil } ?? false } > 1
         }
     }
 
@@ -341,6 +354,31 @@ extension FilterText {
         let name = term[..<mark].lowercased()
         guard !name.isEmpty, !facts.contains(name) || (name == "tags" && term[mark] == "=") else { return nil }
         return (name, unquoted(String(term[term.index(after: mark)...])), term[mark] == "=")
+    }
+
+    /// What a term picks of a property: as `reading`, and a tag typed as `#soup` is one of `tags`.
+    public static func picked(_ term: String) -> (property: String, value: String?)? {
+        if term.hasPrefix("#") { return term.count > 1 ? ("tags", String(term.dropFirst())) : nil }
+        return reading(term).map { ($0.property, $0.value) }
+    }
+
+    /// What several values picked of a property say together: `Draft`, `Idea or draft`, `A, B and C`,
+    /// or with room for only some of them, `A or 3 others`.
+    public static func summary(of names: [String], matchingAll: Bool, showing: Int) -> String {
+        let joiner = matchingAll ? " and " : " or ", left = names.count - showing
+        guard left > 0 else { return names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + joiner + names[names.count - 1] }
+        return names.prefix(showing).joined(separator: ", ") + joiner + (left == 1 ? "1 other" : "\(left) others")
+    }
+
+    /// Terms as they're changed from others: `all:tags` is remembered while there's a tag for it
+    /// to be about, though with one it changes nothing, and goes with the last. (Typed before
+    /// them, it waits.)
+    public static func settled(_ terms: [String], after old: [String]) -> [String] {
+        guard terms.count < old.count else { return terms }
+        return terms.filter { term in
+            guard let property = propertyMatchingAll(term) else { return true }
+            return terms.contains { picked($0).map { $0.property == property && $0.value != nil } ?? false }
+        }
     }
 
     /// The list whose notes meet these terms, as far as a new note can be made to: in the
