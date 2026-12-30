@@ -183,7 +183,7 @@ extension SidebarRow {
 
 extension VaultStore {
     /// What a place's notes are sorted by, if by day: chosen there, else for the places of
-    /// types whose notes are about a day (meetings, daily and weekly notes).
+    /// types whose notes are about a day (meetings, logs, daily and weekly notes).
     func sortsByDay(_ place: SidebarPlace) -> Bool {
         guard listDateStyle == .groups else { return false }
         if let chosen = placesByDay[place.key] { return chosen }

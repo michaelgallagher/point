@@ -79,14 +79,13 @@ public struct WeekRecall: Equatable, Sendable {
     public var week: Week
     public static let meetingType = "Meeting"
 
-    /// Nil for a note that isn't a weekly note, by its type, or by its name if it has none (a
-    /// post called "Weeknote" is a post).
+    /// Nil for a note that isn't a weekly note, by its type, or by its name if it's a log
+    /// or has none (see `WeeklyTodos.isWeekly`).
     public init?(frontmatter: Frontmatter?, name: String, typeProperty: String = "type") {
         func values(_ key: String) -> [String] {
             frontmatter?.properties.filter { $0.key.caseInsensitiveCompare(key) == .orderedSame }.flatMap(\.values) ?? []
         }
-        let type = values(typeProperty).first?.trimmingCharacters(in: .whitespaces) ?? ""
-        guard type.isEmpty ? WeeklyTodos.isWeekly(name: name) : type.caseInsensitiveCompare(WeeklyTodos.type) == .orderedSame,
+        guard WeeklyTodos.isWeekly(name: name, type: values(typeProperty).first ?? ""),
               let day = values("date").lazy.compactMap(Recall.day).first ?? Week.day(inName: name),
               let week = Week(of: day, planning: true) else { return nil }
         self.week = week

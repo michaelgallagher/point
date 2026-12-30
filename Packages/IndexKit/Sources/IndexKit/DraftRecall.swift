@@ -23,6 +23,7 @@ public struct DraftRecall: Equatable, Sendable {
         }
         guard let type = values(typeProperty).first?.trimmingCharacters(in: .whitespaces), !type.isEmpty,
               type.caseInsensitiveCompare(WeeklyTodos.type) != .orderedSame,
+              type.caseInsensitiveCompare(WeeklyTodos.logType) != .orderedSame,
               type.caseInsensitiveCompare(WeekRecall.meetingType) != .orderedSame,
               values("status").contains(where: { Self.draftStatuses.contains($0.trimmingCharacters(in: .whitespaces).lowercased()) })
         else { return nil }
@@ -56,7 +57,7 @@ public struct DraftRecall: Equatable, Sendable {
     }
 
     /// Types that are about other notes, or list them, rather than about a subject.
-    static let leftOut: Set<String> = ["review", "analysis", "weekly note", "daily note", "template", "person"]
+    static let leftOut: Set<String> = ["review", "analysis", "log", "weekly note", "daily note", "template", "person"]
 
     /// How close a source must be with no topic in common: articles are long, and share a few
     /// words with anything.

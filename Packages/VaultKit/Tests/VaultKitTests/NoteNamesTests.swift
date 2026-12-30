@@ -24,6 +24,7 @@ struct NoteNamesTests {
         #expect(name("Design group", "type: Meeting") == "2026-11-06-design-group")
         #expect(name("Design group", "type: Meeting\ndate: 2026-11-09") == "2026-11-09-design-group") // Made ahead.
         #expect(name("Week ahead", "type: Weekly note") == "2026-11-06-week-ahead")
+        #expect(name("Week ahead", "type: Log") == "2026-11-06-week-ahead")
         #expect(name("A over B", "type: Blog post\ndate: 2026-11-09") == "a-over-b")
         // Never a day twice, wherever the title says it.
         #expect(name("Weeknote - 2026-11-09", "type: Weekly note") == "weeknote-2026-11-09")

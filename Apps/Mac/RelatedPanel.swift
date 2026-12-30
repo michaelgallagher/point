@@ -271,7 +271,9 @@ final class Connections: ObservableObject {
         let note = self.note, notes = model.notes, week = recall.week
         let typeProperty = model.store.kinds.property
         let weekly = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.type))]))) ?? [])
-        let before = recall.before(notes.filter { $0.id != note.id && weekly.contains($0.id) }.map { (id: $0.id, name: $0.name) })
+        // Logs are of days and reviews too: only those named as a week's.
+        let logs = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.logType))]))) ?? [])
+        let before = recall.before(notes.filter { $0.id != note.id && (weekly.contains($0.id) || logs.contains($0.id) && WeeklyTodos.isWeekly(name: $0.name)) }.map { (id: $0.id, name: $0.name) })
             .prefix(WeeklyTodos.weeksRead).compactMap { id in model.note(id).map { (id, $0.url) } }
         // By `date`, else the day the name starts with.
         let dated = (try? await index.notes(matching: NoteQuery([.property("date", .greaterOrEqual(week.monday)), .property("date", .less(week.next))]))) ?? []
