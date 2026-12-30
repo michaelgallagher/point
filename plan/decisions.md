@@ -139,7 +139,7 @@ Part of [the plan](../PLAN.md).
 | ⌘+ / ⌘− | Bigger / smaller note text |
 | ⌘S | Hide or show the sidebar |
 | ⌘T | New tab |
-| ⇧⌘C | Copy Link to Note: a wiki link to the note, to paste in another (30 December 2026; built, not yet tried by Mike) |
+| ⇧⌘C | Copy Link to Note: a wiki link to the note, to paste in another (30 December 2026, tried by Mike). "Link copied" shows at the bottom of the window for a moment (built, not yet tried by Mike) |
 | ⇧⌘N | New folder, inside the folder being browsed (also "New Folder Inside…" on a folder's right-click menu) |
 | ⇧⌘T | Apply a template to the note (2 November 2026; was ⌥⌘T. The tab list it showed went, as the tabs are shown again) |
 | ⌘-click | Open a link in a new tab. On a bullet or checkbox: the colour menu. In the note list, pick several notes, as in Finder (⇧-click picks a run); the list's menu, the File menu's Move to Folder, Mark as Read, bookmarks and Move to Trash, and a drag onto a folder then act on them all (22 November 2026; it opened the note in a new tab before, which right-click › Open in New Tab still does) |
