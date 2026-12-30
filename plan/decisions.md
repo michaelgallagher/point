@@ -30,7 +30,9 @@ Part of [the plan](../PLAN.md).
 
 - **Minimum systems (17 November 2026):** macOS 26 and iOS 26. The 2017 Intel MacBook Pro (macOS 13.7.8, the last it can run) is no longer supported: holding the Mac app to macOS 13 kept it off the newer SwiftUI scrolling and observation APIs, and every Liquid Glass piece needed a second, older version.
 - **Audience:** just Mike for now.
-- **Developer account:** still a free one, on which iPhone builds stop opening after 7 days and can't use extensions. Whether to pay for one is to be decided soon (see [the plan](../PLAN.md)).
+- **Developer account:** staying on the free one for now (30 December 2026), on which iPhone builds stop opening after 7 days. Mike will think again if [quick capture](quick-capture.md) needs the paid one.
+- **What the iPhone is for** (30 December 2026): quick capture, looking things up on the go, and notes in meetings away from the laptop. Not everything the Mac does. Properties stay as chips and a sheet there, even if that hides some detail.
+- **Sketches before building** (30 December 2026): where a piece of interface could be designed in different ways, the options are drawn on art boards for Mike to choose from first.
 - **Involvement:** Mike reviews at milestone boundaries.
 
 ## Vault, storage and sync
@@ -113,7 +115,7 @@ Part of [the plan](../PLAN.md).
 
 ## Quick capture (iPhone)
 
-*Not built: it needs the paid developer account.*
+*Not built. Filed with more thought in [Quick capture](quick-capture.md) (30 December 2026): a widget, and Point working out later what a capture relates to. Siri needs the paid developer account; a widget may not.*
 
 - **Entry points:** a Lock Screen and Control Center control (also usable on the Action button), Siri phrases and dictation, the share sheet, and Apple Watch.
 - **Destination:** each capture is a new note, and a link to it is added to today's daily note.
