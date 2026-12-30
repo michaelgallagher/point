@@ -25,8 +25,6 @@ struct PropertiesStrip: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
             }
-            // Bookmarked, said between the properties and what's related.
-            BookmarkReadout(store: model.store, note: session.note.id)
             // What's related to it, and what came before.
             // (Not on a topic's or person's page, which lists its notes itself.)
             if model.store.subject(of: session.note) == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID) }

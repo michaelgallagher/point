@@ -1,8 +1,10 @@
 import AppKit
 import SwiftUI
+import VaultKit
 
 // How bookmarked notes look in the note list: at the top of a folder that lists them first, a
-// pale band behind them all; anywhere else, a ribbon at the end of the note's row.
+// pale band behind them all; anywhere else, a ribbon at the end of the note's row. The note itself
+// has the ribbon at the end of its title's row.
 
 /// Their colours: orange, as blue is the selection and unread notes, and green is what's read.
 enum BookmarkLook {
@@ -29,6 +31,38 @@ struct BookmarkRibbon: View {
             .font(.caption)
             .foregroundStyle(isEmphasized ? Color.white : Color(nsColor: BookmarkLook.ribbon))
             .frame(width: Self.width)
+    }
+}
+
+/// At the end of a note's title's row: the ribbon, if it's bookmarked; if not, its outline while
+/// the pointer's on the row. Clicking it bookmarks the note, or removes the bookmark.
+struct TitleBookmark: View {
+    @ObservedObject var store: VaultStore
+    let note: Note.ID
+    let isOffered: Bool
+    @State private var isHovering = false
+
+    private static let side: CGFloat = 22
+    /// What the title leaves for it.
+    static let room: CGFloat = 28
+    /// Puts the ribbon's own edge, not its hover square's, in line with the properties box's.
+    static let trailing: CGFloat = -1
+
+    var body: some View {
+        let isBookmarked = store.isBookmarked(note)
+        Button { store.toggleBookmark(note) } label: {
+            Image(systemName: isBookmarked ? "bookmark.fill" : "bookmark")
+                .font(.system(size: 14))
+                .foregroundStyle(isBookmarked ? AnyShapeStyle(Color(nsColor: BookmarkLook.ribbon)) : AnyShapeStyle(isHovering ? .secondary : .tertiary))
+                .frame(width: Self.side, height: Self.side)
+                .background(TopBar.hoverColor.opacity(isHovering ? 1 : 0), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .opacity(isBookmarked || isOffered ? 1 : 0)
+        .help(isBookmarked ? "Remove bookmark" : "Bookmark")
+        .accessibilityLabel(isBookmarked ? "Remove bookmark" : "Bookmark")
     }
 }
 
