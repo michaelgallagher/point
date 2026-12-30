@@ -137,7 +137,7 @@ struct PaneView: View {
                         NoteEditor(note: note, model: model, paneID: paneID, tabID: pane.tab.id, offersTemplates: note.id == model.freshNoteID)
                             .environment(\.topBarCover, underBar)
                             .environment(\.isBelowOtherSide, isBelow)
-                            .id(paneID.uuidString + note.id)
+                            .id(paneID.uuidString + model.editorID(of: note.id))
                     } else if let tag = model.shownTag(pane.tab.noteID) {
                         TagPage(model: model, store: model.store, tag: tag, paneID: paneID, underBar: underBar)
                             .id(paneID.uuidString + tag.lowercased())

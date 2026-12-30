@@ -90,6 +90,23 @@ struct FrontmatterLinkTests {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// Done on its own, at once, so an open note isn't rewritten under what's typed next; the
+    /// pass over the vault then finds nothing left to do in it.
+    @Test func aRenamedNotesLinksToItselfAreUpdatedAtOnce() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("Old.md")
+        try Data("See [[Old#Top]] and [[Other]].\n".utf8).write(to: url)
+        try Data("Other.\n".utf8).write(to: root.appendingPathComponent("Other.md"))
+        let notes = try VaultScanner.scan(root)
+        let old = try #require(notes.first { $0.id == "Old.md" })
+        let renamedURL = try NoteFiles.rename(url, to: "New")
+        try LinkUpdater.updateOwnLinks(of: old, at: renamedURL, resolver: LinkResolver(notes: notes))
+        #expect(try String(contentsOf: renamedURL, encoding: .utf8) == "See [[New#Top]] and [[Other]].\n")
+        #expect(LinkUpdater.updateLinks(to: old, newTitle: "New", notes: notes).updatedNotes.isEmpty)
+    }
+
     /// A note whose links follow a rename wasn't edited by the user: it keeps its date.
     @Test func linkUpdatesKeepTheLinkingNotesDate() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

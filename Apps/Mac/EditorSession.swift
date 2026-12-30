@@ -41,7 +41,8 @@ final class EditorSession: NSObject, ObservableObject {
     /// The note's properties, kept up to date as it changes.
     @Published private(set) var frontmatter: Frontmatter?
 
-    private(set) var note: Note
+    /// The note it edits: another, at a new place, once it's renamed.
+    @Published private(set) var note: Note
     private var initialText = ""
     /// Whether the note has no text at all (a new note), for offering templates.
     @Published private(set) var isEmpty = false
@@ -184,6 +185,7 @@ final class EditorSession: NSObject, ObservableObject {
     // MARK: Loading
 
     func load() async {
+        let place = note.url
         do {
             let text = try await read()
             initialText = text
@@ -198,6 +200,8 @@ final class EditorSession: NSObject, ObservableObject {
             frontmatter = Frontmatter.parse(text)
             checkICloudConflicts()
             offerDraft(over: text)
+        } catch where place != note.url {
+            await load() // Renamed as it was being read: it's at its new name.
         } catch NoteReader.ReadError.notDownloaded {
             message = "Downloading from iCloud…" // The watcher reports the file when it arrives.
         } catch {
@@ -538,6 +542,32 @@ final class EditorSession: NSObject, ObservableObject {
     /// (after `save(_:)`: nothing can be typed in between).
     static func release(_ url: URL) {
         sessions(of: url).forEach { $0.isReleased = true }
+    }
+
+    /// The file at `url` was renamed in Point (after `save(_:)`), and is now `new`: its editors
+    /// carry on with it there, as they are, rather than new ones being made. What the rename
+    /// itself wrote (its `title:`, the names of its images) is taken in around the cursor.
+    /// All of it is done at once: nothing can be typed in between.
+    static func renamed(_ url: URL, to new: Note) {
+        for session in sessions(of: url) where !session.isReleased {
+            let old = session.note.id
+            session.note = new
+            session.drafts?.move(from: old, to: new.id)
+            session.takeRenamed()
+        }
+    }
+
+    private func takeRenamed() {
+        // (Not loaded yet: `load()` reads it at its new name.)
+        guard isLoaded, let text = try? NoteReader.read(note) else { return }
+        // Edits that clashed with the file's are in a conflict copy by now, as when leaving a note.
+        conflict = nil
+        WebImageNotes.shared.note(note.id, in: text)
+        guard text != onDisk else { return }
+        initialText = text
+        onDisk = text
+        textView?.reload(text)
+        frontmatter = Frontmatter.parse(text)
     }
 
     /// The file at `url` was renamed or moved outside Point (on the iPhone, say), and is now

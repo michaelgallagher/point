@@ -104,6 +104,17 @@ final class Reader: ObservableObject {
         }
     }
 
+    /// A note renamed while it's open is read, or edited, as it was.
+    func renamed(from old: Note.ID, to new: Note.ID) {
+        guard old != new else { return }
+        for notes in [\Reader.readable, \.opensReading, \.switched, \.loaded, \.atEnd] where self[keyPath: notes].contains(old) {
+            self[keyPath: notes].remove(old)
+            self[keyPath: notes].insert(new)
+        }
+        clipFormats[new] = clipFormats.removeValue(forKey: old)
+        minutes[new] = minutes.removeValue(forKey: old)
+    }
+
     /// Notes whose text has been read, so whether they open for reading is known. Until then
     /// a side keeps its notes panel as it was (open, moving from clip to clip).
     @Published private(set) var loaded: Set<Note.ID> = []

@@ -28,6 +28,7 @@ enum DebugSnapshots {
         probeCursorIfAsked(for: model)
         conflictIfAsked(for: model)
         movedElsewhereIfAsked(for: model)
+        renameOpenIfAsked(for: model)
         moveManyIfAsked(for: model)
         readerAddIfAsked()
         // `-PointReaderMarkRead <id>`: Mark read on that note, as at the end of a clip.
@@ -1609,6 +1610,78 @@ enum DebugSnapshots {
                         } }
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { next(0) } }
+                }
+            }
+        }
+    }
+
+    /// `-PointRenameOpenTest "<note ID>|<new title>"`: opens that note, types in it, puts the
+    /// cursor and scroll somewhere, then renames it, and checks its editor stays as it was, on
+    /// the renamed file: nothing loaded again, and typing before and after both saved there. With
+    /// `-PointSheetSnapshot <file.png>`, a picture of the rename panel first. Then quits.
+    private static func renameOpenIfAsked(for model: VaultModel) {
+        guard let spec = UserDefaults.standard.string(forKey: "PointRenameOpenTest"), let bar = spec.lastIndex(of: "|") else { return }
+        let id = String(spec[..<bar]), title = String(spec[spec.index(after: bar)...])
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") {
+            Trace.mark("rename open test: \(ok ? "PASS" : "FAIL") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+        }
+        func read(_ url: URL) -> String? { try? String(contentsOf: url, encoding: .utf8) }
+        func after(_ seconds: Double, _ step: @escaping @MainActor () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { step() }
+        }
+        after(4) {
+            model.selectFromList(id)
+            if let path = UserDefaults.standard.string(forKey: "PointSheetSnapshot") {
+                after(1) { model.renaming = model.note(id) }
+                after(2.5) {
+                    Trace.mark("rename panel: \(model.window?.attachedSheet?.frame.size ?? .zero)")
+                    save(model.window?.attachedSheet, to: URL(fileURLWithPath: path))
+                    model.renaming = nil
+                }
+            }
+        }
+        after(8) {
+            guard let note = model.note(id), let session = EditorSession.live.allObjects.first(where: { $0.note.id == id && $0.isShowing }),
+                  let view = session.debugTextView else { check("note open", false); return NSApp.terminate(nil) }
+            let middle = (view.string as NSString).range(of: "Line 40")
+            view.setSelectedRange(NSRange(location: middle.location, length: 0))
+            view.insertText("Before. ", replacementRange: view.selectedRange())
+            view.scrollRangeToVisible(view.selectedRange())
+            let scroll = view.enclosingScrollView?.contentView.bounds.minY ?? 0
+            check("typing unsaved", read(note.url)?.contains("Before.") == false)
+            model.rename(note, to: title)
+            // Typed at once, before anything has been read again.
+            view.insertText("Straight after. ", replacementRange: view.selectedRange())
+            after(3) {
+                guard let newID = model.panes[model.activePane].tab.noteID, let new = model.note(newID) else { check("tab follows", false); return NSApp.terminate(nil) }
+                check("renamed", newID != id && new.title == title, "\(newID), \(new.title)")
+                let now = EditorSession.live.allObjects.first { $0.note.id == newID && $0.isShowing }
+                check("same editor", now === session && now?.debugTextView === view && view.window != nil)
+                guard let now, let text = now.debugTextView else { check("an editor's open", false); return NSApp.terminate(nil) }
+                check("its title is the new one", now.note.title == title, now.note.title)
+                check("cursor kept", (text.string as NSString).substring(to: text.selectedRange().location).hasSuffix("Straight after. "))
+                check("scroll kept", abs((text.enclosingScrollView?.contentView.bounds.minY ?? 0) - scroll) < 60)
+                text.insertText("Later. ", replacementRange: text.selectedRange())
+                now.save()
+                let file = read(new.url) ?? ""
+                check("file is what's shown", file == text.string)
+                check("all the typing is in it", file.contains("Before. Straight after. Later. Line 40"))
+                check("links to itself follow", !file.contains("[[" + note.name), file.components(separatedBy: "\n").first { $0.contains("[[") } ?? "")
+                check("old file not made again", !FileManager.default.fileExists(atPath: note.url.path))
+                check("no conflict or problem", now.conflict == nil && now.saveProblem == nil && now.message == nil)
+                let files = (try? FileManager.default.contentsOfDirectory(atPath: new.url.deletingLastPathComponent().path)) ?? []
+                check("no conflict copy", !files.contains { $0.contains("(conflict ") }, files.sorted().joined(separator: ", "))
+                // Another note made with the old name is another note, in an editor of its own.
+                let again = "Another note\n"
+                try? Data(again.utf8).write(to: note.url)
+                after(3) {
+                    model.selectFromList(id)
+                    after(2) {
+                        let other = EditorSession.live.allObjects.first { $0.note.id == id && $0.isShowing }
+                        check("a new note with the old name has its own editor", other != nil && other !== session && other?.debugText == again, other?.debugText ?? "none")
+                        check("the renamed note is untouched", read(new.url) == file)
+                        NSApp.terminate(nil)
+                    }
                 }
             }
         }
