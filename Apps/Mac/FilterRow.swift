@@ -65,10 +65,11 @@ extension VaultModel {
         toggleFilterToken(FilterText.term(matchingAll: property))
     }
 
-    /// Whether any or all is worth asking: of a property some notes here have several values of.
-    /// (A note has one type, and one status.)
+    /// Whether any or all is worth asking: of a property some notes here have several values of,
+    /// and always of tags. (A note has one type, and one status.)
     func offersMatchingAll(of property: String) -> Bool {
         if matchesAll(of: property) { return true }
+        if property.lowercased() == TopicTree.property { return true }
         guard property.lowercased() != store.kinds.property.lowercased(), let found = filterFacets?.property(property) else { return false }
         return found.values.reduce(0) { $0 + $1.count } > found.noteCount
     }
@@ -113,9 +114,10 @@ extension VaultModel {
 
     // MARK: One property
 
-    /// The terms about a property, as `Topics ▾` shows and sets them.
+    /// The terms that pick values of a property, or not having it. (A tag typed, `#soup`, is
+    /// one of `tags` too.)
     func terms(of property: String) -> [String] {
-        filterTokens.filter { FilterText.reading($0)?.property == property.lowercased() }
+        filterTokens.filter { FilterText.picked($0)?.property == property.lowercased() }
     }
 
     /// Filters by one value (nil: by not having the property), instead of any other, or with
@@ -126,7 +128,7 @@ extension VaultModel {
         let isOn = hasFilterToken(term)
         var tokens = filterTokens
         // Having no value can't go with having one.
-        let replaces = !adding || value == nil || current.contains { FilterText.reading($0)?.value == nil }
+        let replaces = !adding || value == nil || current.contains { FilterText.picked($0)?.value == nil }
         if isOn {
             tokens.removeAll { adding ? $0.lowercased() == term.lowercased() : current.contains($0) }
         } else if replaces, let index = tokens.firstIndex(where: current.contains) {
@@ -150,8 +152,8 @@ extension VaultModel {
     }
 
     /// A property's values among the notes the other filters leave, with how many each would
-    /// show; asked of the index off the main thread. What's ticked is always among them, even
-    /// where nothing's found, to be unticked.
+    /// show; asked of the index off the main thread. What's picked is always among them, even
+    /// where nothing's found.
     func choices(of property: String) async -> PropertyChoices? {
         let own = terms(of: property)
         guard let left = await notes(filteredBy: filterTokens.filter { !own.contains($0) }), let index = store.index else { return nil }
@@ -171,7 +173,7 @@ extension VaultModel {
             without = narrowed.count { !ids.contains($0) }
             counted = narrowed
         }
-        for ticked in own.compactMap({ FilterText.reading($0)?.value }) where !values.contains(where: { $0.value.caseInsensitiveCompare(ticked) == .orderedSame }) {
+        for ticked in own.compactMap({ FilterText.picked($0)?.value }) where !values.contains(where: { $0.value.caseInsensitiveCompare(ticked) == .orderedSame }) {
             values.append(FilterFacets.Value(value: ticked, count: 0))
         }
         var choices = PropertyChoices(values: values, without: without, offersWithout: offersWithout)
@@ -271,12 +273,19 @@ extension VaultModel {
 // MARK: The row
 
 /// What a place's notes can be filtered by, above them: Unread where they're marked read, up
-/// to three properties, each with its values, then anything else filtering the list, and at the
-/// row's end, Clear while something does.
+/// to three properties (Status, or once it filters, what by: see `PropertyFilter`), then
+/// anything else filtering the list, and at the row's end, Clear while something does. While words are typed, filters they could mean take
+/// their place, on one line, so the list below neither moves nor is covered.
 struct FilterRow: View {
     @EnvironmentObject private var model: VaultModel
     /// The filter's text and terms (see `FilterToolsState`): watched here, not through the model.
     @EnvironmentObject private var filterTools: FilterToolsState
+    var suggestions: [VaultModel.FilterSuggestion] = []
+    var highlighted: Int?
+    var pick: (VaultModel.FilterSuggestion) -> Void = { _ in }
+    /// Told the room there is for them.
+    var onWidth: (CGFloat) -> Void = { _ in }
+
     /// Whether there's anything to show for the place.
     static func isShown(for model: VaultModel) -> Bool {
         if model.listsArrangedTags { return false }
@@ -290,15 +299,22 @@ struct FilterRow: View {
         let others = model.filterTokens.filter { term in
             if tracks, term.lowercased() == "is:unread" { return false }
             if FilterText.propertyMatchingAll(term) != nil { return false }
-            return !(FilterText.reading(term).map { shown.contains($0.property) } ?? false)
+            return !(FilterText.picked(term).map { shown.contains($0.property) } ?? false)
         }
         HStack(alignment: .top, spacing: 6) {
-            ChipFlowLayout(spacing: 6, lineSpacing: FilterChip.lineSpacing) {
+            ChipFlowLayout(spacing: 5, lineSpacing: FilterChip.lineSpacing) {
                 if tracks { UnreadPill() }
-                ForEach(offered, id: \.self) { PropertyPill(property: $0) }
+                ForEach(offered, id: \.self) { PropertyFilter(property: $0) }
                 ForEach(others, id: \.self) { FilterChip(term: $0) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(suggestions.isEmpty ? 1 : 0)
+            .allowsHitTesting(suggestions.isEmpty)
+            .accessibilityHidden(!suggestions.isEmpty)
+            .overlay(alignment: .topLeading) {
+                if !suggestions.isEmpty { FilterSuggestionChips(suggestions: suggestions, highlighted: highlighted, pick: pick) }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { onWidth($0) }
             if model.canClearFilters { ClearFiltersButton() }
         }
         // Asked for as the row shows, for ⋯ and to pick the filters.
@@ -307,6 +323,72 @@ struct FilterRow: View {
         // And again as the index learns more: opened while a vault is first being read, there
         // was nothing to pick from.
         .onReceive(model.store.$indexGeneration) { _ in DispatchQueue.main.async { _ = model.filterFacets } }
+    }
+}
+
+/// Filters that the words being typed could mean, in the row's place: a click picks one, or Tab
+/// and Return.
+struct FilterSuggestionChips: View {
+    let suggestions: [VaultModel.FilterSuggestion]
+    let highlighted: Int?
+    let pick: (VaultModel.FilterSuggestion) -> Void
+
+    private static let most = 3
+    private static let spacing: CGFloat = 6, countSpacing: CGFloat = 5, padding: CGFloat = 8
+
+    /// The first few that fit on a line at their full width; always one, shortened if it must be.
+    static func fitting(_ suggestions: [VaultModel.FilterSuggestion], in room: CGFloat) -> [VaultModel.FilterSuggestion] {
+        let font = NSFont.preferredFont(forTextStyle: .callout)
+        func width(_ text: String) -> CGFloat { ceil((text as NSString).size(withAttributes: [.font: font]).width) }
+        var used: CGFloat = 0, fitting: [VaultModel.FilterSuggestion] = []
+        for suggestion in suggestions.prefix(most) {
+            used += width(suggestion.label) + (suggestion.count.map { countSpacing + width($0.formatted()) } ?? 0) + padding * 2
+            guard fitting.isEmpty || used <= room else { break }
+            fitting.append(suggestion)
+            used += spacing
+        }
+        return fitting
+    }
+
+    var body: some View {
+        HStack(spacing: Self.spacing) {
+            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
+                Chip(suggestion: suggestion, isOn: highlighted == index) { pick(suggestion) }
+            }
+        }
+    }
+
+    private struct Chip: View {
+        let suggestion: VaultModel.FilterSuggestion
+        let isOn: Bool
+        let action: () -> Void
+        @State private var isHovering = false
+
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: FilterSuggestionChips.countSpacing) {
+                    Text(suggestion.label).lineLimit(1).truncationMode(.middle)
+                    if let count = suggestion.count {
+                        Text(count.formatted())
+                            .monospacedDigit()
+                            .fixedSize()
+                            .foregroundStyle(isOn ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+                    }
+                }
+                .raisedInChip()
+                .font(.callout)
+                .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .padding(.horizontal, FilterSuggestionChips.padding)
+                .frame(height: FilterChip.height)
+                .background(isOn ? Color.accentColor : Color.primary.opacity(isHovering ? 0.1 : 0.05), in: ChipShape.filter)
+                .contentShape(ChipShape.filter)
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovering = $0 }
+            .help("Filter by this (Tab, then Return)")
+            .accessibilityLabel("Filter by " + suggestion.label)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
+        }
     }
 }
 
@@ -331,36 +413,26 @@ private struct ClearFiltersButton: View {
     }
 }
 
-/// The look of the row's buttons: quiet, and coloured while filtering.
+/// The look of the row's buttons: a grey word, and a blue chip while filtering.
 private struct PillLabel: View {
     let text: String
     let isOn: Bool
-    var arrow = true
-    /// Room for × at its end.
-    var hasRemove = false
-    static let removeWidth: CGFloat = 20
+    /// Its pop-out is.
+    var isOpen = false
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            Text(text)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .raisedInChip()
-            if arrow {
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
-            }
-        }
-        .font(.callout)
-        .padding(.leading, 8)
-        .padding(.trailing, hasRemove ? Self.removeWidth : 8)
-        .frame(height: FilterChip.height)
-        .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-        .background { if isOn { FilterFace(isLit: isHovering) } else { ChipShape.filter.fill(Color.primary.opacity(isHovering ? 0.1 : LightLook.now.fillsFilters ? 0.05 : 0)) } }
-        .contentShape(ChipShape.filter)
-        .onHover { isHovering = $0 }
+        Text(text)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .raisedInChip()
+            .font(.callout)
+            .padding(.horizontal, isOn ? 8 : 6)
+            .frame(height: FilterChip.height)
+            .foregroundStyle(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .background { if isOn { FilterFace(isLit: isHovering) } else { ChipShape.filter.fill(Color.primary.opacity(isHovering || isOpen ? 0.1 : LightLook.now.fillsFilters ? 0.05 : 0)) } }
+            .contentShape(ChipShape.filter)
+            .onHover { isHovering = $0 }
     }
 }
 
@@ -370,83 +442,118 @@ private struct UnreadPill: View {
 
     var body: some View {
         let isOn = model.showsOnlyUnread || model.hasFilterToken("is:unread")
-        Button { model.toggleOnlyUnread() } label: { PillLabel(text: "Unread", isOn: isOn, arrow: false) }
+        Button { model.toggleOnlyUnread() } label: { PillLabel(text: "Unread", isOn: isOn) }
             .buttonStyle(.plain)
             .help(isOn ? "Show read notes too" : "Only unread notes")
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
-/// `Topics ▾`, or while it filters, what by, and × to stop: `Housing ×`, `Housing or Repairs ×`,
-/// `Housing +2 ×`.
-private struct PropertyPill: View {
+/// A property to filter by: its name, or once something's picked, one chip in its place that says
+/// what: `#soup ×`, `#soup or #herbs ×`. A click on either opens its values, where more are added
+/// and each is taken away; the chip's × takes them all. Chips side by side narrow each other, so
+/// "or" and "and" are only ever inside one, about that property.
+private struct PropertyFilter: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var filterTools: FilterToolsState
     let property: String
     @State private var isOpen = false
 
-    /// What it filters by: one value, two with what joins them, or the first and how many more.
-    private static func label(of terms: [String], matchingAll: Bool) -> String? {
-        let names = terms.compactMap { FilterText.reading($0) }.map { $0.value ?? "No " + $0.property }
-        switch names.count {
-        case 0: return nil
-        case 1: return names[0]
-        case 2: return names.map { $0.count > 18 ? $0.prefix(17).trimmingCharacters(in: .whitespaces) + "…" : $0 }.joined(separator: matchingAll ? " and " : " or ")
-        default: return "\(names[0]) +\(names.count - 1)"
-        }
-    }
-
     static func name(_ property: String) -> String { property.prefix(1).uppercased() + property.dropFirst() }
+
+    static func label(of term: String, in property: String) -> String {
+        guard let value = FilterText.picked(term)?.value else { return "No " + property.lowercased() }
+        return property.lowercased() == TopicTree.property ? "#" + value : value
+    }
 
     var body: some View {
         let terms = model.terms(of: property)
-        let label = Self.label(of: terms, matchingAll: model.matchesAll(of: property)) ?? Self.name(property)
-        Button { isOpen.toggle() } label: { PillLabel(text: label, isOn: !terms.isEmpty, arrow: terms.isEmpty, hasRemove: !terms.isEmpty) }
-            .buttonStyle(.plain)
-            .overlay(alignment: .trailing) {
-                if !terms.isEmpty, LightLook.now.isOneShape {
-                    ChipRemove(help: "Remove") { model.clearFilter(of: property) }
-                        .accessibilityLabel("Remove \(label)")
-                } else if !terms.isEmpty {
-                    Button { model.clearFilter(of: property) } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                            .frame(width: PillLabel.removeWidth, height: FilterChip.height)
-                            .contentShape(Rectangle())
-                    }
+        // One view whichever shows, so the pop-out stays as the last value is taken away in it.
+        ZStack(alignment: .leading) {
+            if terms.isEmpty {
+                Button { isOpen.toggle() } label: { PillLabel(text: Self.name(property), isOn: false, isOpen: isOpen) }
                     .buttonStyle(.plain)
-                    .help("Remove")
-                    .accessibilityLabel("Remove \(label)")
+                    .help("Filter by \(property.lowercased())")
+                    .accessibilityLabel("Filter by \(property.lowercased())")
+            } else {
+                PickedChip(property: property, terms: terms, isAll: model.matchesAll(of: property)) { isOpen.toggle() }
+            }
+        }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugValues"))) { if $0.object as? String == property { isOpen = true } }
+        #endif
+        // From the chip's start: its width changes with what's picked, and the pop-out stays put.
+        .popover(isPresented: $isOpen, attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 48, height: FilterChip.height))), arrowEdge: .bottom) {
+            PropertyValuesList(property: property) { isOpen = false }
+                .environmentObject(model)
+                .environmentObject(model.filterTools)
+        }
+    }
+
+    private struct PickedChip: View {
+        @EnvironmentObject private var model: VaultModel
+        let property: String
+        let terms: [String]
+        let isAll: Bool
+        let open: () -> Void
+        @State private var isHovering = false
+
+        var body: some View {
+            let names = terms.map { PropertyFilter.label(of: $0, in: property) }
+            let whole = FilterText.summary(of: names, matchingAll: isAll, showing: names.count)
+            HStack(spacing: 2) {
+                Button(action: open) {
+                    // As many names as fit on a line, then how many more.
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(Array((1...names.count).reversed()), id: \.self) { count in
+                            Text(FilterText.summary(of: names, matchingAll: isAll, showing: count))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .raisedInChip()
+                    .padding(.leading, chipInset(8))
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help(names.count > 1 ? whole : "Change, or add another")
+                .accessibilityLabel("\(PropertyFilter.name(property)): \(whole)")
+                ChipRemove(help: names.count > 1 ? "Remove all" : "Remove", action: remove)
+                    .accessibilityLabel("Remove \(whole)")
             }
-            .help(terms.isEmpty ? "Filter by \(property.lowercased())" : terms.map { FilterText.label(of: $0) }.joined(separator: ", "))
-            .accessibilityLabel(terms.isEmpty ? "Filter by \(property)" : "\(Self.name(property)): \(label)")
-            #if DEBUG
-            .onReceive(NotificationCenter.default.publisher(for: .init("PointDebugValues"))) { if $0.object as? String == property { isOpen = true } }
-            #endif
-            // From the chip's start: it widens as values are ticked, and the pop-out stays put.
-            .popover(isPresented: $isOpen, attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 56, height: FilterChip.height))), arrowEdge: .bottom) {
-                PropertyValuesList(property: property)
-                    .environmentObject(model)
-                    .environmentObject(model.filterTools)
+            .font(.callout)
+            .foregroundStyle(Color.accentColor)
+            .frame(height: FilterChip.height)
+            .background { FilterFace(isLit: isHovering) }
+            .onHover { isHovering = $0 }
+            .contextMenu {
+                if terms.count == 1, FilterText.picked(terms[0])?.value != nil {
+                    Button("Leave Out") {
+                        if let index = model.filterTokens.firstIndex(of: terms[0]) { model.filterTokens[index] = FilterText.toggled(terms[0]) }
+                    }
+                }
+                Button("Remove", action: remove)
             }
+        }
+
+        private func remove() { model.clearFilter(of: property) }
     }
 }
 
-/// A property's values to filter by, most used first, each with how many notes it would show:
-/// a click (or Return) ticks one or unticks it, and the pop-out stays, for as many as are wanted.
-/// With many, a field finds one; at the foot, whether notes need any of them or all.
+/// A property's values to filter by, as a note's tags are chosen: those picked, each with a ×,
+/// then a field to find another, over the rest, most used first, each with how many notes it
+/// would show. A click, or Return, picks one and closes; a × leaves it open, to put another in
+/// its place. Every property's is the same, however few values it has.
 private struct PropertyValuesList: View {
     @EnvironmentObject private var model: VaultModel
     @EnvironmentObject private var filterTools: FilterToolsState
     let property: String
+    let close: () -> Void
     @State private var choices: VaultModel.PropertyChoices?
     @State private var search = ""
     @State private var highlighted: Int?
     @FocusState private var isSearching: Bool
-    /// All, chosen before anything's ticked: there's no filter yet to say it of.
-    @State private var wantsAll = false
 
     private static var rowHeight: CGFloat { menuRow(26) }
     private static let mostRows = 12
@@ -460,207 +567,137 @@ private struct PropertyValuesList: View {
         let value: String?
         let label: String
         let count: Int
-        /// Topics nested in others, and those above it, down to it (one can be in two).
-        var above: [String] = []
-        var unfolds = false
-        /// Found by its name, away from its place in the tree: what it's part of.
+        /// The tag it's part of.
         var place: String?
-        var id: String { value.map { "=" + (above + [$0]).joined(separator: "\u{1F}").lowercased() } ?? "none" }
+        var id: String { value.map { "=" + $0.lowercased() } ?? "none" }
     }
 
-    /// Topics unfolded, by their rows' IDs.
-    @State private var unfolded: Set<String> = []
+    private var terms: [String] { model.terms(of: property) }
+    private var picked: Set<String> { Set(terms.compactMap { FilterText.picked($0)?.value?.lowercased() }) }
 
-    /// Topics as the tree has them: those with any notes here, or ticked, the most notes first.
-    /// Their order holds while the pop-out's open.
-    private func nestedRows(_ choices: VaultModel.PropertyChoices, words: [Substring]) -> [Row] {
-        let tree = model.store.topicTree, counts = choices.nestedCounts ?? [:], order = nestedOrder
-        let ticked = tickedTopics
-        let has: (String) -> Bool = { order[$0.lowercased()] != nil || ticked.contains($0.lowercased()) }
-        func sorted(_ names: [String]) -> [String] {
-            names.filter(has).sorted {
-                let a = order[$0.lowercased()] ?? 0, b = order[$1.lowercased()] ?? 0
-                return a != b ? a > b : $0.localizedStandardCompare($1) == .orderedAscending
+    /// All there is to pick besides those: worked out as the values come.
+    @State private var all: [Row] = []
+
+    private func rows(from choices: VaultModel.PropertyChoices) -> [Row] {
+        let picked = picked, isAll = model.matchesAll(of: property)
+        var rows: [Row]
+        var left = picked
+        if let counts = choices.nestedCounts {
+            let tree = model.store.topicTree
+            // Either of two: what's nested in one picked is found already.
+            if !isAll { left.formUnion(picked.flatMap { tree.nested(in: $0) }.map { $0.lowercased() }) }
+            var seen: Set<String> = []
+            rows = (tree.names + choices.values.map(\.value)).compactMap { name in
+                let low = name.lowercased(), count = counts[low] ?? 0
+                guard count > 0, seen.insert(low).inserted else { return nil }
+                return Row(value: name, label: name, count: count, place: tree.parent(of: name))
             }
+        } else {
+            rows = choices.values.map { Row(value: $0.value, label: $0.value, count: $0.count) }
         }
-        func row(_ name: String, above: [String]) -> Row {
-            Row(value: name, label: name, count: counts[name.lowercased()] ?? 0, above: above, unfolds: tree.children(of: name).contains(where: has))
-        }
-        let unplaced = choices.values.map(\.value).filter { !tree.contains($0) }
-        guard words.isEmpty else {
-            return sorted(tree.names + unplaced).filter { name in words.allSatisfy { name.lowercased().contains($0) } }.map {
-                Row(value: $0, label: $0, count: counts[$0.lowercased()] ?? 0, place: tree.parent(of: $0))
-            }
-        }
-        var rows: [Row] = []
-        func add(_ names: [String], above: [String]) {
-            for name in names where !above.contains(name) {
-                let row = row(name, above: above)
-                rows.append(row)
-                if row.unfolds, unfolded.contains(row.id) { add(sorted(tree.children(of: name)), above: above + [name]) }
-            }
-        }
-        // What was ticked when it opened comes first, as for any property.
-        let top = sorted(tree.children(of: nil) + tree.stranded + unplaced)
-        let first = top.filter { name in firstTopics.contains(name.lowercased()) }
-        add(first + top.filter { !first.contains($0) }, above: [])
+        rows = rows.filter { row in !left.contains(row.value?.lowercased() ?? "") && row.count > 0 }
+        rows.sort { $0.count != $1.count ? $0.count > $1.count : $0.label.localizedStandardCompare($1.label) == .orderedAscending }
+        // Having none can't go with having one.
+        if choices.offersWithout, terms.isEmpty { rows.append(Row(value: nil, label: "No " + property.lowercased(), count: choices.without)) }
         return rows
     }
 
-    /// How many notes each topic had when first listed, which orders them.
-    @State private var nestedOrder: [String: Int] = [:]
-    @State private var firstTopics: Set<String> = []
-
-    /// The topics ticked, in lower case.
-    private var tickedTopics: Set<String> {
-        Set(model.terms(of: property).compactMap { FilterText.reading($0)?.value?.lowercased() })
-    }
-
-    /// Topics found already by one they're nested in that's ticked.
-    private var coveredTopics: Set<String> {
-        guard choices?.nestedCounts != nil else { return [] }
-        return Set(tickedTopics.flatMap { model.store.topicTree.nested(in: $0) }.map { $0.lowercased() })
-    }
-
-    /// First listed: what's ticked is in sight, those it's nested in unfolded.
-    private func arrangeTopics(_ counts: [String: Int]) {
-        guard nestedOrder.isEmpty else {
-            // Another filter gone, topics can be here that weren't.
-            for (name, count) in counts where nestedOrder[name] == nil { nestedOrder[name] = count }
-            return
-        }
-        nestedOrder = counts
-        let tree = model.store.topicTree
-        for name in tickedTopics {
-            let path = tree.path(to: name)
-            firstTopics.insert((path.first ?? name).lowercased())
-            for at in path.indices { unfolded.insert(Row(value: path[at], label: "", count: 0, above: Array(path[..<at])).id) }
-        }
-    }
-
-    private func fold(_ row: Row) {
-        if unfolded.remove(row.id) == nil { unfolded.insert(row.id) }
-    }
-
-    private var rows: [Row] {
-        guard let choices else { return [] }
-        if choices.nestedCounts != nil {
-            let words = search.lowercased().split(separator: " "), none = "No " + property.lowercased()
-            let without = choices.offersWithout && words.allSatisfy { none.lowercased().contains($0) }
-            return nestedRows(choices, words: words) + (without ? [Row(value: nil, label: none, count: choices.without)] : [])
-        }
+    private var found: [Row] {
         let words = search.lowercased().split(separator: " ")
-        var rows = choices.values.map { Row(value: $0.value, label: $0.value, count: $0.count) }
-        if choices.offersWithout { rows.append(Row(value: nil, label: "No " + property.lowercased(), count: choices.without)) }
-        guard !words.isEmpty else { return rows }
-        return rows.filter { row in words.allSatisfy { row.label.lowercased().contains($0) } }
-    }
-
-    private func isOn(_ row: Row) -> Bool {
-        model.hasFilterToken(row.value.map { FilterText.term(property: property, is: $0) } ?? FilterText.term(without: property))
+        guard !words.isEmpty else { return all }
+        let typed = words.joined(separator: " ")
+        let matches = all.filter { row in words.allSatisfy { row.label.lowercased().contains($0) } }
+        // By the start of the name first: "so" is soup before it's miso.
+        return matches.filter { $0.label.lowercased().hasPrefix(typed) } + matches.filter { !$0.label.lowercased().hasPrefix(typed) }
     }
 
     private func pick(_ row: Row) {
+        close()
         model.pick(row.value, of: property, adding: true)
-        if wantsAll, row.value != nil { model.setMatchesAll(true, of: property) }
     }
 
-    /// The values as they were listed, with how many each would show now: ticking one doesn't
-    /// move the rest from under the pointer. First listed, what's ticked comes first.
-    private func updated(_ found: VaultModel.PropertyChoices) -> VaultModel.PropertyChoices {
-        guard let choices else {
-            let on = found.values.filter { model.hasFilterToken(FilterText.term(property: property, is: $0.value)) }
-            var first = found
-            first.values = on + found.values.filter { !on.contains($0) }
-            return first
-        }
-        let counts = Dictionary(found.values.map { ($0.value.lowercased(), $0.count) }) { a, _ in a }
-        let listed = Set(choices.values.map { $0.value.lowercased() })
-        var next = choices
-        next.values = choices.values.map { value in
-            var value = value
-            value.count = counts[value.value.lowercased()] ?? 0
-            return value
-        } + found.values.filter { !listed.contains($0.value.lowercased()) }
-        next.without = found.without
-        next.nestedCounts = found.nestedCounts
-        next.offersWithout = choices.offersWithout || found.offersWithout
-        return next
-    }
+    private func remove(_ term: String) { model.filterTokens.removeAll { $0 == term } }
 
     var body: some View {
-        let rows = rows, covered = coveredTopics
-        // Room for the arrows, where any topic unfolds.
-        let isNested = search.isEmpty && rows.contains(where: \.unfolds)
-        let hasField = (choices?.values.count ?? 0) > 8
-        VStack(spacing: 0) {
-            if hasField {
-                // Its icon over the ticks and its text over the values.
-                HStack(spacing: ValueRow.spacing) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: ValueRow.tickWidth)
-                    TextField("Find in \(property.lowercased())", text: $search)
+        let rows = found, terms = terms
+        VStack(alignment: .leading, spacing: 0) {
+            if !terms.isEmpty {
+                ChipFlowLayout(spacing: 5, lineSpacing: 5) {
+                    ForEach(terms, id: \.self) { term in PickedValue(label: PropertyFilter.label(of: term, in: property)) { remove(term) } }
+                }
+                .padding([.horizontal, .top], Self.inset + 2)
+            }
+            if terms.count > 1, model.offersMatchingAll(of: property) {
+                MatchChoice(isAll: model.matchesAll(of: property)) { model.setMatchesAll($0, of: property) }
+                    .padding(.leading, Self.inset + 2)
+                    .padding(.top, 6)
+            }
+            // What's picked over the line, what can be under it.
+            if !terms.isEmpty { Divider().padding(.top, Self.inset + 2) }
+            HStack(spacing: ValueRow.spacing) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: ValueRow.tickWidth)
+                    .accessibilityHidden(true)
+                TextField(terms.isEmpty ? "Find in \(property.lowercased())" : "Add another", text: $search)
                     .textFieldStyle(.plain)
                     .focused($isSearching)
                     .onAppear { DispatchQueue.main.async { isSearching = true } }
                     .onChange(of: search) { highlighted = search.isEmpty ? nil : 0 }
-                    .onSubmit { if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]); search = "" } }
+                    // With nothing typed or lit, Return is done.
+                    .onSubmit { if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]) } else if search.isEmpty { close() } }
                     .onKeyPress(.downArrow) { move(1, in: rows) }
                     .onKeyPress(.upArrow) { move(-1, in: rows) }
-                    .onKeyPress(.rightArrow) { fold(highlighted, in: rows, open: true) }
-                    .onKeyPress(.leftArrow) { fold(highlighted, in: rows, open: false) }
-                }
-                .padding(.horizontal, ValueRow.sidePadding)
-                .frame(height: 28)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-                .padding(Self.inset)
+                    // With nothing typed, the last one picked goes.
+                    .onKeyPress(.delete) {
+                        guard search.isEmpty, let last = terms.last else { return .ignored }
+                        remove(last)
+                        return .handled
+                    }
             }
+            .padding(.horizontal, ValueRow.sidePadding)
+            .frame(height: 28)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+            .padding(Self.inset)
             if choices == nil {
-                ProgressView().controlSize(.small).padding(16)
+                ProgressView().controlSize(.small).padding(16).frame(maxWidth: .infinity)
             } else if rows.isEmpty {
-                Text("No matches").foregroundStyle(.secondary).padding(16)
+                Text(search.isEmpty ? "Nothing more to add" : "No matches")
+                    .foregroundStyle(.secondary)
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+                    // The field above has room of its own below it: as much over this as under.
+                    .padding(.top, -Self.inset)
             } else {
                 ScrollViewReader { scroller in
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                                ValueRow(label: row.label, count: row.count, isOn: isOn(row), isQuiet: row.value == nil,
-                                         isHighlighted: highlighted == index, place: row.place,
-                                         isCovered: row.value.map { covered.contains($0.lowercased()) } ?? false,
-                                         depth: row.above.count, hasArrows: isNested,
-                                         unfold: row.unfolds ? { fold(row) } : nil, isUnfolded: unfolded.contains(row.id)) { pick(row) }
+                                ValueRow(label: row.label, count: row.count, isQuiet: row.value == nil,
+                                         isHighlighted: highlighted == index, place: row.place) { pick(row) }
                                     .frame(height: Self.rowHeight)
                                     .lightsWhenPointedAt(index, $highlighted)
                             }
                         }
-                        .padding(.horizontal, Self.inset)
-                        .padding(.top, hasField ? 0 : Self.inset)
-                        .padding(.bottom, Self.inset)
+                        .padding([.horizontal, .bottom], Self.inset)
                     }
-                    .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + (hasField ? 1 : 2) * Self.inset)
-                    .lineWhenScrolled(isShown: hasField)
+                    .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + Self.inset)
+                    .lineWhenScrolled()
                     .onChange(of: highlighted) { _, index in
                         if let index, rows.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(rows[index].id) }
                     }
                 }
             }
-            if model.offersMatchingAll(of: property) {
-                Divider()
-                MatchChoice(isAll: wantsAll || model.matchesAll(of: property)) { all in
-                    wantsAll = all
-                    model.setMatchesAll(all, of: property)
-                }
-            }
         }
-        .frame(width: choices?.nestedCounts == nil ? 260 : 300)
+        .frame(width: 260)
+        // Again as one's taken away, or any turns to all.
         .task(id: model.filterTokens) {
-            guard let found = await model.choices(of: property) else { return }
-            if let counts = found.nestedCounts { arrangeTopics(counts) }
-            choices = updated(found)
+            guard let found = await model.choices(of: property), !Task.isCancelled else { return }
+            highlighted = search.isEmpty ? nil : 0
+            all = self.rows(from: found)
+            choices = found
         }
-        .onAppear { wantsAll = model.matchesAll(of: property) }
     }
 
     private func move(_ step: Int, in rows: [Row]) -> KeyPress.Result {
@@ -668,92 +705,29 @@ private struct PropertyValuesList: View {
         highlighted = highlighted.map { ($0 + step + rows.count) % rows.count } ?? (step > 0 ? 0 : rows.count - 1)
         return .handled
     }
-
-    /// → and ← unfold and fold the topic highlighted, while nothing's typed for them to move in.
-    private func fold(_ index: Int?, in rows: [Row], open: Bool) -> KeyPress.Result {
-        guard search.isEmpty, let index, rows.indices.contains(index), rows[index].unfolds, unfolded.contains(rows[index].id) != open else { return .ignored }
-        fold(rows[index])
-        return .handled
-    }
-}
-
-/// At the foot of a property's values: `Match any all`, the one that applies shaded.
-private struct MatchChoice: View {
-    let isAll: Bool
-    let choose: (Bool) -> Void
-    @FocusState private var focused: String?
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Text("Match").foregroundStyle(.secondary).padding(.trailing, 4)
-            choice("any", isOn: !isAll, help: "Notes with at least one of those ticked") { choose(false) }
-            choice("all", isOn: isAll, help: "Only notes with every one of those ticked") { choose(true) }
-            Spacer(minLength: 0)
-        }
-        .font(.caption)
-        // In line with the tick boxes (drawn a point inside their width).
-        .padding(.leading, PropertyValuesList.inset + ValueRow.sidePadding + 1)
-        .frame(height: 30)
-    }
-
-    private func choice(_ label: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .underline(focused == label)
-                .foregroundStyle(isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                .padding(.horizontal, 7)
-                .frame(height: 18)
-                .background(Color.primary.opacity(isOn ? 0.09 : 0), in: ChipShape.filter)
-                .contentShape(ChipShape.filter)
-        }
-        .buttonStyle(.plain)
-        // Reached by the keyboard, underlined: the system's ring is as big as the choice.
-        .focusEffectDisabled()
-        .focused($focused, equals: label)
-        .help(help)
-        .accessibilityLabel("Match " + label)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-    }
 }
 
 private struct ValueRow: View {
     let label: String
     let count: Int
-    let isOn: Bool
     let isQuiet: Bool
     let isHighlighted: Bool
-    /// What a topic is part of, where it's found by name.
+    /// The tag it's part of, in grey.
     var place: String?
-    /// Found already by a topic ticked that it's nested in: a paler tick.
-    var isCovered = false
-    /// How deep a topic is nested, and its arrow, if others are nested in it.
-    var depth = 0
-    var hasArrows = false
-    var unfold: (() -> Void)?
-    var isUnfolded = false
     let action: () -> Void
 
-    static let arrowWidth: CGFloat = 16
-    static let indent: CGFloat = 16
     static let sidePadding: CGFloat = 8
     static let tickWidth: CGFloat = 15
     static let spacing: CGFloat = 6
 
     var body: some View {
         let isLit = isHighlighted
-        let arrowRoom = hasArrows ? CGFloat(depth) * Self.indent + Self.arrowWidth : 0
         Button(action: action) {
             HStack(spacing: Self.spacing) {
-                Image(systemName: isOn || isCovered ? "checkmark.square.fill" : "square")
-                    .font(.system(size: 13))
-                    .foregroundStyle(isLit ? AnyShapeStyle(.white) : isOn ? AnyShapeStyle(Color.accentColor)
-                                     : isCovered ? AnyShapeStyle(Color.accentColor.opacity(0.4)) : AnyShapeStyle(.tertiary))
-                    .frame(width: Self.tickWidth)
-                    .padding(.leading, arrowRoom)
                 Text(label)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .foregroundStyle(isLit ? AnyShapeStyle(.white) : isQuiet || (count == 0 && !isOn) ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                    .foregroundStyle(isLit ? AnyShapeStyle(.white) : isQuiet ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
                 if let place {
                     Text(place)
                         .font(.caption)
@@ -769,30 +743,65 @@ private struct ValueRow: View {
             }
             .padding(.horizontal, Self.sidePadding)
             .frame(maxHeight: .infinity)
-            .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .background(isLit ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: PropertyValuesList.cornerRadius, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
-        .accessibilityValue(isCovered && !isOn ? "Included" : "")
-        // Over the row's own button, so a click on it only unfolds.
-        .overlay(alignment: .leading) {
-            if hasArrows, let unfold {
-                Button(action: unfold) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .rotationEffect(.degrees(isUnfolded ? 90 : 0))
-                        .foregroundStyle(isLit ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-                        .frame(width: Self.arrowWidth + 4)
-                        .frame(maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.leading, Self.sidePadding - 4 + CGFloat(depth) * Self.indent)
-                .accessibilityLabel((isUnfolded ? "Fold " : "Unfold ") + label)
-            }
+    }
+}
+
+/// One that's picked, at the top of the pop-out, as a note's tags are in theirs.
+private struct PickedValue: View {
+    let label: String
+    let remove: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text(label)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .raisedInChip()
+                .padding(.leading, chipInset(8))
+            ChipRemove(help: "Remove", action: remove)
+                .accessibilityLabel("Remove \(label)")
         }
+        .font(.callout)
+        .foregroundStyle(Color.accentColor)
+        .frame(height: FilterChip.height)
+        .background { FilterFace(isLit: isHovering) }
+        .onHover { isHovering = $0 }
+    }
+}
+
+/// `Match any all`, under what's picked, the one that applies shaded.
+private struct MatchChoice: View {
+    let isAll: Bool
+    let choose: (Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text("Match").foregroundStyle(.secondary)
+            choice("any", isOn: !isAll, help: "Notes with at least one of these") { choose(false) }
+            choice("all", isOn: isAll, help: "Only notes with every one of these") { choose(true) }
+        }
+        .font(.callout)
+    }
+
+    private func choice(_ label: String, isOn: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
+                .foregroundStyle(isOn ? .primary : .secondary)
+                .padding(.horizontal, 5)
+                .frame(height: FilterChip.height)
+                .background(Color.primary.opacity(isOn ? 0.09 : 0), in: ChipShape.filter)
+                .contentShape(ChipShape.filter)
+        }
+        .buttonStyle(.plain)
+        .focusEffectDisabled()
+        .help(help)
+        .accessibilityLabel("Match " + label)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -830,7 +839,7 @@ struct FilterOptionsButton: View {
         let choose = NSMenu()
         for property in facets.properties where FilterText.canWrite(property: property.name) && property.values.contains(where: { $0.count > 1 }) {
             let isShown = offered.contains { $0.caseInsensitiveCompare(property.name) == .orderedSame }
-            let item = BlockMenuItem(PropertyPill.name(property.name)) { model.setOffered(property.name, !isShown) }
+            let item = BlockMenuItem(PropertyFilter.name(property.name)) { model.setOffered(property.name, !isShown) }
             item.state = isShown ? .on : .off
             choose.addItem(item)
         }
