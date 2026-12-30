@@ -1442,8 +1442,8 @@ struct BarMenu: View {
     }
 }
 
-/// An invisible pull-down button (`NSPopUpButton`) over a bar button's face, its menu made
-/// afresh each time it opens.
+/// An invisible pull-down button (`NSPopUpButton`) over a bar button's face, its menu
+/// filled afresh each time it opens.
 @available(macOS 26, *)
 private struct GlassPullDown: NSViewRepresentable {
     let title: String
@@ -1459,6 +1459,7 @@ private struct GlassPullDown: NSViewRepresentable {
         button.setAccessibilityLabel(title)
         (button.cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
         button.focusRingType = .none
+        button.setUpMenu()
         return button
     }
 
@@ -1466,18 +1467,11 @@ private struct GlassPullDown: NSViewRepresentable {
         button.makeMenu = menu
         button.toolTip = help
         button.preferredEdge = .minY
-        // Not while it's open: SwiftUI updates the view then (the hover ends as the menu
-        // opens), and a menu swapped under an open pull-down shows its empty first row.
-        if !button.isMenuOpen { button.refreshMenu() }
     }
 
     final class Button: NSPopUpButton, NSMenuDelegate {
         var makeMenu: () -> NSMenu = { NSMenu() }
         private let moveGuard = WindowMoveGuard.Tracker()
-        private(set) var isMenuOpen = false
-
-        func menuWillOpen(_ menu: NSMenu) { isMenuOpen = true }
-        func menuDidClose(_ menu: NSMenu) { isMenuOpen = false }
 
         // In the title bar's area the window would take the click and move itself.
         override var mouseDownCanMoveWindow: Bool { false }
@@ -1495,24 +1489,49 @@ private struct GlassPullDown: NSViewRepresentable {
 
         /// A pull-down shows its first item as the button and leaves it out of the menu: an
         /// empty one goes there (the face is drawn beneath), and the real items after it.
-        func refreshMenu() {
-            let menu = makeMenu()
-            let face = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-            menu.insertItem(face, at: 0)
+        ///
+        /// The button keeps this one menu for good, and only what's after the empty item
+        /// changes. AppKit hides that item only while the menu is the button's: give the button
+        /// another as this one opens, and this one opens with an empty first row.
+        func setUpMenu() {
+            let menu = NSMenu()
+            menu.addItem(NSMenuItem(title: "", action: nil, keyEquivalent: ""))
             menu.delegate = self
             self.menu = menu
         }
 
-        // Made afresh as it opens, so ticks (the sort, Show Markdown) are current.
+        /// Filled as it's pressed, so ticks (the sort, Show Markdown) are current. Not left to
+        /// `menuNeedsUpdate`: a click doesn't open a pull-down with only the empty item in it.
+        private func fillMenu() {
+            guard let menu else { return }
+            let made = makeMenu()
+            menu.autoenablesItems = made.autoenablesItems
+            while menu.numberOfItems > 1 { menu.removeItem(at: menu.numberOfItems - 1) }
+            let items = made.items
+            made.removeAllItems()
+            items.forEach(menu.addItem)
+        }
+
         override func mouseDown(with event: NSEvent) {
-            refreshMenu()
+            fillMenu()
             super.mouseDown(with: event)
         }
 
+        // From the keyboard.
+        override func performClick(_ sender: Any?) {
+            fillMenu()
+            super.performClick(sender)
+        }
+
         override func accessibilityPerformPress() -> Bool {
-            refreshMenu()
+            fillMenu()
             return super.accessibilityPerformPress()
         }
+
+        // Its shortcuts are the menu bar's, shown here as a reminder. They aren't pressed
+        // here, where the items are from the last time it opened.
+        func menuHasKeyEquivalent(_ menu: NSMenu, for event: NSEvent, target: AutoreleasingUnsafeMutablePointer<AnyObject?>,
+                                  action: UnsafeMutablePointer<Selector?>) -> Bool { false }
     }
 }
 
