@@ -62,7 +62,7 @@ struct PaneView: View {
                 if model.marginOverNote == paneID { model.marginOverNote = nil }
             }
             .onAppear { if let shows = readerNotesDecision(pane) { showsReaderNotes = shows } }
-            .onChange(of: readerNotesDecision(pane)) { if let shows = $0 { showsReaderNotes = shows } }
+            .onChange(of: readerNotesDecision(pane)) { _, decision in if let shows = decision { showsReaderNotes = shows } }
             .clipped()
             .background(GeometryReader { geometry in
                 Color.clear
@@ -70,14 +70,14 @@ struct PaneView: View {
                         paneWidth = geometry.size.width
                         model.paneFrames[paneID] = geometry.frame(in: .global)
                     }
-                    .onChange(of: geometry.size.width) { paneWidth = $0 }
-                    .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
+                    .onChange(of: geometry.size.width) { _, width in paneWidth = width }
+                    .onChange(of: geometry.frame(in: .global)) { _, frame in model.paneFrames[paneID] = frame }
                     // Another side in the same place, as when the last session's tabs come back.
-                    .onChange(of: paneID) { model.paneFrames[$0] = geometry.frame(in: .global) }
+                    .onChange(of: paneID) { _, paneID in model.paneFrames[paneID] = geometry.frame(in: .global) }
             })
             .animation(SidePanel.animation, value: showsReaderNotes)
             #if DEBUG
-            .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
+            .onChange(of: showsReaderNotes) { _, shows in Trace.mark("reader notes panel \(shows ? "shown" : "hidden")") }
             #endif
         }
     }

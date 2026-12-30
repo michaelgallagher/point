@@ -50,7 +50,7 @@ struct NoteEditor: View {
             }
             .animation(.smooth(duration: 0.3), value: isReading && reader.atEnd.contains(session.note.id) && model.markReadLabel(session.note.id) != nil)
             .onAppear { session.countsWords = showsWordCount }
-            .onChange(of: showsWordCount) { session.countsWords = $0 }
+            .onChange(of: showsWordCount) { _, shows in session.countsWords = shows }
             .onReceive(session.$frontmatter) { connections.take($0, name: session.note.name) }
         .task {
             await session.load()
@@ -376,7 +376,7 @@ private struct TitleField: View {
                 rest()
                 isEditing = false
             }
-            .onChange(of: isEditing) { editing in
+            .onChange(of: isEditing) { _, editing in
                 if !editing {
                     commit()
                 } else if !isWhole {
@@ -391,7 +391,7 @@ private struct TitleField: View {
                 draft = ""
                 DispatchQueue.main.async { isEditing = true }
             }
-            .onChange(of: shown) { _ in
+            .onChange(of: shown) {
                 if !isEditing { rest() }
             }
             .help("Rename")

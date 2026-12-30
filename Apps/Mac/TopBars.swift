@@ -264,7 +264,7 @@ struct PaneTabBar: View {
         .background(GeometryReader { geometry in
             Color.clear
                 .onAppear { sideResized(geometry.size.width) }
-                .onChange(of: geometry.size.width) { sideResized($0) }
+                .onChange(of: geometry.size.width) { _, width in sideResized(width) }
         })
         // A tab dropped on the bar, past the tabs, goes at the end of this side's tabs.
         .background(TabDropArea { id, _, _ in
@@ -322,10 +322,10 @@ struct PanePath: View {
             .help(note.id)
             .contentTransition(.identity)
             .onAppear { settledWidth = geometry.size.width }
-            .onChange(of: geometry.size.width) { width in
+            .onChange(of: geometry.size.width) { _, width in
                 if !model.isSidebarSliding { settledWidth = width }
             }
-            .onChange(of: model.isSidebarSliding) { sliding in
+            .onChange(of: model.isSidebarSliding) { _, sliding in
                 if !sliding { settledWidth = geometry.size.width }
             }
         }
@@ -591,16 +591,13 @@ struct PaneTabs: View {
                 }
             }
             // The current tab always in view, clear of the fades.
-            // The tab's place is passed in as the value that changed: values the closure reads
-            // from the view are the ones from before the change, which revealed the tab chosen
-            // before this one.
             .onAppear {
                 let position = $position
                 scroll.move = { x in position.wrappedValue.scrollTo(x: x) }
                 scroll.reveal(current(layout), margin: Self.fadeWidth, animated: false)
             }
-            .onChange(of: current(layout)) { scroll.reveal($0, margin: Self.fadeWidth, animated: true) }
-            .onChange(of: geometry.size.width) { _ in scroll.reveal(current(layout), margin: Self.fadeWidth, animated: false) }
+            .onChange(of: current(layout)) { _, place in scroll.reveal(place, margin: Self.fadeWidth, animated: true) }
+            .onChange(of: geometry.size.width) { scroll.reveal(current(layout), margin: Self.fadeWidth, animated: false) }
         }
         .frame(height: Self.height)
     }
@@ -922,7 +919,7 @@ struct PaneTab: View {
             }
             .animation(.easeOut(duration: 0.12), value: isHovering)
             .animation(.easeOut(duration: 0.1), value: isOverClose)
-            .onChange(of: isHovering) { hover($0) }
+            .onChange(of: isHovering) { _, isHovering in hover(isHovering) }
             .allowsHitTesting(false) // Clicks go to the tab's mouse area, below.
             // Clicks, drags, hover and the menu are handled in AppKit: the tabs sit where a
             // title bar would, and there the window takes any drag not claimed first.

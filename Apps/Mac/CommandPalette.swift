@@ -157,7 +157,7 @@ struct CommandPalette: View {
                             Text(query.isEmpty ? "Nothing here" : "Nothing matches").foregroundStyle(.secondary)
                         }
                     }
-                    .onChange(of: highlighted) { offset in
+                    .onChange(of: highlighted) { _, offset in
                         if items.indices.contains(offset) { scroller.scrollTo(items[offset].id) }
                     }
                 }
@@ -184,7 +184,7 @@ struct CommandPalette: View {
             tags = (try? await model.index?.allTags()) ?? []
             refresh()
         }
-        .onChange(of: query) { _ in
+        .onChange(of: query) {
             notice = nil
             refresh()
         }
@@ -193,10 +193,10 @@ struct CommandPalette: View {
             if isBrowsing { refresh(keeping: highlighted) }
         }
         // At launch the palette (or a start page) can appear before the notes have loaded.
-        .onChange(of: model.notes.count) { _ in
+        .onChange(of: model.notes.count) {
             if query.isEmpty { refresh(keeping: isBrowsing ? highlighted : nil) }
         }
-        .onChange(of: model.paletteMode) { _ in
+        .onChange(of: model.paletteMode) {
             guard !isPage else { return }
             query = ""
             chosenScope = nil
@@ -205,17 +205,17 @@ struct CommandPalette: View {
             refresh()
         }
         // ⌃Tab again: the next tab down.
-        .onChange(of: model.paletteCycleRequest) { _ in
+        .onChange(of: model.paletteCycleRequest) {
             if isSwitchingTabs { move(1) }
         }
-        .onChange(of: model.paletteCommitRequest) { _ in
+        .onChange(of: model.paletteCommitRequest) {
             if isSwitchingTabs { run() }
         }
         // Gone to another app with ⌃ down: its release won't be seen, so it can't choose a tab.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             if isSwitchingTabs, model.isHoldingTabSwitch { close() }
         }
-        .onChange(of: model.startPageRequest.count) { _ in
+        .onChange(of: model.startPageRequest.count) {
             // Search Vault or Browse Folders on a start page switches the page itself.
             guard isPage else { return }
             query = ""

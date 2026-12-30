@@ -522,7 +522,7 @@ struct MarginRoom<Page: View>: View {
     var body: some View {
         page(content.isPresent ?? last)
             .onAppear { if let isPresent = content.isPresent { last = isPresent } }
-            .onChange(of: content.isPresent) { if let isPresent = $0 { last = isPresent } }
+            .onChange(of: content.isPresent) { _, isPresent in if let isPresent { last = isPresent } }
     }
 }
 

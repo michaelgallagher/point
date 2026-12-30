@@ -606,7 +606,7 @@ private struct PropertyValuesList: View {
                     .textFieldStyle(.plain)
                     .focused($isSearching)
                     .onAppear { DispatchQueue.main.async { isSearching = true } }
-                    .onChange(of: search) { _ in highlighted = search.isEmpty ? nil : 0 }
+                    .onChange(of: search) { highlighted = search.isEmpty ? nil : 0 }
                     .onSubmit { if let highlighted, rows.indices.contains(highlighted) { pick(rows[highlighted]); search = "" } }
                     .onKeyPress(.downArrow) { move(1, in: rows) }
                     .onKeyPress(.upArrow) { move(-1, in: rows) }
@@ -642,7 +642,7 @@ private struct PropertyValuesList: View {
                     }
                     .frame(height: CGFloat(min(rows.count, Self.mostRows)) * Self.rowHeight + (hasField ? 1 : 2) * Self.inset)
                     .lineWhenScrolled(isShown: hasField)
-                    .onChange(of: highlighted) { index in
+                    .onChange(of: highlighted) { _, index in
                         if let index, rows.indices.contains(index), !MenuPointer.isInUse { scroller.scrollTo(rows[index].id) }
                     }
                 }

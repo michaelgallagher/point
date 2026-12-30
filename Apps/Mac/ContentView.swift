@@ -86,11 +86,11 @@ struct ContentView: View {
                 // button where macOS does. No other toolbar items: an item, even an invisible
                 // one, takes the clicks meant for the bars drawn in that row (the back and forward
                 // arrows sat under one). The sidebar and each side draw their own bars there.
-                .onChange(of: model.searchFocusRequest) { _ in
+                .onChange(of: model.searchFocusRequest) {
                     if !model.showsNoteList { model.showsNoteList = true } // The filter needs the list.
                 }
                 // Shown or hidden by hand, the window widens or narrows instead of the notes.
-                .onChange(of: model.showsNoteList) { _ in
+                .onChange(of: model.showsNoteList) {
                     updateSidebar(resizingWindow: !model.lastToggleWasAutomatic)
                 }
             }
@@ -256,7 +256,7 @@ private struct NoteList: View {
         browser
             .overlay(alignment: .top) { topControls }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
-        .onChange(of: model.searchFocusRequest) { _ in DispatchQueue.main.async { searchFocused = true } }
+        .onChange(of: model.searchFocusRequest) { DispatchQueue.main.async { searchFocused = true } }
         .onChange(of: searchFocused) { dismissed = false }
         .onAppear(perform: watchEscape)
         .onDisappear {
@@ -1137,7 +1137,7 @@ private struct MoveSheet: View {
         }
         .padding(20)
         .frame(width: 400)
-        .onChange(of: filter) { _ in selection = folders.first }
+        .onChange(of: filter) { selection = folders.first }
     }
 
     private func move() {

@@ -696,7 +696,7 @@ private struct FormatField: View {
             .frame(maxWidth: 200)
             .font(.system(.body, design: .monospaced))
             .onAppear { draft = value }
-            .onChange(of: value) { draft = $0 }
+            .onChange(of: value) { _, value in draft = value }
             .onSubmit { save(draft) }
     }
 }
