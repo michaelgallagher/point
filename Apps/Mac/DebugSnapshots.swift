@@ -570,7 +570,7 @@ enum DebugSnapshots {
                         model.toggleOnlyUnread()
                     } else if action == "scroll" {
                         // The notes list: the scroll view holding the longest table.
-                        func scrollViews(in view: NSView) -> [NSScrollView] {
+                        @MainActor func scrollViews(in view: NSView) -> [NSScrollView] {
                             (view as? NSScrollView).map { [$0] } ?? [] + view.subviews.flatMap(scrollViews)
                         }
                         let views = NSApp.windows.compactMap(\.contentView).flatMap(scrollViews).filter { $0.documentView is NSTableView }
@@ -786,7 +786,7 @@ enum DebugSnapshots {
                 window.makeFirstResponder(view)
                 view.setSelectedRange(NSRange(location: index, length: 0))
                 Trace.mark("type test: scrolled \(clip.bounds.minY) inset \(scrollView.contentInsets.top) header \(view.headerHeight) cursor \(index)")
-                func next(_ keys: [Character]) {
+                @MainActor func next(_ keys: [Character]) {
                     guard let first = keys.first else {
                         for t in 1...8 {
                             DispatchQueue.main.asyncAfter(deadline: .now() + Double(t)) { Trace.mark("type test: +\(t)s \(clip.bounds.minY) header \(view.headerHeight)") }
@@ -861,7 +861,7 @@ enum DebugSnapshots {
             frame.size.width += amount
             window.setFrame(frame, display: true)
         }
-        var steps: [(Double, () -> Void)] = []
+        var steps: [(Double, @MainActor () -> Void)] = []
         var before = -1
         steps.append((2.5, {
             model.window?.setFrame(NSRect(x: 100, y: 100, width: 1100, height: 800), display: true)
@@ -888,8 +888,9 @@ enum DebugSnapshots {
         // The line at the top, through resizes and the sidebar.
         steps.append((1.2, { scroll(toFraction: 0.45) }))
         steps.append((0.5, { before = top() }))
-        for (name, change) in [("narrower", { resize(by: -240) }), ("wider", { resize(by: 240) }),
-                               ("sidebar toggled", { model.showsNoteList.toggle() }), ("sidebar toggled back", { model.showsNoteList.toggle() })] {
+        let changes: [(String, @MainActor () -> Void)] = [("narrower", { resize(by: -240) }), ("wider", { resize(by: 240) }),
+                                                          ("sidebar toggled", { model.showsNoteList.toggle() }), ("sidebar toggled back", { model.showsNoteList.toggle() })]
+        for (name, change) in changes {
             steps.append((0.1, change))
             steps.append((1.0, {
                 let now = top()
@@ -926,9 +927,11 @@ enum DebugSnapshots {
     /// whether the text changed (a checkbox ticked).
     private static func markerClickTestIfAsked(for model: VaultModel) {
         guard let id = UserDefaults.standard.string(forKey: "PointMarkerClickTest") else { return }
-        var opened: [String] = []
+        nonisolated(unsafe) var opened: [String] = []
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
-            guard let menu = note.object as? NSMenu else { return }
+            // On the main thread, as menus are.
+            guard let object = note.object as? NSMenu else { return }
+            nonisolated(unsafe) let menu = object
             opened.append(menu.items.map(\.title).joined(separator: "/"))
             RunLoop.main.perform(inModes: [.eventTracking, .default, .modalPanel]) { menu.cancelTrackingWithoutAnimation() }
         }
@@ -940,7 +943,7 @@ enum DebugSnapshots {
             guard let content = model.window?.contentView,
                   let view = scrollViews(in: content).lazy.compactMap({ $0.documentView as? MarkdownTextView }).first,
                   let layoutManager = view.layoutManager, let window = view.window else { return }
-            func click(_ point: NSPoint, command: Bool) {
+            @MainActor func click(_ point: NSPoint, command: Bool) {
                 let location = view.convert(point, to: nil)
                 if let event = NSEvent.mouseEvent(with: .leftMouseDown, location: location, modifierFlags: command ? .command : [],
                                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -1006,7 +1009,7 @@ enum DebugSnapshots {
             guard fields.indices.contains(index) else { return }
             shot(1)
             // A click on the field, through the window, as a person's would go.
-            func click(at point: NSPoint) {
+            @MainActor func click(at point: NSPoint) {
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
@@ -1143,7 +1146,7 @@ enum DebugSnapshots {
                 if UserDefaults.standard.bool(forKey: "PointFrameProbe") {
                     FrameLog.shared.probe = {
                         guard let window = model.window, let content = window.contentView else { return "" }
-                        func place(_ view: NSView?) -> String {
+                        @MainActor func place(_ view: NSView?) -> String {
                             guard let view, view.window != nil else { return "-" }
                             let frame = view.convert(view.bounds, to: nil)
                             return "\(Int(frame.minX))+\(Int(frame.width))"
@@ -1159,7 +1162,7 @@ enum DebugSnapshots {
                     }
                 }
                 // How many views each part of the window has: the window's layout visits them all.
-                func count(_ view: NSView) -> Int { 1 + view.subviews.reduce(0) { $0 + count($1) } }
+                @MainActor func count(_ view: NSView) -> Int { 1 + view.subviews.reduce(0) { $0 + count($1) } }
                 if let split = model.sidebarSplit.isViewLoaded ? model.sidebarSplit.splitView : nil {
                     Trace.mark("views: window \(model.window?.contentView?.superview.map(count) ?? 0), sidebar \(split.arrangedSubviews.first.map(count) ?? 0), notes \(split.arrangedSubviews.last.map(count) ?? 0), tree \(views(of: NSOutlineView.self, in: split).first.map(count) ?? 0)")
                 }
@@ -1327,10 +1330,10 @@ enum DebugSnapshots {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 // As AppKit does after a click on a row (synthetic clicks don't reach SwiftUI's rows).
-                (tree as? NSTableView)?.selectRowIndexes([7], byExtendingSelection: false)
+                tree.selectRowIndexes([7], byExtendingSelection: false)
                 for delay in [0.05, 0.3, 0.8, 1.5] {
                     DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                        Trace.mark("tree test: after tree click +\(delay): first responder \(describe(model.window?.firstResponder)) tree selected row \((tree as? NSTableView)?.selectedRow ?? -9) place \(model.place.key)")
+                        Trace.mark("tree test: after tree click +\(delay): first responder \(describe(model.window?.firstResponder)) tree selected row \(tree.selectedRow) place \(model.place.key)")
                     }
                 }
             }
@@ -1358,7 +1361,7 @@ enum DebugSnapshots {
                 }
             }
         }
-        var steps: [() -> Void] = []
+        var steps: [@MainActor () -> Void] = []
         var a = "", b = ""
         steps.append {
             // Start from one side, with a fresh tab.
@@ -1514,7 +1517,7 @@ enum DebugSnapshots {
     private static func readerAddIfAsked() {
         guard let words = UserDefaults.standard.string(forKey: "PointReaderAddTest") else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            func find(_ view: NSView) -> MarkdownTextView? {
+            @MainActor func find(_ view: NSView) -> MarkdownTextView? {
                 if let text = view as? MarkdownTextView, text.isReading { return text }
                 for sub in view.subviews { if let found = find(sub) { return found } }
                 return nil
@@ -2509,10 +2512,6 @@ final class FrameLog: NSObject {
     case "submit": // ⌘↩, as the field gets it.
         if let window = model.window, let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: rest == "command" ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                                   windowNumber: window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { NSApp.postEvent(event, atStart: false) }
-    case "popover": // A picture of the open popover, to the file named.
-        if let popover = NSApp.windows.first(where: { String(describing: Swift.type(of: $0)).contains("Popover") && $0.isVisible }) {
-            DebugSnapshots.save(popover, to: URL(fileURLWithPath: rest))
-        } else { Trace.mark("no popover open") }
     case "key":
         let characters = ["tab": "\t", "return": "\r", "escape": "\u{1b}", "x": "x"][rest] ?? ""
         let codes: [String: UInt16] = ["tab": 48, "left": 123, "right": 124, "return": 36, "escape": 53, "x": 7]

@@ -762,7 +762,7 @@ struct SidebarTable: NSViewRepresentable {
             // The letters down the side of People are in the scroll bar's place.
             if lettersChanged { table.enclosingScrollView?.hasVerticalScroller = !cellInputs.showsLetters }
             shownCellInputs = cellInputs
-            var newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
+            let newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
             // How many notes show is in the column's top bar, under its name.
             if parent.content == .notes {
                 let count = newRows.count { if case .note = $0 { true } else if case .trashed = $0 { true } else { false } }
@@ -2507,7 +2507,7 @@ struct SidebarNoteRow: View {
                             .offset(y: LightLook.now.isOneShape ? PaneTab.titleRaise : 0))
                         // Centred on the title's capitals, not sharing its baseline: on the
                         // baseline, the smaller text and its shading sat low.
-                        .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + Self.listLabelLift }
+                        .alignmentGuide(.firstTextBaseline) { [lift = Self.listLabelLift] in $0[.firstTextBaseline] + lift }
                         .help("A list")
                 }
                 // Before the date, so the dates stay lined up.

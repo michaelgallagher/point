@@ -62,7 +62,7 @@ enum ScrollFeel {
         let gap = wheel && !UserDefaults.standard.bool(forKey: "PointScrollSmooth") ? 1.0 / 20 : 1.0 / 120
         Trace.mark("scroll feel: \(wheel ? "wheel" : "trackpad"), \(steps.count) events, from \(startY)")
         // Posted off the main thread at a steady rate, as the hardware sends them.
-        DispatchQueue.global(qos: .userInteractive).async {
+        DispatchQueue.global(qos: .userInteractive).async { [steps] in
             var next = CACurrentMediaTime()
             for step in steps {
                 let event = CGEvent(scrollWheelEvent2Source: nil, units: wheel && !UserDefaults.standard.bool(forKey: "PointScrollSmooth") ? .line : .pixel, wheelCount: 1, wheel1: step.0, wheel2: 0, wheel3: 0)
@@ -78,7 +78,8 @@ enum ScrollFeel {
                 event?.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(windowNumber))
                 
                 if let event, let nsEvent = NSEvent(cgEvent: event) {
-                    nonisolated(unsafe) let posted = nsEvent, target = scrollView
+                    nonisolated(unsafe) let posted = nsEvent
+                    let target = scrollView
                     // To the view under the pointer, as the window's hit test sends it: the
                     // text, or with `-PointScrollOverList YES`, a list block's table.
                     DispatchQueue.main.async { MainActor.assumeIsolated { receiver(in: target).scrollWheel(with: posted) } }
@@ -136,7 +137,7 @@ enum ScrollFeel {
             CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
         }
 
-        @objc func tick(_ link: CADisplayLink) {
+        @MainActor @objc func tick(_ link: CADisplayLink) {
             frames.append((link.timestamp, clip.bounds.minY))
         }
     }

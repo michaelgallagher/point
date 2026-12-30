@@ -374,7 +374,7 @@ public struct ListCondition: Equatable, Sendable, Hashable {
         }
         guard let (range, op) = best else { return nil }
         let subject = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
-        var value = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
+        let value = String(text[range.upperBound...]).trimmingCharacters(in: .whitespaces)
         guard !subject.isEmpty, !op.takesValue || !value.isEmpty else { return nil }
         self.init(subject, op, value)
         switch op {

@@ -178,7 +178,7 @@ struct PropertyChipsRow: View {
     }
 
     /// A property's name in a sentence: `date read` as "Date read".
-    static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
+    nonisolated static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
     private func press(_ key: ChipKeys.Key, among ids: [String], shown: PropertyChips, offered: [TopicSuggestion], named: [String], order: [String]) {
         guard let focused, let index = ids.firstIndex(of: focused) else { return self.focused = nil }

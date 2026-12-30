@@ -110,10 +110,10 @@ struct ListTable: NSViewRepresentable {
     }
 
     static let titleID = "title"
-    static let headerHeight: CGFloat = 28
+    nonisolated static let headerHeight: CGFloat = 28
     /// A row's height when it's one line, with the space between rows.
-    static let rowHeight: CGFloat = 20
-    static let rowGap: CGFloat = 4
+    nonisolated static let rowHeight: CGFloat = 20
+    nonisolated static let rowGap: CGFloat = 4
     static let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
 
     func makeNSView(context: Context) -> NSScrollView {

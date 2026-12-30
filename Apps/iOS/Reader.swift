@@ -75,7 +75,7 @@ struct ReaderSettings: Codable, Equatable {
 
     /// The type for reading: the body at the chosen size, lines as far apart as chosen,
     /// headings a little smaller against it than when writing.
-    var typography: Typography {
+    @MainActor var typography: Typography {
         var typography = PhoneTextView.standardTypography
         typography.bodySize = size
         typography.lineHeight = lineHeight

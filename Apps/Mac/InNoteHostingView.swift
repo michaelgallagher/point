@@ -12,16 +12,14 @@ final class InNoteHostingView<Content: View>: NSHostingView<Content> {
     override var undoManager: UndoManager? { window?.undoManager }
 
     override func willChangeValue(forKey key: String) {
-        guard !Self.ignores(key) else { return }
+        guard !isSafeArea(key) else { return }
         super.willChangeValue(forKey: key)
     }
 
     override func didChangeValue(forKey key: String) {
-        guard !Self.ignores(key) else { return }
+        guard !isSafeArea(key) else { return }
         super.didChangeValue(forKey: key)
     }
-
-    private static func ignores(_ key: String) -> Bool {
-        key.hasPrefix("safeArea")
-    }
 }
+
+private func isSafeArea(_ key: String) -> Bool { key.hasPrefix("safeArea") }

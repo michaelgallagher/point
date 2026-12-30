@@ -59,7 +59,7 @@ public enum VaultScanner {
                 }
                 continue
             }
-            guard var (fileName, isDownloaded) = noteFileName(name) else {
+            guard let (fileName, isInPlace) = noteFileName(name) else {
                 if let (imageName, isDownloaded) = imageFileName(name) {
                     let path = (url.pathComponents.suffix(enumerator.level).dropLast() + [imageName]).joined(separator: "/")
                     images.append(VaultImage(path: path, url: url.deletingLastPathComponent().appendingPathComponent(imageName),
@@ -68,7 +68,7 @@ public enum VaultScanner {
                 continue
             }
 
-            if isDownloaded, isNotDownloaded(values) { isDownloaded = false }
+            let isDownloaded = isInPlace && !isNotDownloaded(values)
             let fileURL = url.deletingLastPathComponent().appendingPathComponent(fileName)
             // The enumerator may spell paths differently from `root` (for example /var versus
             // /private/var), so take the relative path from its depth, not by trimming a prefix.

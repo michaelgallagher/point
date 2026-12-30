@@ -330,7 +330,7 @@ private struct TitleField: View {
                     // (Only for its baseline: the title's first line, however many it has.)
                     Text(verbatim: " ").font(font).hidden().accessibilityHidden(true)
                     TitleBookmark(store: model.store, note: note.id, isOffered: isHovering && model.store.unwrittenPage(of: note.id) == nil)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+                        .alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle }
                 }
                 .padding(.trailing, TitleBookmark.trailing)
             }
@@ -347,7 +347,7 @@ private struct TitleField: View {
                 .overlay(alignment: .topLeading) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(draft.isEmpty ? "Title" : draft).font(font).lineLimit(1).hidden().accessibilityHidden(true)
-                        arrow.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+                        arrow.alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle }
                         Spacer(minLength: 0)
                     }
                 }
@@ -440,7 +440,7 @@ struct NoteHeaderHost: View {
     }
 
     /// Where things are in the header, from its top.
-    static let space = "noteHeader"
+    nonisolated static let space = "noteHeader"
 }
 
 /// Moves the text down or up as the header grows or shrinks, in step with the header's own

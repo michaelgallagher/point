@@ -258,7 +258,6 @@ extension MarkdownTextView {
     func moveOutOfCell(_ cell: TableCellView, _ direction: CellExit) {
         guard let grid = cell.grid else { return }
         let rows = grid.cells
-        let text = string as NSString
         /// Just before the table (the end of the line above), or just after (the start of the
         /// line below).
         func leave(below: Bool) {

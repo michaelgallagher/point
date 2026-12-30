@@ -18,7 +18,7 @@ struct TagPage: View {
     private var scale: CGFloat { model.textScale }
 
     /// Where its tables are measured from, to be held in sight as it scrolls.
-    static let space = "tagPage"
+    nonisolated static let space = "tagPage"
 
     var body: some View {
         let content = store.notes(taggedWith: tag), children = store.topicTree.children(of: tag)

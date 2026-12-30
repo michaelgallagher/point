@@ -1233,7 +1233,7 @@ private struct PaletteField: NSViewRepresentable {
         /// ⌘1 to ⌘4, taken while the field is being typed in, in the key window.
         func watchScopeKeys() {
             // On the main thread, as every local monitor is.
-            nonisolated(unsafe) weak var coordinator = self
+            nonisolated(unsafe) weak let coordinator = self
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
                       let key = event.charactersIgnoringModifiers?.lowercased(), ["1", "2", "3", "4", "k"].contains(key)
