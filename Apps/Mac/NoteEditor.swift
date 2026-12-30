@@ -252,7 +252,6 @@ private struct NoteHeader: View {
                     .frame(maxWidth: .infinity)
             }
             if shownFrontmatter == nil || model.showsMarkdown(inPane: paneID) {
-                BookmarkReadout(store: model.store, note: session.note.id, standalone: true)
                 if subject == nil { RelatedReadout(connections: model.connections(for: session.note), model: model, paneID: paneID, standalone: true) }
             }
             // After all that's about the note itself, and apart from it: its filters are the table's.
@@ -302,6 +301,8 @@ private struct TitleField: View {
     /// Reading: the title's size before text scaling, and its face.
     var size: Double?
     var isSerif = false
+    /// Whether the pointer's on the title's row, which offers a bookmark.
+    @State private var isHovering = false
     @State private var draft = ""
     /// Whether what's in the field is the whole title, or an edit of it, not the title as shown.
     @State private var isWhole = false
@@ -316,7 +317,28 @@ private struct TitleField: View {
         .system(size: (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale, weight: .semibold, design: isSerif ? .serif : .default)
     }
 
+    /// How far a small symbol's middle is above the title's baseline, to be in the middle of its
+    /// first line.
+    private var middle: CGFloat { (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale * 0.34 }
+
     var body: some View {
+        // The bookmark's room is always kept, so bookmarking a note moves nothing.
+        titleAndArrow
+            .padding(.trailing, TitleBookmark.room)
+            .overlay(alignment: .topTrailing) {
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    // (Only for its baseline: the title's first line, however many it has.)
+                    Text(verbatim: " ").font(font).hidden().accessibilityHidden(true)
+                    TitleBookmark(store: model.store, note: note.id, isOffered: isHovering && model.store.unwrittenPage(of: note.id) == nil)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+                }
+                .padding(.trailing, TitleBookmark.trailing)
+            }
+            .contentShape(Rectangle())
+            .onHover { isHovering = $0 }
+    }
+
+    @ViewBuilder private var titleAndArrow: some View {
         if let arrow {
             // Its room is always kept, at the title's end; where it goes in that is by the title's
             // own width, drawn again unseen, as a field takes all there is.
@@ -325,7 +347,7 @@ private struct TitleField: View {
                 .overlay(alignment: .topLeading) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(draft.isEmpty ? "Title" : draft).font(font).lineLimit(1).hidden().accessibilityHidden(true)
-                        arrow.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + (size ?? LightLook.now.titleSize(in: model.store)) * model.textScale * 0.34 }
+                        arrow.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
                         Spacer(minLength: 0)
                     }
                 }
