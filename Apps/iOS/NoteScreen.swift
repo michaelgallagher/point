@@ -222,7 +222,7 @@ struct NoteScreen: View {
                 // Left: its title taken, saved, then (if it has no title) named from its first
                 // line, or removed if it's still empty.
                 session.commitTitle()
-                guard session.save() else { return }
+                guard session.save(leaving: true) else { return }
                 store.finishUntitled(session.note.id)
             }
     }
@@ -395,6 +395,8 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     private var onDisk: String?
     private var pendingSave: Task<Void, Never>?
+    /// The text before the first edit whose `updated` date waits until the note's left.
+    private var textBeforeUndatedEdit: String?
     private let showsTimings = UserDefaults.standard.bool(forKey: "SpikeTypeTest")
     private var openedTimings = ""
 
@@ -858,11 +860,40 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         let load = textView.load(text)
         if isReading { minutesToRead = Reading.minutes(toRead: text) }
         onDisk = text
+        textBeforeUndatedEdit = nil
         noteWebImages(in: text)
         noteFrontmatter(of: text)
         // Made from a list it isn't in yet: what it needs.
         if firstOpen, let needs = store.takeListNotice(for: note.id) { notice = needs }
         #if DEBUG
+        // `-PhoneTypeText "words"` types that at the end of the note, as the keyboard would, and
+        // `-PhoneUndoAfter YES` then types more once it's saved, undoes
+        // it all, redoes it, logging both, and leaves the note.
+        if firstOpen, let typed = UserDefaults.standard.string(forKey: "PhoneTypeText") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak textView] in
+                guard let textView else { return }
+                textView.becomeFirstResponder()
+                textView.selectedRange = NSRange(location: (textView.text as NSString).length, length: 0)
+                guard UserDefaults.standard.bool(forKey: "PhoneUndoAfter") else { return typed.forEach { textView.insertText(String($0)) } }
+                // (Characters inserted one by one from code aren't kept for undo.)
+                if let end = textView.textRange(from: textView.endOfDocument, to: textView.endOfDocument) { textView.replace(end, withText: typed) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    if let end = textView.textRange(from: textView.endOfDocument, to: textView.endOfDocument) { textView.replace(end, withText: " And more.") }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    // Every step there is, then as many redone.
+                    var steps = 0
+                    while textView.undoManager?.canUndo == true, steps < 20 { textView.undoManager?.undo(); steps += 1 }
+                    PhoneVault.log("undid \(steps) steps, to: \(textView.text ?? "")")
+                    for _ in 0..<steps { textView.undoManager?.redo() }
+                    PhoneVault.log("redone, to: \(textView.text ?? "")")
+                    // Then back to the list, as the note's left.
+                    var next: UIResponder? = textView
+                    while let responder = next, !(responder is UINavigationController) { next = responder.next }
+                    (next as? UINavigationController)?.popViewController(animated: false)
+                }
+            }
+        }
         if firstOpen, let step = UserDefaults.standard.string(forKey: "PhoneEditList") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.debugEditList(step) }
         }
@@ -1318,6 +1349,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                 // matches, so they go to a copy.
                 expecting = onDisk
             }
+            spliced = UpdatedStamp.stamped(spliced, saved: expecting)
             let outcome = try NoteWriter.write(spliced, to: note.url, expecting: expecting, ifChanged: .saveCopy)
             notesBase = ReaderNotes.notes(in: spliced)
             saveProblem = nil
@@ -1435,7 +1467,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                 notice = "This note was changed on another device, so it’s been read again. Try that again."
                 return false
             }
-            guard let changed = change(disk), changed != disk else { return false }
+            guard let changed = change(disk).map({ UpdatedStamp.stamped($0, saved: disk) }), changed != disk else { return false }
             let outcome = try NoteWriter.write(changed, to: note.url, expecting: disk, ifChanged: .saveCopy)
             saveProblem = nil
             if case .savedAsConflictCopy(let copy) = outcome { continueInCopy(copy) }
@@ -1561,10 +1593,25 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     /// Saves unsaved edits, and says whether they're safely stored (or there were none). Changed
     /// elsewhere meanwhile, the edits go to a conflict copy beside the note, as on the Mac.
+    ///
+    /// Its `updated` date, if it has one, says so too, as on the Mac. An empty one is filled in
+    /// only on `leaving`: before that, it would take away what there is to undo.
     @discardableResult
-    func save() -> Bool {
+    func save(leaving: Bool = false) -> Bool {
         pendingSave?.cancel()
-        guard let textView, let onDisk, let text = textView.text, text != onDisk else { return true }
+        guard let textView, let onDisk, var text = textView.text else { return true }
+        if let (range, date) = UpdatedStamp.edit(text, saved: onDisk) {
+            if textView.stampUpdated(range, with: date) { text = textView.text }
+            else if textBeforeUndatedEdit == nil { textBeforeUndatedEdit = onDisk }
+        }
+        if leaving, let before = textBeforeUndatedEdit {
+            textBeforeUndatedEdit = nil
+            if let (range, date) = UpdatedStamp.edit(text, saved: before) {
+                textView.fillInUpdated(range, with: date)
+                text = textView.text
+            }
+        }
+        guard text != onDisk else { return true }
         do {
             let outcome = try NoteWriter.write(text, to: note.url, expecting: onDisk, ifChanged: .saveCopy)
             self.onDisk = text

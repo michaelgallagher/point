@@ -523,6 +523,36 @@ public final class PhoneTextView: UITextView {
     }
 }
 
+extension PhoneTextView {
+    /// Brings the note's `updated` date up to now, as part of saving an edit, without it being
+    /// something to undo. It goes through the text system: put straight in the text, UIKit forgets
+    /// everything there was to undo. Only for a date as long as the one there, as each step to
+    /// undo is kept as a place in the text, and what's below would move. False if it's left:
+    /// another length (`fillInUpdated`, on leaving), or an accent or the like half typed.
+    public func stampUpdated(_ range: NSRange, with date: String) -> Bool {
+        guard markedTextRange == nil, (date as NSString).length == range.length,
+              let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length), let place = textRange(from: start, to: end) else { return false }
+        let old = selectedRange
+        isAdjustingSelection = true
+        undoManager?.disableUndoRegistration()
+        replace(place, withText: date)
+        undoManager?.enableUndoRegistration()
+        restylePending()
+        isAdjustingSelection = false
+        cursor = old.location
+        if selectedRange != old { selectedRange = old }
+        return true
+    }
+
+    /// Fills in an `updated` date of another length, as the note is left: what there was to undo
+    /// is let go, as its places in the text are no longer right.
+    public func fillInUpdated(_ range: NSRange, with date: String) {
+        applyAboveBody(range, with: date)
+        undoManager?.removeAllActions()
+    }
+}
+
 extension PhoneTextView: UITextViewDelegate {
     /// Keeps edits out of the frontmatter, and has Return continue lists and quotes.
     public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
