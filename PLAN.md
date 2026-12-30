@@ -48,7 +48,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
 
-**To decide, soon:** the paid developer account. On the free one, the iPhone build of 30 December stops opening on 2 January, at about 10pm: installing again doesn't move the date while the signing profile is the same. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
+**To decide, soon:** the paid developer account. On the free one, the iPhone build of 30 December stops opening on 6 January, at about 4:25pm. Installing again only moves the date with a new signing profile: move Point's own out of `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, then do a clean build with `-allowProvisioningUpdates`. The paid one ends the 7-day builds, and brings the share sheet, Siri and controls.
 
 **Keeping the vault safe:** the Mac app copies the whole vault once a day while it's open, and keeps the last 14, in its own storage (Settings › Sidebar › Daily copies). `scripts/vault-snapshot.sh take`, by hand, before anything that changes many notes. There's no Time Machine backup, so these are the only copies outside iCloud, and they're on the same Mac: an external disk would be better still. Obsidian stays installed as the fallback.
 
