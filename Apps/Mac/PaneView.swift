@@ -410,7 +410,7 @@ struct ImageViewer: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Rename image").font(.headline)
                 TextField("Name", text: $newName)
-                    .frame(width: 320)
+                    .frame(idealWidth: 320, maxWidth: .infinity)
                     .onSubmit(rename)
                 Text(showing.map { $0.isEmpty ? "No note shows it." : "Its embeds in \($0.count == 1 ? "1 note" : "\($0.count) notes") are renamed too." } ?? "")
                     .font(.callout)
