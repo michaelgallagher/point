@@ -337,6 +337,12 @@ final class VaultModel: ObservableObject {
         store.forgetSearchHistory()
     }
 
+    /// Copies a wiki link to a note, to paste in another.
+    func copyLink(to note: Note) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString("[[\(LinkResolver.linkText(for: note))]]", forType: .string)
+    }
+
     func showInFinder(_ note: Note) {
         NSWorkspace.shared.activateFileViewerSelecting([note.url])
     }

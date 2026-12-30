@@ -19,6 +19,7 @@ struct ShortcutsSheet: View {
             (.commands([.newList]), "New list"),
             (.commands([.applyTemplate]), "Insert template"),
             (.commands([.newFolder]), "New folder"),
+            (.commands([.copyLink]), "Copy a link to the note"),
             (.commands([.showInFinder]), "Show in Finder"),
         ]),
         ("Finding", [

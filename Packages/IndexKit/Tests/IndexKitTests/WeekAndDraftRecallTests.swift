@@ -20,6 +20,13 @@ struct WeekAndDraftRecallTests {
         // A post called a weeknote is a post.
         #expect(week("type: Blog post\nstatus: draft", "2026-12-13 - Weeknote") == nil)
         #expect(week("type: Weekly note", "No day") == nil)
+        // A log is a week's by its name: not a day's, or a review.
+        #expect(week("type: Log", "Weeknote - 2026-12-14")?.week.monday == "2026-12-14")
+        #expect(week("type: log\ndate: 2026-12-21", "weeknote-2026-12-21")?.week.monday == "2026-12-21")
+        #expect(week("type: Log\ndate: 2026-12-14", "2026-12-14") == nil)
+        #expect(week("type: Log", "2026-12-14 - 7-day review") == nil)
+        // Nor is a log a draft, whatever its status.
+        #expect(draft("type: Log\nstatus: draft", "Weeknote - 2026-12-14") == nil)
     }
 
     @Test func weeksBefore() {

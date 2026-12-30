@@ -9,6 +9,9 @@ import Foundation
 public enum WeeklyTodos {
     /// The type a weekly note has, if it has one.
     public static let type = "Weekly note"
+    /// The type of any record of a stretch of time: a day, a week, a review. A weekly note can
+    /// have it instead, and is told from the others by its name.
+    public static let logType = "Log"
     /// How many weekly notes are read, newest first.
     public static let weeksRead = recentWeeks
 
@@ -17,6 +20,14 @@ public enum WeeklyTodos {
     public static func isWeekly(name: String) -> Bool {
         let name = name.lowercased()
         return name.contains("weeknote") || name.contains("weekly note") || name.contains("week note")
+    }
+
+    /// Whether a note is a weekly note, by its type, or by its name if it's a log or has no type
+    /// (a post called "Weeknote" is a post).
+    public static func isWeekly(name: String, type: String) -> Bool {
+        let type = type.trimmingCharacters(in: .whitespaces)
+        if type.isEmpty || type.caseInsensitiveCompare(logType) == .orderedSame { return isWeekly(name: name) }
+        return type.caseInsensitiveCompare(Self.type) == .orderedSame
     }
 
     /// Weekly notes newest first: by the day in their name, else when they were changed.

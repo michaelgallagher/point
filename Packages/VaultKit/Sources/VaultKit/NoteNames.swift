@@ -52,7 +52,7 @@ public enum NoteNames {
     }
 
     /// The types whose names have their day first.
-    public static let datedTypes: Set<String> = ["meeting", "weekly note", "daily note"]
+    public static let datedTypes: Set<String> = ["meeting", "log", "weekly note", "daily note"]
 
     /// A new note's name (without `.md`) for its title and text: the title alone, or with a day
     /// first for a type in `datedTypes` (the day its `date` says, else the day it was made).

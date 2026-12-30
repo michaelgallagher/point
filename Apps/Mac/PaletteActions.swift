@@ -87,10 +87,7 @@ struct PaletteAction {
         }
         actions += [
             PaletteAction(name: "Rename…", symbol: "pencil", perform: .run { model.renaming = note }),
-            PaletteAction(name: "Copy Link", symbol: "link", perform: .run {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("[[\(LinkResolver.linkText(for: note))]]", forType: .string)
-            }),
+            PaletteAction(name: "Copy Link", symbol: "link", perform: .run { model.copyLink(to: note) }),
         ]
         // A link to it in the note being viewed, at its cursor.
         if let viewing = model.selection, viewing != id, EditorSession.editing(viewing) != nil {
