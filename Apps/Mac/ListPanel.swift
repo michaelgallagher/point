@@ -82,8 +82,8 @@ struct ListPanel: View {
         // Further from the note's properties than its filters are from its table.
         .padding(.top, 22)
         .padding(.bottom, 10)
-        .onChange(of: list.query) { _ in shownCount = Self.firstRows }
-        .onChange(of: found) { found in
+        .onChange(of: list.query) { shownCount = Self.firstRows }
+        .onChange(of: found) { _, found in
             if let found { lastIDs = found }
         }
     }
@@ -716,7 +716,7 @@ struct ListBlockEmbed: View {
         .padding(.vertical, Self.insetY)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
-        .onChange(of: found) { found in
+        .onChange(of: found) { _, found in
             if let found { lastIDs = found }
         }
         // Its room is made for a line of filters at first; more lines, and the room grows.

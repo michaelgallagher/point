@@ -48,8 +48,8 @@ import SwiftUI
             }
             .padding(16)
             .frame(width: 320)
-            .onChange(of: radius) { BarEdgeScrollView.edgeBlurRadius = CGFloat($0) }
-            .onChange(of: wash) { BarEdgeScrollView.edgeWashOpacity = CGFloat($0) }
+            .onChange(of: radius) { _, value in BarEdgeScrollView.edgeBlurRadius = CGFloat(value) }
+            .onChange(of: wash) { _, value in BarEdgeScrollView.edgeWashOpacity = CGFloat(value) }
         }
     }
 }

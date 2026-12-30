@@ -17,7 +17,7 @@ final class Connections: ObservableObject {
     @Published private(set) var readoutIsRecall = false
     /// Links and unlinked mentions together.
     var count: Int { backlinks.count + mentions.count }
-    let note: Note
+    private(set) var note: Note
     /// The newest earlier note with the same people (last time), and what's worth seeing again
     /// in it (see `RecallHighlights`): nil by topics, or with no earlier note.
     @Published private(set) var lastTime: LastTime?
@@ -108,6 +108,12 @@ final class Connections: ObservableObject {
         self.model = model
         NotificationCenter.default.addObserver(self, selector: #selector(vaultChanged), name: .pointFilesChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(defaultsChanged), name: UserDefaults.didChangeNotification, object: nil)
+    }
+
+    /// The note was renamed: what's shown stays while it's asked for again.
+    func renamed(to new: Note) {
+        note = new
+        refresh(after: 1.5) // The index follows after the rescan, as below.
     }
 
     @objc private func vaultChanged() {
@@ -522,7 +528,7 @@ struct MarginRoom<Page: View>: View {
     var body: some View {
         page(content.isPresent ?? last)
             .onAppear { if let isPresent = content.isPresent { last = isPresent } }
-            .onChange(of: content.isPresent) { if let isPresent = $0 { last = isPresent } }
+            .onChange(of: content.isPresent) { _, isPresent in if let isPresent { last = isPresent } }
     }
 }
 

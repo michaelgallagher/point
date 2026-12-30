@@ -73,7 +73,7 @@ private struct ShortcutRecorder: View {
                 .foregroundStyle(isRecording ? Color.accentColor : shortcuts.label(for: action) == nil ? .secondary : .primary)
                 .frame(width: 104)
         }
-        .onChange(of: isRecording) { recording in
+        .onChange(of: isRecording) { _, recording in
             if recording { startRecording() } else { stopRecording() }
         }
         // A row can leave the screen while the form scrolls: recording ends with it.

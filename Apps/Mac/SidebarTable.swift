@@ -762,7 +762,7 @@ struct SidebarTable: NSViewRepresentable {
             // The letters down the side of People are in the scroll bar's place.
             if lettersChanged { table.enclosingScrollView?.hasVerticalScroller = !cellInputs.showsLetters }
             shownCellInputs = cellInputs
-            var newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
+            let newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
             // How many notes show is in the column's top bar, under its name.
             if parent.content == .notes {
                 let count = newRows.count { if case .note = $0 { true } else if case .trashed = $0 { true } else { false } }
@@ -965,7 +965,6 @@ struct SidebarTable: NSViewRepresentable {
             let width: CGFloat
             let wraps: Bool
             let density: VaultModel.SidebarDensity
-            var look = LightLook.now
             let dateStyle: VaultModel.ListDateStyle
             let sort: NoteSort
             let listDate: VaultModel.ListDate
@@ -1031,7 +1030,7 @@ struct SidebarTable: NSViewRepresentable {
         private func measuredHeight(ofRow index: Int, in tableView: NSTableView, _ context: HeightContext,
                                     secondLines hasSecondLine: (Note.ID) -> Bool, marked: Set<Note.ID>) -> CGFloat {
             let density = context.density
-            func row(places: Bool) -> CGFloat { context.look.rowHeight(places: places, density: density) }
+            func row(places: Bool) -> CGFloat { LightLook.now.rowHeight(places: places, density: density) }
             switch rows[index] {
             case .dateGroup: return (holdsHeadings ? density.heldHeadingHeight : density.headerHeight) + (dividesAbove(index) ? Self.groupLineRoom : 0)
             case .header(.unplacedTopics): return row(places: false) + 14
@@ -2507,7 +2506,7 @@ struct SidebarNoteRow: View {
                             .offset(y: LightLook.now.isOneShape ? PaneTab.titleRaise : 0))
                         // Centred on the title's capitals, not sharing its baseline: on the
                         // baseline, the smaller text and its shading sat low.
-                        .alignmentGuide(.firstTextBaseline) { $0[.firstTextBaseline] + Self.listLabelLift }
+                        .alignmentGuide(.firstTextBaseline) { [lift = Self.listLabelLift] in $0[.firstTextBaseline] + lift }
                         .help("A list")
                 }
                 // Before the date, so the dates stay lined up.

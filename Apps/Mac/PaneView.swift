@@ -62,7 +62,7 @@ struct PaneView: View {
                 if model.marginOverNote == paneID { model.marginOverNote = nil }
             }
             .onAppear { if let shows = readerNotesDecision(pane) { showsReaderNotes = shows } }
-            .onChange(of: readerNotesDecision(pane)) { if let shows = $0 { showsReaderNotes = shows } }
+            .onChange(of: readerNotesDecision(pane)) { _, decision in if let shows = decision { showsReaderNotes = shows } }
             .clipped()
             .background(GeometryReader { geometry in
                 Color.clear
@@ -70,14 +70,14 @@ struct PaneView: View {
                         paneWidth = geometry.size.width
                         model.paneFrames[paneID] = geometry.frame(in: .global)
                     }
-                    .onChange(of: geometry.size.width) { paneWidth = $0 }
-                    .onChange(of: geometry.frame(in: .global)) { model.paneFrames[paneID] = $0 }
+                    .onChange(of: geometry.size.width) { _, width in paneWidth = width }
+                    .onChange(of: geometry.frame(in: .global)) { _, frame in model.paneFrames[paneID] = frame }
                     // Another side in the same place, as when the last session's tabs come back.
-                    .onChange(of: paneID) { model.paneFrames[$0] = geometry.frame(in: .global) }
+                    .onChange(of: paneID) { _, paneID in model.paneFrames[paneID] = geometry.frame(in: .global) }
             })
             .animation(SidePanel.animation, value: showsReaderNotes)
             #if DEBUG
-            .onChange(of: showsReaderNotes) { Trace.mark("reader notes panel \($0 ? "shown" : "hidden")") }
+            .onChange(of: showsReaderNotes) { _, shows in Trace.mark("reader notes panel \(shows ? "shown" : "hidden")") }
             #endif
         }
     }
@@ -137,7 +137,7 @@ struct PaneView: View {
                         NoteEditor(note: note, model: model, paneID: paneID, tabID: pane.tab.id, offersTemplates: note.id == model.freshNoteID)
                             .environment(\.topBarCover, underBar)
                             .environment(\.isBelowOtherSide, isBelow)
-                            .id(paneID.uuidString + note.id)
+                            .id(paneID.uuidString + model.editorID(of: note.id))
                     } else if let tag = model.shownTag(pane.tab.noteID) {
                         TagPage(model: model, store: model.store, tag: tag, paneID: paneID, underBar: underBar)
                             .id(paneID.uuidString + tag.lowercased())
@@ -410,7 +410,7 @@ struct ImageViewer: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Rename image").font(.headline)
                 TextField("Name", text: $newName)
-                    .frame(width: 320)
+                    .frame(idealWidth: 320, maxWidth: .infinity)
                     .onSubmit(rename)
                 Text(showing.map { $0.isEmpty ? "No note shows it." : "Its embeds in \($0.count == 1 ? "1 note" : "\($0.count) notes") are renamed too." } ?? "")
                     .font(.callout)

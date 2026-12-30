@@ -36,10 +36,6 @@ struct PointApp: App {
             CommandMenu("Debug") {
                 Button("Tune Bar Blur…") { BarBlurTuner.show() }
                 Button("Widths…") { WidthsTuner.show() }
-                Divider()
-                Button("Lightness…") { LightnessTuner.show() }
-                Button("Switch Between the Lighter Look and the One Before") { Lightness.shared.isOn.toggle() }
-                    .keyboardShortcut("l", modifiers: [.control, .option, .command])
             }
             #endif
         }
@@ -80,7 +76,7 @@ struct WindowRoot: View {
                 onAttach: { [weak model] window in model?.window = window },
                 onBecomeKey: { [weak store, weak model] in store?.activeWindow = model }
             ))
-            .onAppear {
+            .onAppear { [store] in
                 model.openWindowHandler = { noteID in openWindow(id: "main", value: TabRequest(noteID: noteID)) }
                 if ClipInbox.shared.handler == nil {
                     ClipInbox.shared.handler = { [weak store] request in store?.clip(request) }
@@ -157,12 +153,12 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .undoRedo) {
             Button((model?.canReopenClosedTab ?? false) ? "Undo Close Tab" : "Undo") {
                 if model?.undo() != true {
-                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                    NSApp.sendAction(NSSelectorFromString("undo:"), to: nil, from: nil)
                 }
             }
             .keyboardShortcut("z")
             Button("Redo") {
-                if model?.redo() != true { NSApp.sendAction(Selector(("redo:")), to: nil, from: nil) }
+                if model?.redo() != true { NSApp.sendAction(NSSelectorFromString("redo:"), to: nil, from: nil) }
             }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
         }

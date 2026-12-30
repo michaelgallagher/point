@@ -19,16 +19,13 @@ public enum LinkUpdater {
     public static func updateLinks(to renamed: Note, newTitle: String, notes: [Note], retitling: (from: String, to: String)? = nil) -> Result {
         let resolver = LinkResolver(notes: notes)
         var result = Result()
-        let needle = renamed.name.lowercased()
-        let encodedNeedle = (renamed.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? renamed.name).lowercased()
-        // A note Point named can be linked to by its title too.
-        let titleNeedle = LinkResolver.isTitledApart(renamed) ? renamed.title.lowercased() : nil
+        let needles = needles(for: renamed)
         for note in notes {
             // The renamed note itself is under its new name now (its links to itself change too).
             let url = note.id == renamed.id ? renamed.url.deletingLastPathComponent().appendingPathComponent(newTitle + ".md") : note.url
             guard let text = try? NoteReader.read(contentsOf: url) else { result.unreadNotes.append(note.id); continue }
             let lowered = text.lowercased()
-            guard lowered.contains(needle) || lowered.contains(encodedNeedle) || (titleNeedle.map { lowered.contains($0) } ?? false) else { continue }
+            guard needles.contains(where: lowered.contains) else { continue }
             guard let rewritten = rewrite(text, in: note.id, renamed: renamed, newTitle: newTitle, resolver: resolver, retitling: retitling) else { continue }
             switch try? NoteWriter.write(rewritten, to: url, expecting: text, ifChanged: .report, keepingDate: true) {
             case .saved?: result.updatedNotes.append(note.id)
@@ -36,6 +33,25 @@ public enum LinkUpdater {
             }
         }
         return result
+    }
+
+    /// What a note linking to `renamed` has in it somewhere, lowercase: a quick look before its
+    /// links are read.
+    private static func needles(for renamed: Note) -> [String] {
+        let encoded = renamed.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? renamed.name
+        // A note Point named can be linked to by its title too.
+        return [renamed.name.lowercased(), encoded.lowercased()] + (LinkResolver.isTitledApart(renamed) ? [renamed.title.lowercased()] : [])
+    }
+
+    /// The links to itself in a note just renamed, now at `url`, done at once rather than with the
+    /// rest of the vault's: it may be open, and typing in it mustn't clash with this.
+    /// `resolver` is for the vault as it was before the rename.
+    public static func updateOwnLinks(of renamed: Note, at url: URL, resolver: LinkResolver, retitling: (from: String, to: String)? = nil) throws {
+        let text = try NoteReader.read(contentsOf: url), lowered = text.lowercased()
+        guard needles(for: renamed).contains(where: lowered.contains),
+              let rewritten = rewrite(text, in: renamed.id, renamed: renamed, newTitle: url.deletingPathExtension().lastPathComponent,
+                                      resolver: resolver, retitling: retitling) else { return }
+        _ = try NoteWriter.write(rewritten, to: url, expecting: text, ifChanged: .report, keepingDate: true)
     }
 
     /// The wikilinks and embeds in a note: where each one's target starts (after `[[`), and the

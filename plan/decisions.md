@@ -45,7 +45,7 @@ Part of [the plan](../PLAN.md).
 - **Templates:** compatible with Obsidian's core Templates plugin. Read the template folder from `.obsidian/templates.json`, and support `{{title}}`, `{{date}}` and `{{time}}`, including custom date formats. New notes and daily notes can start from a template.
 - **Note names:** a new note takes its title from its `title:` property, and its file is named after the title alone, as `a-over-b.md` (22 December 2026; from 6 November names started with the day). Meetings, daily and weekly notes start with their day. Until it has a title, a note is `2026-11-10-untitled-213809.md`, shown as Untitled; when you leave it, its first line becomes its title. Never rename while typing. Existing notes keep their names. Links are written as `[[file|Title]]`. See [Beyond text](structure.md).
 - **Links:** `[[wikilinks]]` everywhere. New links are always wikilinks.
-- **Renames:** update all `[[links]]` to the note across the vault, honouring Obsidian's link-format settings.
+- **Renames:** update all `[[links]]` to the note across the vault, honouring Obsidian's link-format settings. An open note renamed in Point stays open as it is, with its cursor, scroll and unsaved typing (30 December 2026, built, for Mike to try; until then its editor was made again). One moved to another folder, or renamed outside Point, still opens again.
 - **Side by side with Obsidian:** Obsidian edits the same files concurrently. The app watches the vault and reloads externally changed notes without losing your cursor. iCloud conflict versions are surfaced, never silently dropped.
 
 ## Editor

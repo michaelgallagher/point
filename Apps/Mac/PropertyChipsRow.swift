@@ -178,7 +178,7 @@ struct PropertyChipsRow: View {
     }
 
     /// A property's name in a sentence: `date read` as "Date read".
-    static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
+    nonisolated static func said(_ key: String) -> String { key.prefix(1).uppercased() + key.dropFirst() }
 
     private func press(_ key: ChipKeys.Key, among ids: [String], shown: PropertyChips, offered: [TopicSuggestion], named: [String], order: [String]) {
         guard let focused, let index = ids.firstIndex(of: focused) else { return self.focused = nil }
@@ -448,12 +448,11 @@ struct FactView: View {
 
 /// A tag's icon and name, as its pill has them. (Only a tag written in a note's text has a hash.)
 struct TagLabel: View {
-    @ObservedObject private var lightness = Lightness.shared
     let name: String
 
     var body: some View {
         HStack(spacing: 4) {
-            if lightness.look.tags == .pill {
+            if LightLook.now.tags == .pill {
                 Image(systemName: "tag").font(.system(size: 10)).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             Text(name).lineLimit(1).truncationMode(.tail)

@@ -86,11 +86,11 @@ struct ContentView: View {
                 // button where macOS does. No other toolbar items: an item, even an invisible
                 // one, takes the clicks meant for the bars drawn in that row (the back and forward
                 // arrows sat under one). The sidebar and each side draw their own bars there.
-                .onChange(of: model.searchFocusRequest) { _ in
+                .onChange(of: model.searchFocusRequest) {
                     if !model.showsNoteList { model.showsNoteList = true } // The filter needs the list.
                 }
                 // Shown or hidden by hand, the window widens or narrows instead of the notes.
-                .onChange(of: model.showsNoteList) { _ in
+                .onChange(of: model.showsNoteList) {
                     updateSidebar(resizingWindow: !model.lastToggleWasAutomatic)
                 }
             }
@@ -256,7 +256,7 @@ private struct NoteList: View {
         browser
             .overlay(alignment: .top) { topControls }
         // A turn later: the field may only now be appearing (⇧⌘F with the tools away).
-        .onChange(of: model.searchFocusRequest) { _ in DispatchQueue.main.async { searchFocused = true } }
+        .onChange(of: model.searchFocusRequest) { DispatchQueue.main.async { searchFocused = true } }
         .onChange(of: searchFocused) { dismissed = false }
         .onAppear(perform: watchEscape)
         .onDisappear {
@@ -616,7 +616,6 @@ struct FilterChip: View {
     static let height = LightLook.chipHeight
     /// Between lines of filters: a point more than between filters on a line (6), to look the same.
     nonisolated static let lineSpacing: CGFloat = 7
-    @ObservedObject private var lightness = Lightness.shared
 
     init(label: String, negated: Bool, help: String, remove: @escaping () -> Void) {
         self.label = label
@@ -779,9 +778,9 @@ private struct RenameSheet: View {
             Text("Rename note")
                 .font(.headline)
             TextField("Name", text: $title)
-                .frame(width: 320)
+                .frame(idealWidth: 320, maxWidth: .infinity)
                 .onSubmit(rename)
-            Text("Links to this note in other notes will be updated.")
+            Text("Links to this note will be updated.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             HStack {
@@ -885,13 +884,13 @@ struct RenameAcrossVaultSheet: View {
             Text(heading)
                 .font(.headline)
             TextField("Name", text: $name)
-                .frame(width: 320)
+                .frame(idealWidth: 320, maxWidth: .infinity)
                 .onSubmit(apply)
             Text(detail)
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(width: 320, alignment: .leading)
+                .frame(idealWidth: 320, maxWidth: .infinity, alignment: .leading)
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
@@ -968,7 +967,7 @@ private struct RenameFolderSheet: View {
             Text("Rename folder")
                 .font(.headline)
             TextField("Name", text: $name)
-                .frame(width: 320)
+                .frame(idealWidth: 320, maxWidth: .infinity)
                 .onSubmit(rename)
             Text("Links to what’s in it will be updated.")
                 .font(.callout)
@@ -1009,7 +1008,7 @@ private struct NewFolderSheet: View {
             Text("New folder")
                 .font(.headline)
             TextField("Name", text: $name)
-                .frame(width: 320)
+                .frame(idealWidth: 320, maxWidth: .infinity)
                 .onSubmit(create)
             Text("In " + ([model.root?.lastPathComponent ?? "Vault"] + parent.split(separator: "/").map(String.init)).joined(separator: " › "))
                 .font(.callout)
@@ -1137,7 +1136,7 @@ private struct MoveSheet: View {
         }
         .padding(20)
         .frame(width: 400)
-        .onChange(of: filter) { _ in selection = folders.first }
+        .onChange(of: filter) { selection = folders.first }
     }
 
     private func move() {

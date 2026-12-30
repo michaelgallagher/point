@@ -483,7 +483,7 @@ private struct SuggestionKeys: ViewModifier {
                     highlight.isDismissed = true
                     return .handled
                 }
-                .onChange(of: suggestions) { _ in if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() } }
+                .onChange(of: suggestions) { if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() } }
         } else {
             content
         }
@@ -568,7 +568,7 @@ private struct TextValue: View {
                     .onTapGesture { edit() }
             }
             .onAppear { text = displayed }
-            .onChange(of: property) { _ in text = displayed }
+            .onChange(of: property) { text = displayed }
         } else {
             field
         }
@@ -606,11 +606,11 @@ private struct TextValue: View {
         plainField
             .modifier(SuggestionKeys(suggestions: suggested, highlight: $highlight, pick: pick))
             .modifier(FieldSuggestions(suggestions: highlight.shown(suggested), highlighted: highlight.index, pick: pick))
-            .onChange(of: text) { _ in
+            .onChange(of: text) {
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
                 suggest()
             }
-            .onChange(of: isFocused) { _ in suggest() }
+            .onChange(of: isFocused) { suggest() }
     }
 
     private var plainField: some View {
@@ -624,7 +624,7 @@ private struct TextValue: View {
                 commit()
                 if let row { row.done() } else { dismiss() }
             }
-            .onChange(of: isFocused) { focused in
+            .onChange(of: isFocused) { _, focused in
                 if !focused {
                     isEditing = false
                     commit()
@@ -636,7 +636,7 @@ private struct TextValue: View {
                 DispatchQueue.main.async { isFocused = true }
             }
             .onDisappear { commit() }
-            .onChange(of: property) { _ in
+            .onChange(of: property) {
                 if !isFocused { text = displayed }
             }
     }
@@ -792,17 +792,17 @@ private struct TokenEditor: View {
             .onSubmit {
                 if !draft.trimmingCharacters(in: .whitespaces).isEmpty { add() } else if let row { row.done() } else { dismiss() }
             }
-            .onChange(of: draft) { text in
+            .onChange(of: draft) { _, text in
                 if highlight != SuggestionHighlight() { highlight = SuggestionHighlight() }
                 if text.contains(",") { add() }
                 match()
             }
-            .onChange(of: isFocused) { focused in
+            .onChange(of: isFocused) { _, focused in
                 if !focused { add() }
                 match()
                 if !focused { row?.left() }
             }
-            .onChange(of: items) { _ in match() }
+            .onChange(of: items) { match() }
         if #available(macOS 14, *) {
             // ⌫ with the cursor at the start of the field (or in an empty one) removes the item
             // just before it, the last, as its remove button does. Anywhere else it deletes text.

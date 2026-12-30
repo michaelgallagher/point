@@ -157,7 +157,7 @@ struct CommandPalette: View {
                             Text(query.isEmpty ? "Nothing here" : "Nothing matches").foregroundStyle(.secondary)
                         }
                     }
-                    .onChange(of: highlighted) { offset in
+                    .onChange(of: highlighted) { _, offset in
                         if items.indices.contains(offset) { scroller.scrollTo(items[offset].id) }
                     }
                 }
@@ -184,7 +184,7 @@ struct CommandPalette: View {
             tags = (try? await model.index?.allTags()) ?? []
             refresh()
         }
-        .onChange(of: query) { _ in
+        .onChange(of: query) {
             notice = nil
             refresh()
         }
@@ -193,10 +193,10 @@ struct CommandPalette: View {
             if isBrowsing { refresh(keeping: highlighted) }
         }
         // At launch the palette (or a start page) can appear before the notes have loaded.
-        .onChange(of: model.notes.count) { _ in
+        .onChange(of: model.notes.count) {
             if query.isEmpty { refresh(keeping: isBrowsing ? highlighted : nil) }
         }
-        .onChange(of: model.paletteMode) { _ in
+        .onChange(of: model.paletteMode) {
             guard !isPage else { return }
             query = ""
             chosenScope = nil
@@ -205,17 +205,17 @@ struct CommandPalette: View {
             refresh()
         }
         // ⌃Tab again: the next tab down.
-        .onChange(of: model.paletteCycleRequest) { _ in
+        .onChange(of: model.paletteCycleRequest) {
             if isSwitchingTabs { move(1) }
         }
-        .onChange(of: model.paletteCommitRequest) { _ in
+        .onChange(of: model.paletteCommitRequest) {
             if isSwitchingTabs { run() }
         }
         // Gone to another app with ⌃ down: its release won't be seen, so it can't choose a tab.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             if isSwitchingTabs, model.isHoldingTabSwitch { close() }
         }
-        .onChange(of: model.startPageRequest.count) { _ in
+        .onChange(of: model.startPageRequest.count) {
             // Search Vault or Browse Folders on a start page switches the page itself.
             guard isPage else { return }
             query = ""
@@ -1233,7 +1233,7 @@ private struct PaletteField: NSViewRepresentable {
         /// ⌘1 to ⌘4, taken while the field is being typed in, in the key window.
         func watchScopeKeys() {
             // On the main thread, as every local monitor is.
-            nonisolated(unsafe) weak var coordinator = self
+            nonisolated(unsafe) weak let coordinator = self
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
                       let key = event.charactersIgnoringModifiers?.lowercased(), ["1", "2", "3", "4", "k"].contains(key)

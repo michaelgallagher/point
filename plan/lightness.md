@@ -48,9 +48,7 @@ Built 25 December and settled by Mike on 26 December.
 
 Settings still says the density, and the size of the text, title and headings, and the line height. Changing the text's size leaves the title and larger headings at the points they had. Sizes set before this look aren't used, but are kept.
 
-**To compare,** in debug builds: **Debug › Lightness…** opens a panel with a control for each part, and **⌃⌥⌘L** switches to the look before and back. (Text and headings stay at the sizes in Settings.) ⌘+ and ⌘− scale type, and debug builds keep their own zoom; the panel says when a window isn't at 100%.
-
-How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes read `LightLook.now`. `LightLook.lighter` is the look Point has, and a release build always has it; `LightLook.today` is the one before, kept for debug builds to compare with.
+How it works: `LightLook` (`Apps/Mac/Lightness.swift`) holds the look, and sizes read `LightLook.now`. There's one look, the same in every build. (Until 30 December 2026 debug builds could switch to the look before, or change each part, in a Lightness panel. What was last chosen there was kept, so they looked different from the app itself: the folder above a title was missing.)
 
 ## One shape
 
@@ -130,7 +128,8 @@ To keep: filters, tags, people, coloured list items, list notes, tables, earlier
 - [ ] Sheets and the cards on a tag's page still have their old corners and sizes.
 
 **To tidy, after a week or two of daily use**
-- [ ] Take out the look before, the Lightness panel, and the options that lost (`LightLook.today` and its branches).
+- [x] Take out the look before, the Lightness panel and its saved settings (30 December).
+- [ ] Take out the code for the options that lost: the branches on `LightLook.now` that can't be reached now.
 
 **After a big macOS update**
 - Measure again what's matched to macOS 27's own: the corners of the window (16) and its drop-downs (19), the selected row's corner (about 8), and the 24-point rows in menus.

@@ -50,8 +50,9 @@ struct NoteEditor: View {
             }
             .animation(.smooth(duration: 0.3), value: isReading && reader.atEnd.contains(session.note.id) && model.markReadLabel(session.note.id) != nil)
             .onAppear { session.countsWords = showsWordCount }
-            .onChange(of: showsWordCount) { session.countsWords = $0 }
+            .onChange(of: showsWordCount) { _, shows in session.countsWords = shows }
             .onReceive(session.$frontmatter) { connections.take($0, name: session.note.name) }
+            .onChange(of: session.note.name) { _, name in connections.take(session.frontmatter, name: name) }
         .task {
             await session.load()
             if let text = session.readerText { reader.noteLoaded(session.note.id, text: text, kinds: model.store.kinds) }
@@ -177,7 +178,7 @@ private struct NoteHeader: View {
     }
 
     /// Whether the line above the title shows: the note's folders.
-    private var showsPath: Bool { LightLook.now.showsPath && session.note.id.contains("/") }
+    private var showsPath: Bool { session.note.id.contains("/") }
 
     private var readingHeader: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -330,7 +331,7 @@ private struct TitleField: View {
                     // (Only for its baseline: the title's first line, however many it has.)
                     Text(verbatim: " ").font(font).hidden().accessibilityHidden(true)
                     TitleBookmark(store: model.store, note: note.id, isOffered: isHovering && model.store.unwrittenPage(of: note.id) == nil)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+                        .alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle }
                 }
                 .padding(.trailing, TitleBookmark.trailing)
             }
@@ -347,7 +348,7 @@ private struct TitleField: View {
                 .overlay(alignment: .topLeading) {
                     HStack(alignment: .firstTextBaseline, spacing: 2) {
                         Text(draft.isEmpty ? "Title" : draft).font(font).lineLimit(1).hidden().accessibilityHidden(true)
-                        arrow.alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + middle }
+                        arrow.alignmentGuide(.firstTextBaseline) { [middle] in $0[VerticalAlignment.center] + middle }
                         Spacer(minLength: 0)
                     }
                 }
@@ -376,7 +377,7 @@ private struct TitleField: View {
                 rest()
                 isEditing = false
             }
-            .onChange(of: isEditing) { editing in
+            .onChange(of: isEditing) { _, editing in
                 if !editing {
                     commit()
                 } else if !isWhole {
@@ -391,7 +392,7 @@ private struct TitleField: View {
                 draft = ""
                 DispatchQueue.main.async { isEditing = true }
             }
-            .onChange(of: shown) { _ in
+            .onChange(of: shown) {
                 if !isEditing { rest() }
             }
             .help("Rename")
@@ -440,7 +441,7 @@ struct NoteHeaderHost: View {
     }
 
     /// Where things are in the header, from its top.
-    static let space = "noteHeader"
+    nonisolated static let space = "noteHeader"
 }
 
 /// Moves the text down or up as the header grows or shrinks, in step with the header's own
@@ -725,10 +726,10 @@ private struct EditorView: NSViewRepresentable {
         header.sizingOptions = [] // The editor sizes it: the full width, at the height it reports.
         textView.headerView = header
         updateSubject(of: textView)
-        let noteID = session.note.id
-        textView.onOpenLink = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID) }
-        textView.onOpenLinkInNewTab = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID, as: .newTab) }
-        textView.onOpenLinkToSide = { [weak model, paneID] link in model?.open(link, from: noteID, inPane: paneID, as: .otherSide) }
+        // (By the session's note, which a rename changes.)
+        textView.onOpenLink = { [weak model, weak session, paneID] link in session.map { model?.open(link, from: $0.note.id, inPane: paneID) } }
+        textView.onOpenLinkInNewTab = { [weak model, weak session, paneID] link in session.map { model?.open(link, from: $0.note.id, inPane: paneID, as: .newTab) } }
+        textView.onOpenLinkToSide = { [weak model, weak session, paneID] link in session.map { model?.open(link, from: $0.note.id, inPane: paneID, as: .otherSide) } }
         // Typing or clicking in a note makes its pane the one the list and menus act on.
         textView.onFocus = { [weak model, paneID] in
             DispatchQueue.main.async { model?.activate(pane: paneID) }
@@ -880,6 +881,12 @@ private struct EditorView: NSViewRepresentable {
         textView.textScale = textScale
         applyLook(to: textView)
         textView.extraBottomSpace = bottomSpace
+        // Renamed: where it's read to and left is kept by its new name, and its own notes listed.
+        if context.coordinator.noteID != session.note.id {
+            context.coordinator.noteID = session.note.id
+            context.coordinator.placeKey = tabID.map { VaultModel.placeKey(tab: $0, note: session.note.id) }
+            if textView.footerView != nil { (textView.footerView, textView.footerHeight) = (nil, 0) }
+        }
         updateSubject(of: textView)
         if textView.trailingReserve != marginReserve {
             // The margin coming or going: the text is laid out where it'll be, once, and slides
@@ -960,14 +967,15 @@ private struct EditorView: NSViewRepresentable {
         }
 
         private weak var readingView: MarkdownTextView?
-        private var readingNote: Note.ID?
+        /// The note, by its ID now.
+        var noteID: Note.ID?
         private var pendingPlace: Timer?
 
         /// While reading, where the note's been read to is kept once scrolling stops.
         func keepsReadingPlace(of textView: MarkdownTextView, note: Note.ID) {
             guard let clip = textView.enclosingScrollView?.contentView else { return }
             readingView = textView
-            readingNote = note
+            noteID = note
             clip.postsBoundsChangedNotifications = true
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
             // A clip short enough to end on the first screen.
@@ -978,7 +986,7 @@ private struct EditorView: NSViewRepresentable {
         @objc private func scrolled() {
             guard let textView = readingView, textView.isReading else { return }
             // The end in sight, for Mark read: the text's last line, not the room past it.
-            if let note = readingNote, let clip = textView.enclosingScrollView?.contentView,
+            if let note = noteID, let clip = textView.enclosingScrollView?.contentView,
                let layoutManager = textView.layoutManager, let container = textView.textContainer {
                 let textEnd = textView.textContainerOrigin.y + layoutManager.usedRect(for: container).maxY
                 Reader.shared.setAtEnd(note, clip.bounds.maxY >= textEnd)
@@ -990,7 +998,7 @@ private struct EditorView: NSViewRepresentable {
         }
 
         private func keepReadingPlace() {
-            guard let textView = readingView, textView.isReading, let note = readingNote,
+            guard let textView = readingView, textView.isReading, let note = noteID,
                   let places = Reader.shared.places(for: model?.store.root) else { return }
             places.keep(Reading.place(at: textView.scrollAnchor?.index ?? 0, in: textView.string), for: note)
         }

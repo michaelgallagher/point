@@ -13,7 +13,7 @@ struct SymbolPicker: View {
     @State private var category = "suggested"
 
     /// Things notes are about: shown first.
-    static let suggested = [
+    nonisolated static let suggested = [
         "folder", "star", "bolt", "flag", "bookmark", "pin", "tray", "archivebox",
         "briefcase", "building.2", "cross.case", "person.2", "person.crop.circle", "bubble.left.and.bubble.right", "calendar", "clock",
         "pencil.and.outline", "doc.text", "newspaper", "book.closed", "books.vertical", "film", "music.note", "photo",

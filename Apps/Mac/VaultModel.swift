@@ -632,13 +632,6 @@ final class VaultModel: ObservableObject {
     weak var window: NSWindow? {
         didSet {
             measureTopBar()
-            // The look being tried changed: everything is drawn again, then the bar's height is
-            // measured (the title bar takes its new one after this).
-            lightnessWatch = Lightness.shared.changed.sink { [weak self] in
-                self?.objectWillChange.send()
-                DispatchQueue.main.async { self?.measureTopBar() }
-            }
-            actualSizeWatch = Lightness.shared.wantsActualSize.sink { [weak self] in self?.textScale = 1 }
             // Again once the window has its toolbar (the sidebar button's), which can come
             // after the window does and makes the top row taller.
             DispatchQueue.main.async { [weak self] in self?.measureTopBar() }
@@ -669,7 +662,6 @@ final class VaultModel: ObservableObject {
     /// the view reacts to the change after it's made.
     private(set) var lastToggleWasAutomatic = false
 
-    private var lightnessWatch: AnyCancellable?, actualSizeWatch: AnyCancellable?
 
     /// The top bars' height and inset, from where the window buttons are.
     private func measureTopBar() {
@@ -1153,9 +1145,27 @@ final class VaultModel: ObservableObject {
         return stack.contains { id in id != tab.noteID && canShow(id) }
     }
 
+    /// What a note's editor is known by in its side: the same for a note renamed while it's
+    /// open, so its editor stays as it is. Never the same for two notes: one made since with the
+    /// old name is another note, and must have an editor of its own.
+    func editorID(of note: Note.ID) -> String { editorIDs[note] ?? note }
+    private var editorIDs: [Note.ID: String] = [:]
+
     /// A note moved or was renamed (perhaps from another window): keep showing it.
     @objc private func noteMoved(_ notification: Notification) {
         guard let old = notification.userInfo?["old"] as? String, let new = notification.userInfo?["new"] as? String else { return }
+        if old != new, notification.userInfo?["editorsFollow"] as? Bool == true {
+            (editorIDs[new], editorIDs[old]) = (editorID(of: old), UUID().uuidString)
+            for (key, place) in notePlaces where key.hasSuffix("|" + old) {
+                notePlaces[key] = nil
+                notePlaces[String(key.dropLast(old.count)) + new] = place
+            }
+            if let note = note(new), let found = connectionsCache.removeValue(forKey: old) {
+                found.renamed(to: note)
+                connectionsCache[new] = found
+                connectionsOrder = connectionsOrder.filter { $0 != new }.map { $0 == old ? new : $0 }
+            }
+        }
         for p in panes.indices {
             for t in panes[p].tabs.indices {
                 var tab = panes[p].tabs[t]

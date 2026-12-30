@@ -646,9 +646,8 @@ final class VaultStore: ObservableObject {
 
     /// Renames a note, updating links to it everywhere. Windows showing it follow along.
     func rename(_ note: Note, to title: String) {
-        // Saved first; only once it's renamed do its editors stop writing to it. (Let go of
-        // first, a rename that failed, say to a name already taken, left the note open but
-        // no longer saving.)
+        // Saved first; only once it's renamed do its editors go on to its new name. (One that
+        // fails, say to a name already taken, leaves them as they were, still saving.)
         guard saveBeforeMoving([note], "renamed") else { return }
         if NoteNames.isDated(note.name) || NoteNames.isSlug(note.name) {
             guard let text = try? NoteReader.read(contentsOf: note.url) else {
@@ -659,13 +658,13 @@ final class VaultStore: ObservableObject {
         do {
             let vaultBeforeRename = notes
             let url = try NoteFiles.rename(note.url, to: title)
-            EditorSession.release(note.url)
             untitled[note.id] = nil
             renameImages(of: note, to: url)
-            updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBeforeRename)
+            updateOwnLinks(of: note, at: url)
             let folders = note.id.split(separator: "/").dropLast().joined(separator: "/")
             let newID = folders.isEmpty ? url.lastPathComponent : "\(folders)/\(url.lastPathComponent)"
-            replace(note, with: newID, url: url)
+            replace(note, with: newID, url: url, editorsFollow: true)
+            updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBeforeRename)
             Task { await reload() }
         } catch {
             Self.showProblem("Couldn’t rename “\(note.title)”", error)
@@ -704,23 +703,30 @@ final class VaultStore: ObservableObject {
                 PointLog.problem("couldn't rename \(note.id) for its new title: \(error.localizedDescription)")
             }
         }
-        if url != note.url {
-            EditorSession.release(note.url)
-            renameImages(of: note, to: url)
-        }
-        updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBefore, retitling: (note.title, title))
+        if url != note.url { renameImages(of: note, to: url) }
+        updateOwnLinks(of: note, at: url, retitling: (note.title, title))
         let folder = FolderTree.folder(of: note.id)
-        replace(note, with: folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent, url: url, title: title)
+        replace(note, with: folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent, url: url, title: title, editorsFollow: true)
+        updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBefore, retitling: (note.title, title))
         Task { await reload() }
     }
 
-    /// Updates a note's place in the list and tells windows its new ID.
-    private func replace(_ note: Note, with newID: Note.ID, url: URL, title: String? = nil) {
-        if let index = notes.firstIndex(where: { $0.id == note.id }) {
-            let name = url.deletingPathExtension().lastPathComponent
-            notes[index] = Note(id: newID, url: url, title: title ?? NoteNames.shownTitle(name: name, url: url),
-                                modified: note.modified, created: note.created, isDownloaded: true)
+    /// A renamed note's links to itself, before its editors take in what's been written to it.
+    /// (Any that can't be done now are tried again with the rest of the vault's.)
+    private func updateOwnLinks(of note: Note, at url: URL, retitling: (from: String, to: String)? = nil) {
+        do {
+            try LinkUpdater.updateOwnLinks(of: note, at: url, resolver: linkResolver, retitling: retitling)
+        } catch {
+            PointLog.problem("couldn't update the links to itself in \(note.id): \(error.localizedDescription)")
         }
+    }
+
+    /// Updates a note's place in the list and tells windows its new ID. `editorsFollow`: its
+    /// open editors carry on with it, else (let go of already) new ones are made for it.
+    private func replace(_ note: Note, with newID: Note.ID, url: URL, title: String? = nil, editorsFollow: Bool = false) {
+        let new = Note(id: newID, url: url, title: title ?? NoteNames.shownTitle(name: url.deletingPathExtension().lastPathComponent, url: url),
+                       modified: note.modified, created: note.created, isDownloaded: true)
+        if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = new }
         // A bookmark follows its note.
         if bookmarks.contains(note.id), let root {
             do {
@@ -730,12 +736,13 @@ final class VaultStore: ObservableObject {
             }
             loadBookmarks()
         }
-        carry(note.id, to: newID)
+        carry(note.id, to: newID, editorsFollow: editorsFollow)
+        if editorsFollow { EditorSession.renamed(note.url, to: new) }
     }
 
     /// Has what Point keeps about a note (what search has learned, folds, undo, versions), and
     /// the windows showing it, go by its new ID.
-    private func carry(_ id: Note.ID, to newID: Note.ID) {
+    private func carry(_ id: Note.ID, to newID: Note.ID, editorsFollow: Bool = false) {
         if let start = untitled.removeValue(forKey: id) { untitled[newID] = start }
         searchHistory.renamed(from: id, to: newID)
         foldMemory?.renamed(from: id, to: newID)
@@ -743,7 +750,8 @@ final class VaultStore: ObservableObject {
         versions?.move(from: id, to: newID)
         if pendingOpen?.id == id { pendingOpen?.id = newID }
         saveSearchHistory()
-        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": id, "new": newID])
+        if editorsFollow { Reader.shared.renamed(from: id, to: newID) }
+        NotificationCenter.default.post(name: .pointNoteMoved, object: self, userInfo: ["old": id, "new": newID, "editorsFollow": editorsFollow])
     }
 
     /// Moves a note to the vault's trash (its `.trash` folder, whatever Obsidian is set to:
