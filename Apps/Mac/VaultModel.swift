@@ -1682,8 +1682,13 @@ final class VaultModel: ObservableObject {
     /// Incremented to ask the sidebar's filter field to take focus.
     @Published private(set) var searchFocusRequest = 0
 
-    /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden.
+    /// Puts the cursor in the sidebar's filter field, showing the sidebar if it's hidden. Asked
+    /// again from the field, puts it and the filters away: what's filtering stays.
     func focusSearch() {
+        if filterTools.isTyping {
+            filterTools.takeKeyboard?()
+            return setFilterTools(shown: false)
+        }
         setFilterTools(shown: true)
         let wasHidden = !showsNoteList
         searchFocusRequest += 1
@@ -1762,11 +1767,7 @@ final class VaultModel: ObservableObject {
     var filterTokens: [String] {
         get { filterTools.tokens }
         set {
-            // `all:topics` goes with the last of the topics it was about.
-            let kept = newValue.filter { term in
-                guard let property = FilterText.propertyMatchingAll(term) else { return true }
-                return newValue.contains { property == "tags" ? $0.hasPrefix("#") : FilterText.reading($0)?.property == property }
-            }
+            let kept = FilterText.settled(newValue, after: filterTools.tokens)
             if kept != filterTools.tokens { filterTools.tokens = kept }
         }
     }
@@ -1816,15 +1817,6 @@ final class VaultModel: ObservableObject {
         guard !split.terms.isEmpty else { return }
         split.terms.forEach(addFilterToken)
         noteFilter = split.rest
-    }
-
-    /// Makes a token of the words typed (Return), to type more to look for with them. False if
-    /// there are none.
-    func takeTypedWords() -> Bool {
-        guard let term = FilterText.term(words: noteFilter) else { return false }
-        addFilterToken(term)
-        noteFilter = ""
-        return true
     }
 
     /// Clears the field: tokens and text.
@@ -1883,37 +1875,36 @@ final class VaultModel: ObservableObject {
     private var facetsCache: (key: String, generation: Int, facets: FilterFacets)?
     private var runningFacets: String?
 
-    /// What the filter field offers for the word being typed: values, tags, properties and
-    /// times that match it, among the notes here. Picking one turns the word into its token.
+    /// What the filter field offers for the word being typed, among the notes here. Picking one
+    /// turns the word into its token.
     struct FilterSuggestion: Identifiable, Equatable {
         var term: String
         var label: String
         var symbol: String
         var count: Int?
-        /// Filtering already: shown ticked, and picked again, taken away.
-        var isPicked = false
         /// How many of the words typed it stands for, which go once it's picked.
         var words = 1
         var id: String { term }
     }
 
+    /// Whether what's being typed is a filter (`#`, `status:`), whose suggestions are listed
+    /// under the field, over the notes. For plain words, the notes found are what's wanted, so
+    /// suggestions keep to the row of filters and cover nothing.
+    var isChoosingFilter: Bool { FilterText.isChoosing(noteFilter) { isProperty($0) } }
+
+    /// Choosing a filter: the tags, values or times that match. Typing plain words: only the
+    /// values and tags that several notes here share (see `FilterFacets.Property.sharedValues`).
     func filterSuggestions(limit: Int = 8) -> [FilterSuggestion] {
         // (Finding a tag, the list below is what's found.)
         if listsArrangedTags { return [] }
         let text = noteFilter
-        // In the field at the top with nothing typed: what's most used of each filter offered.
-        if text.isEmpty { return startingSuggestions(limit: limit) }
-        let word = FilterText.tokens(text).last ?? ""
+        guard let last = text.last, let word = FilterText.tokens(text).last else { return [] }
         let phrases = FilterText.phrases(endingIn: text)
         // After a space, only for plain words: there may be more of a name to come.
-        guard let last = text.last, !last.isWhitespace || !phrases.isEmpty else { return [] }
+        guard !last.isWhitespace || !phrases.isEmpty else { return [] }
         let negated = word.hasPrefix("-") && word.count > 1
         let body = negated ? String(word.dropFirst()) : word
-        // A lone `#` or `@` lists the tags or the times.
-        guard !body.isEmpty else { return [] }
         let facets = filterFacets ?? FilterFacets()
-        // A box to tick: they stay, to pick several.
-        let valueSymbol = "square"
         var found: [FilterSuggestion] = []
         func add(_ term: String, _ symbol: String, _ count: Int? = nil, words: Int = 1) {
             let term = negated ? "-" + term : term
@@ -1921,8 +1912,8 @@ final class VaultModel: ObservableObject {
             found.append(FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: symbol, count: count, words: words))
         }
         func already(_ term: String) -> Bool { found.contains { $0.term.lowercased() == ((negated ? "-" : "") + term).lowercased() } }
-        func tags(_ part: String, limit: Int) {
-            facets.tags.compactMap { tag in FilterText.rank(tag.value, typed: part).map { ($0, tag) } }
+        func tags(_ tags: some Sequence<FilterFacets.Value>, _ part: String, limit: Int) {
+            tags.compactMap { tag in FilterText.rank(tag.value, typed: part).map { ($0, tag) } }
                 .sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1.count > $1.1.count }
                 .prefix(limit).forEach { found in
                     // Listed already, as what notes are about.
@@ -1930,67 +1921,41 @@ final class VaultModel: ObservableObject {
                     add(FilterText.term(tag: found.1.value), "tag", found.1.count)
                 }
         }
-        func values(of properties: [FilterFacets.Property], _ part: String, limit: Int, words: Int = 1) {
+        func values(of properties: [FilterFacets.Property], _ part: String, limit: Int, words: Int = 1, onlyShared: Bool) {
             var all: [(rank: Int, property: String, value: FilterFacets.Value)] = []
             for property in properties where FilterText.canWrite(property: property.name) {
-                for value in property.values {
+                for value in onlyShared ? property.sharedValues : property.values[...] {
                     if let rank = FilterText.rank(value.value, typed: part) { all.append((rank, property.name, value)) }
                 }
             }
             all.sorted { $0.rank != $1.rank ? $0.rank < $1.rank : $0.value.count > $1.value.count }
-                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), valueSymbol, $0.value.count, words: words) }
+                .prefix(limit).forEach { add(FilterText.term(property: $0.property, is: $0.value.value), "line.3.horizontal.decrease", $0.value.count, words: words) }
         }
         if body.hasPrefix("#") {
-            tags(String(body.dropFirst()), limit: limit)
-        } else if let colon = body.firstIndex(of: ":"), let property = facets.property(String(body[..<colon])) {
-            // `topics:ser`: that property's values.
-            values(of: [property], String(body[body.index(after: colon)...]).replacingOccurrences(of: "\"", with: ""), limit: limit)
-        } else if !body.contains(":") {
-            let part = body.hasPrefix("@") ? String(body.dropFirst()) : body
-            if !body.hasPrefix("@") {
-                // The last words together first (`service design`), then fewer of them.
-                for (phrase, words) in phrases where words > 1 { values(of: facets.properties, phrase, limit: 5, words: words) }
-                values(of: facets.properties, part, limit: 5)
-                tags(part, limit: 3)
-                if tracksReading(place) {
-                    if "unread".hasPrefix(part.lowercased()) { add("is:unread", "circle.fill") }
-                    if "read".hasPrefix(part.lowercased()) { add("is:read", "circle") }
-                }
-                for property in facets.properties where FilterText.canWrite(property: property.name) && property.name.lowercased().hasPrefix(part.lowercased()) {
-                    add("has:" + property.name.lowercased(), "list.bullet.rectangle", property.noteCount)
-                }
-            }
+            tags(facets.tags, String(body.dropFirst()), limit: limit)
+        } else if body.hasPrefix("@") {
+            let part = body.dropFirst().lowercased()
             for (term, label) in FilterText.editedTerms {
                 let words = ["edited"] + label.lowercased().split(separator: " ").map(String.init) + [String(term.dropFirst())]
-                if words.contains(where: { $0.hasPrefix(part.lowercased()) }) { add(term, "clock") }
+                if words.contains(where: { $0.hasPrefix(part) }) { add(term, "clock") }
             }
+        } else if let colon = body.firstIndex(of: ":"), let property = facets.property(String(body[..<colon])) {
+            // `topics:ser`: that property's values.
+            values(of: [property], String(body[body.index(after: colon)...]).replacingOccurrences(of: "\"", with: ""), limit: limit, onlyShared: false)
+        } else if !body.contains(":"), body.count > 1 {
+            // The last words together first (`service design`), then fewer of them.
+            for (phrase, words) in phrases where words > 1 { values(of: facets.properties, phrase, limit: 5, words: words, onlyShared: true) }
+            values(of: facets.properties, body, limit: 5, onlyShared: true)
+            tags(facets.sharedTags, body, limit: 3)
         }
         return Array(found.prefix(limit))
-    }
-
-    /// The most used values of each property offered here, a few of each, and any others picked,
-    /// with those picked ticked.
-    private func startingSuggestions(limit: Int) -> [FilterSuggestion] {
-        guard let facets = filterFacets else { return [] }
-        let offered = offeredFilters.compactMap { facets.property($0) }
-        guard !offered.isEmpty else { return [] }
-        return offered.flatMap { property in
-            let most = max(2, limit / offered.count)
-            return property.values.enumerated().compactMap { index, value -> FilterSuggestion? in
-                let term = FilterText.term(property: property.name, is: value.value)
-                let isPicked = hasFilterToken(term)
-                guard index < most || isPicked else { return nil }
-                return FilterSuggestion(term: term, label: FilterText.label(of: term), symbol: isPicked ? "checkmark.square.fill" : "square",
-                                        count: value.count, isPicked: isPicked)
-            }
-        }
     }
 
     /// Picks a suggestion: the word being typed becomes its token.
     func pickFilterSuggestion(_ suggestion: FilterSuggestion) {
         var words = FilterText.tokens(noteFilter)
         words.removeLast(min(suggestion.words, words.count))
-        if suggestion.isPicked { toggleFilterToken(suggestion.term) } else { addFilterToken(suggestion.term) }
+        addFilterToken(suggestion.term)
         noteFilter = words.isEmpty ? "" : words.joined(separator: " ") + " "
     }
 
@@ -2015,6 +1980,15 @@ final class VaultModel: ObservableObject {
         let filters = filterText.filters
         if !filters.isEmpty, store.noteIDs(matching: NoteQuery(filters, sort: [])) == nil { return true }
         return filterText.text.map { store.noteIDs(matching: NoteQuery([$0], sort: [])) == nil } ?? false
+    }
+
+    /// Whether the index's answer could still change which note is listed first. Notes named with
+    /// the words typed come before any that mention them, and are known without it; a filter
+    /// (`#work`) could take away any.
+    var isAwaitingTopMatch: Bool {
+        let filters = filterText.filters
+        if !filters.isEmpty, store.noteIDs(matching: NoteQuery(filters, sort: [])) == nil { return true }
+        return titleMatches.isEmpty && isAwaitingMatches
     }
 
     /// The notes with the filter's plain words anywhere in them, from the index; empty with
@@ -2198,6 +2172,13 @@ final class SidebarSlide: ObservableObject {
     }
     @Published var text = ""
     @Published var tokens: [String] = []
+
+    /// Whether the keyboard is in the search field.
+    var isTyping = false
+    /// How the field hands the keyboard to the list (set by the list): to the top note, which
+    /// opens, or just to the list as it is.
+    var openTopNote: (() -> Void)?
+    var takeKeyboard: (() -> Void)?
 }
 
 /// ⌘⌫ typed in a note, a title or a field deletes to the start of the line, as it always has,

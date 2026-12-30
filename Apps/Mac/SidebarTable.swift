@@ -356,8 +356,12 @@ extension VaultModel {
                     + [.dateGroup(SidebarRow.foundInText, first: mentioning[0].id)] + (showsDays ? dayRows(mentioning, of: notes) : mentioning.map { .note($0.id) })
             }
         }
-        guard !isFiltering, !showsOnlyUnread else { return noteRows(notes) }
-        // Its bookmarked notes first, under a heading of their own, and not again below.
+        // (Found by words, the best matches stay first, bookmarked or not.)
+        guard filterText.words.isEmpty else { return noteRows(notes) }
+        let isFiltered = isFiltering || showsOnlyUnread
+        func below(_ notes: [Note]) -> [SidebarRow] { isFiltered ? noteRows(notes) : foldingOlder(notes, look: look) }
+        // Its bookmarked notes first, under a heading of their own, and not again below: with
+        // filters on, those they leave.
         if listsBookmarksFirst {
             let bookmarks = store.bookmarkedIDs, marked = notes.filter { bookmarks.contains($0.id) }
             if !marked.isEmpty {
@@ -365,20 +369,21 @@ extension VaultModel {
                 let top = [SidebarRow.dateGroup(SidebarRow.bookmarked, first: marked[0].id)] + marked.map { .note($0.id) }
                 // (By date, the rest have headings already.)
                 let heading: [SidebarRow] = showsDays || rest.isEmpty ? [] : [.dateGroup(SidebarSection.notes.title, first: rest[0].id)]
-                let below = heading + (rest.isEmpty ? [] : foldingOlder(rest, look: look))
+                let others = heading + (rest.isEmpty ? [] : below(rest))
                 // Their band goes a little below the last: to the line over the next heading, or
                 // with no heading next, over a gap of its own.
-                if case .dateGroup? = below.first { return top + below }
-                return top + [.dayBreak(first: SidebarRow.bookmarked)] + below
+                if case .dateGroup? = others.first { return top + others }
+                return top + [.dayBreak(first: SidebarRow.bookmarked)] + others
             }
         }
-        return foldingOlder(notes, look: look)
+        return below(notes)
     }
 
-    /// Whether the list has a folder's bookmarked notes at its top, under Bookmarks (if it has any).
+    /// Whether the list has a folder's bookmarked notes at its top, under Bookmarks (if it has
+    /// any): not while words are looked for, when the best matches are first.
     private var listsBookmarksFirst: Bool {
         guard store.listsBookmarksFirst, case .folder = place, !store.bookmarks.isEmpty else { return false }
-        return !isFiltering && !showsOnlyUnread && filterText.words.isEmpty
+        return filterText.words.isEmpty
     }
 
     /// The notes to mark as bookmarked, each on its row: not those under Bookmarks, nor in the
@@ -583,6 +588,10 @@ struct SidebarTable: NSViewRepresentable {
             guard let coordinator, let table else { return [] }
             return coordinator.noteIDs(atRows: table.selectedRowIndexes)
         }
+        if content != .places {
+            model.filterTools.openTopNote = { [weak coordinator = context.coordinator] in coordinator?.openTopNote() }
+            model.filterTools.takeKeyboard = { [weak table] in _ = table?.window?.makeFirstResponder(table) }
+        }
         letterJump?.go = { [weak coordinator = context.coordinator] in coordinator?.scroll(toLetter: $0) }
         context.coordinator.update(animated: false)
         return scrollView
@@ -753,6 +762,7 @@ struct SidebarTable: NSViewRepresentable {
             defer {
                 placeBand()
                 holdHeading()
+                if awaitedTop != nil { DispatchQueue.main.async { [weak self] in self?.openAwaitedTop() } }
             }
             watchFocus(in: table.window)
             today = Calendar.current.startOfDay(for: Date())
@@ -854,6 +864,39 @@ struct SidebarTable: NSViewRepresentable {
             if placeChanged { table.scrollRowToVisible(0) }
             shownPlace = place
             syncSelection()
+        }
+
+        // MARK: From the search field
+
+        /// What was being looked for when the top note was asked for before the index had
+        /// answered: opened once it has. (Until then the top could be another note.)
+        private var awaitedTop: FilterText?
+
+        /// Opens the first note found and moves the keyboard to the list, for ↑ and ↓ to carry on
+        /// from. With nothing filtering, the note picked already stays. With none found, the
+        /// keyboard stays where it is.
+        func openTopNote() {
+            awaitedTop = nil
+            guard let table, let window = table.window else { return }
+            if model.isAwaitingTopMatch {
+                awaitedTop = model.filterText
+                return
+            }
+            // The rows for what's just been typed.
+            update(animated: false)
+            guard let top = rows.firstIndex(where: { $0.noteID != nil }) else { return }
+            window.makeFirstResponder(table)
+            if !model.isFiltering, table.selectedRow >= 0 { return }
+            if !model.listSelection.isEmpty { model.listSelection = [] }
+            table.selectRowIndexes([top], byExtendingSelection: false)
+            table.scrollRowToVisible(0) // Its heading too.
+        }
+
+        private func openAwaitedTop() {
+            guard let awaited = awaitedTop else { return }
+            // Not if more's been typed since, or the keyboard has gone elsewhere.
+            guard awaited == model.filterText, model.filterTools.isTyping else { return awaitedTop = nil }
+            if !model.isAwaitingTopMatch { openTopNote() }
         }
 
         enum FoldingChange {
