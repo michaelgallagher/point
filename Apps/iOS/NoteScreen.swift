@@ -440,7 +440,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     func imageURL(_ target: String) -> URL? { store.embeds.imageURL(for: target, from: note.id) }
 
-    func listEmbedHeight(_ target: String) -> CGFloat? { store.embeds.listEmbedHeight(target, from: note.id) }
+    func listEmbedHeight(_ target: String, width: CGFloat) -> CGFloat? { store.embeds.listEmbedHeight(target, from: note.id, width: width) }
 
     func showImage(_ url: URL) {
         hideKeyboard()
@@ -451,9 +451,12 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     func makeEmbedView(_ target: String) -> UIView {
         guard let (id, list) = store.embeds.embeddedList(target, from: note.id) else { return UIView() }
         let store = store
-        let view = PhoneListView(embeds: store.embeds, list: list, limit: PhoneListView.embedLimit) { opened in
+        let view = PhoneListView(embeds: store.embeds, list: list, limit: PhoneListView.embedLimit, open: { opened in
             store.linkedRoute = .note(opened ?? id)
-        }
+        }, onWidth: { [weak self] drawn in
+            guard let width = self?.textView?.blockEmbedWidth else { return }
+            store.embeds.drew(list, isBlock: false, width: width, drawn: drawn)
+        })
         return host(view)
     }
 
@@ -463,8 +466,8 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     private let listBlockRows = ListBlockRows()
     func rows(ofListBlock index: Int) -> Int { listBlockRows.rows(of: index) }
 
-    func listBlockHeight(_ body: String, index: Int) -> CGFloat? {
-        store.embeds.listBlockHeight(body, rows: rows(ofListBlock: index))
+    func listBlockHeight(_ body: String, index: Int, width: CGFloat) -> CGFloat? {
+        store.embeds.listBlockHeight(body, rows: rows(ofListBlock: index), width: width)
     }
 
     /// The view drawn in place of a `list` block's lines.
@@ -476,7 +479,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// A `list` block's lines changed (on the Mac, say): its view shows the changed list.
     func updateListBlockView(_ view: UIView, body: String, index: Int) {
         guard let controller = listControllers.first(where: { $0.view === view }), let root = listBlockView(body, index: index) else { return }
-        controller.rootView = AnyView(root)
+        controller.rootView = AnyView(root.frame(maxHeight: .infinity, alignment: .top))
     }
 
     private func listBlockView(_ body: String, index: Int) -> PhoneListBlockView? {
@@ -485,7 +488,11 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         return PhoneListBlockView(embeds: store.embeds, list: list, index: index, rows: listBlockRows,
                                   open: { store.linkedRoute = .note($0) },
                                   unfold: { [weak self] rows in self?.showRows(rows, ofListBlock: index) },
-                                  edit: { [weak self] in self?.editList(block: index) })
+                                  edit: { [weak self] in self?.editList(block: index) },
+                                  onWidth: { [weak self] drawn in
+                                      guard let width = self?.textView?.blockEmbedWidth else { return }
+                                      store.embeds.drew(list, isBlock: true, width: width, drawn: drawn)
+                                  })
     }
 
     /// Shows `rows` of a `list` block, its room in the text changing to fit.
@@ -641,7 +648,8 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     }
 
     private func host(_ view: some View) -> UIView {
-        let controller = UIHostingController(rootView: AnyView(view))
+        // (From the top, should its room be a moment behind.)
+        let controller = UIHostingController(rootView: AnyView(view.frame(maxHeight: .infinity, alignment: .top)))
         controller.sizingOptions = []
         controller.view.backgroundColor = .clear
         listControllers.append(controller)
@@ -2300,10 +2308,11 @@ struct EditorView: UIViewRepresentable {
             guard case .list(let body, let index) = embed else { return }
             session?.updateListBlockView(view, body: body, index: index)
         }
-        textView.blockEmbedHeight = { [weak session] embed in
-            switch embed {
-            case .note(let target): session?.listEmbedHeight(target)
-            case .list(let body, let index): session?.listBlockHeight(body, index: index)
+        textView.blockEmbedHeight = { [weak session, weak textView] embed in
+            guard let width = textView?.blockEmbedWidth else { return nil }
+            return switch embed {
+            case .note(let target): session?.listEmbedHeight(target, width: width)
+            case .list(let body, let index): session?.listBlockHeight(body, index: index, width: width)
             }
         }
         textView.imageURL = { [weak session] in session?.imageURL($0) }

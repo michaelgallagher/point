@@ -76,7 +76,7 @@ The iPhone needn't match: there, Liquid Glass and the system's shapes are right.
 
 ## Dashes for lists
 
-*Mike's idea, 25 December.* A bulleted item is drawn with an en dash rather than a dot, in the grey that numbers have. Only how it's drawn: the file keeps its own marker (`-`, `*` or `+`). The dash sits where the dot did, so nothing moves, and the line under an item with others nested in it still meets its middle.
+*Mike's idea, 25 December.* A bulleted item is drawn with an en dash rather than a dot, in the grey that numbers have. Only how it's drawn: the file keeps its own marker (`-`, `*` or `+`). The dash sits where the dot did, so nothing moves, and the line under an item with others nested in it still meets its middle. The iPhone has them too, in writing and reading (Mike, 31 December; it had dots).
 
 ## Tabs in a slim bar
 
