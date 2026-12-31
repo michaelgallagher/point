@@ -107,7 +107,7 @@ public final class PhoneTextView: UITextView {
         storage.delegate = self
         delegate = self
         addTapRecognizer()
-        styler.theme.typography = Self.standardTypography
+        styler.theme.typography = Self.drawn(Self.standardTypography)
         styler.theme.keepsTagsInsideMargin = true
         styler.theme.tagSpace = 8
         styler.theme.tagRise = 3
@@ -247,11 +247,20 @@ public final class PhoneTextView: UITextView {
         return typography
     }
 
+    /// A typography as the phone draws it: a bulleted item has an en dash, as on the Mac. (Set
+    /// here, as it isn't a choice in Settings, nor kept with those that are.)
+    private static func drawn(_ typography: Typography) -> Typography {
+        var typography = typography
+        typography.bullet = .dash
+        return typography
+    }
+
     /// The body's size and line height, and each heading's size and style (from Settings), at
     /// the phone's standard text size: a larger text size scales it all.
     public var typography: Typography {
         get { styler.theme.typography }
         set {
+            let newValue = Self.drawn(newValue)
             guard newValue != styler.theme.typography else { return }
             styler.theme.typography = newValue
             pointLayoutManager.theme = styler.theme
