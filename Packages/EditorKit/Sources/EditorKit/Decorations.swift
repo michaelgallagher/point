@@ -22,6 +22,8 @@ extension NSAttributedString.Key {
     static let pointTag = NSAttributedString.Key("point.tag")
     /// The last letter of a link to a website, followed by the arrow symbol drawn after it.
     static let pointWebLink = NSAttributedString.Key("point.webLink")
+    /// A link to a note, or an embed, that led nowhere when it was styled.
+    static let pointMissingLink = NSAttributedString.Key("point.missingLink")
     /// A background colour (an `PlatformColor`) drawn with rounded corners behind the text, line by
     /// line: highlights and inline code.
     static let pointRoundedBackground = NSAttributedString.Key("point.roundedBackground")

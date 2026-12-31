@@ -58,6 +58,15 @@ struct MarkdownStyler {
         [.font: theme.body, .foregroundColor: PlatformColor.textColor, .paragraphStyle: baseParagraphStyle]
     }
 
+    /// Whether a wikilink's or embed's note or image exists. Nil for anything else.
+    func linkExists(_ token: MarkdownToken, in text: NSString) -> Bool? {
+        switch token.kind {
+        case .wikiLink(let target), .embed(let target):
+            Self.imageEmbed(token, in: text).map { imageURL?($0.target) != nil || imageURL == nil } ?? wikiLinkExists?(target) ?? true
+        default: nil
+        }
+    }
+
     /// Restyles `range`, widened to whole tokens, and returns the range actually restyled.
     @discardableResult
     func style(_ storage: NSTextStorage, range: NSRange, tokens: [MarkdownToken]) -> NSRange {
@@ -617,11 +626,11 @@ struct MarkdownStyler {
         case .url:
             storage.addAttributes(pointing([.foregroundColor: PlatformColor.linkColor]), range: range)
             markWebLink(at: NSMaxRange(range) - 1, storage: storage)
-        case .wikiLink(let target), .embed(let target):
-            let image = Self.imageEmbed(token, in: text)
-            let exists = image.map { imageURL?($0.target) != nil || imageURL == nil } ?? wikiLinkExists?(target) ?? true
+        case .wikiLink, .embed:
+            let exists = linkExists(token, in: text) ?? true
             let color = exists ? PlatformColor.linkColor : PlatformColor.linkColor.withAlphaComponent(0.5)
             storage.addAttributes(pointing([.foregroundColor: color]), range: range)
+            if !exists { storage.addAttribute(.pointMissingLink, value: true, range: range) }
         case .tag:
             // Drawn as a pill by the layout manager, with a little room on each side for it.
             storage.addAttributes(pointing([.pointTag: true]), range: range)

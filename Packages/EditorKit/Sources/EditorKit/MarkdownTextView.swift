@@ -206,8 +206,27 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         }
     }
 
-    /// Restyles the whole note, for example when notes are added or removed, which can
-    /// change which links lead anywhere.
+    /// Restyles the lines whose links lead somewhere now and didn't before, or the other way
+    /// round. For when notes or images come, go or are renamed, which can happen while typing:
+    /// restyling all of a long note each time could be felt.
+    public func refreshLinks() {
+        // (Raw Markdown shows every link the same.)
+        guard let storage = textStorage, storage.length > 0, !styler.showsMarkdown else { return }
+        let text = storage.string as NSString
+        let changed = tokens.filter { token in
+            guard token.range.length > 0, NSMaxRange(token.range) <= text.length, let exists = styler.linkExists(token, in: text) else { return false }
+            return exists == (storage.attribute(.pointMissingLink, at: token.range.location, effectiveRange: nil) != nil)
+        }
+        guard !changed.isEmpty else { return }
+        // Many at once (the vault just read): quicker together.
+        guard changed.count <= 20 else { return restyleAll() }
+        storage.beginEditing()
+        for token in changed { styler.style(storage, range: token.range, tokens: tokens) }
+        applyFolds()
+        storage.endEditing()
+    }
+
+    /// Restyles the whole note, for example when what it embeds changes.
     public func restyleAll() {
         guard let storage = textStorage, storage.length > 0 else { return }
         storage.beginEditing()
