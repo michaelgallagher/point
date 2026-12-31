@@ -71,6 +71,9 @@ extension PhoneTextView {
         }
     }
 
+    /// How wide a block the app draws is, unless its line's indented.
+    public var blockEmbedWidth: CGFloat { styler.theme.textWidth }
+
     /// Restyles the note's embeds, as when an image has arrived or a list's results changed.
     public func restyleEmbeds() {
         restyle(NSRange(location: 0, length: textStorage.length))
