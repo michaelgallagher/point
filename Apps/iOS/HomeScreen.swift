@@ -280,6 +280,7 @@ struct HomeScreen: View {
                 HomePlaceButton(place: .person(name))
             }
         case .tags: TagsScreen().pageBar(add { createNote() }) { TagsMenu() }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { TagsOpenButton() } }
         case .types: TypesScreen().pageBar(add { createNote() })
         case .lists: ListsScreen().pageBar(add { createNote() }, sorts: true)
         case .kind(let name):

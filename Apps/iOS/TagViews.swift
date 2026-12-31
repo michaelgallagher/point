@@ -1,19 +1,52 @@
 import IndexKit
 import SwiftUI
 
-/// A tag's icon: white on blue for one at the top level, blue on a pale ground for one nested in
-/// another, so the levels can be told apart at a glance.
-private struct TagBadge: View {
-    let isNested: Bool
-    @ScaledMetric(relativeTo: .caption) private var size: CGFloat = 26
+/// The arrow at the left of a tag that opens it out to those nested in it, as in an outline: next
+/// to what it's about, and out of the way of a count or a switch at the right. Its room is kept
+/// for a tag with none in it (`isOpen` nil), so the names line up.
+struct TagArrow: View {
+    let tag: String
+    let isOpen: Bool?
+    let toggle: () -> Void
 
     var body: some View {
-        Image(systemName: "tag.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(isNested ? Color.accentColor : .white)
-            .frame(width: size, height: size)
-            .background(isNested ? Color.accentColor.opacity(0.15) : .accentColor, in: .rect(cornerRadius: 7, style: .continuous))
-            .accessibilityHidden(true)
+        if let isOpen {
+            Button(action: toggle) {
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    // (Blue, as the system's own are: it does something other than its row does.)
+                    .foregroundStyle(Color.accentColor)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .frame(width: 16, height: 22)
+                    // (Tapped well past its edges, so its row's no taller than one without.)
+                    .contentShape(Rectangle().inset(by: -14))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isOpen ? "Fold \(tag)" : "Unfold \(tag)")
+        } else {
+            Color.clear.frame(width: 16, height: 1)
+        }
+    }
+}
+
+/// How the lists of tags are laid out: each tag at the top level is a card of its own, with those
+/// open in it, so what's nested in what is plain to see.
+enum TagLayout {
+    /// Between the cards.
+    static let gap: CGFloat = 10
+    static let indent: CGFloat = 24
+
+    /// Rows, each with how deep it is, split at each at the top level.
+    static func cards<Row>(_ rows: [Row], depth: (Row) -> Int) -> [[Row]] {
+        rows.reduce(into: []) { cards, row in
+            if depth(row) == 0 || cards.isEmpty { cards.append([row]) } else { cards[cards.count - 1].append(row) }
+        }
+    }
+
+    /// Where the line under a row starts: at the name of whichever is less nested, it or the one
+    /// below it. (From its own, the line over a less nested one started too far in.)
+    static func line(under depth: Int, next: Int?, arrow: Bool = true) -> CGFloat {
+        CGFloat(min(depth, next ?? depth)) * indent + (arrow ? 24 : 0)
     }
 }
 
@@ -42,30 +75,21 @@ struct TagsScreen: View {
 
     @ViewBuilder private var arranged: some View {
         let open = Set(opened.split(separator: "\n").map(String.init)), unplaced = store.sorted(tags: store.unplacedTags, by: order)
-        Section {
-            ForEach(rows(store.tagTree.children(of: nil) + store.tagTree.stranded, under: [], open: open)) { row in
-                link(row.tag, title: row.tag, count: store.tagCount(row.tag), depth: row.depth) {
-                    // (An arrow's room is kept for every tag, so the counts line up.)
-                    if row.hasNested {
-                        Button { toggle(row.tag, open: open) } label: {
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .rotationEffect(.degrees(row.isOpen ? 90 : 0))
-                                // (Tapped well past its edges, so its row's no taller than one without.)
-                                .frame(width: 28, height: 22)
-                                .contentShape(Rectangle().inset(by: -11))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(row.isOpen ? "Fold \(row.tag)" : "Unfold \(row.tag)")
-                    } else { Color.clear.frame(width: 28, height: 1) }
+        ForEach(TagLayout.cards(rows(store.tagTree.children(of: nil) + store.tagTree.stranded, under: [], open: open)) { $0.depth }, id: \.[0].id) { card in
+            Section {
+                ForEach(Array(card.enumerated()), id: \.element.id) { place, row in
+                    link(row.tag, title: row.tag, count: store.tagCount(row.tag), depth: row.depth) {
+                        TagArrow(tag: row.tag, isOpen: row.hasNested ? row.isOpen : nil) { toggle(row.tag, open: open) }
+                    }
+                    .alignmentGuide(.listRowSeparatorLeading) { _ in TagLayout.line(under: row.depth, next: place + 1 < card.count ? card[place + 1].depth : nil) }
                 }
             }
         }
+        .listSectionSpacing(TagLayout.gap)
         if !unplaced.isEmpty {
             Section("Not placed yet") {
                 ForEach(unplaced, id: \.self) { tag in
-                    link(tag, title: tag, count: store.tagCount(tag), depth: 0) { Color.clear.frame(width: 28, height: 1) }
+                    link(tag, title: tag, count: store.tagCount(tag), depth: 0) { TagArrow(tag: tag, isOpen: nil) {} }
                 }
             }
         }
@@ -74,10 +98,18 @@ struct TagsScreen: View {
     @ViewBuilder private var slashed: some View {
         let counts = Dictionary(store.tags.map { ($0.tag, $0.count) }, uniquingKeysWith: { first, _ in first })
         let nested = Dictionary(grouping: store.tags.map(\.tag)) { ($0 as NSString).deletingLastPathComponent }
-        ForEach(walk(nested, from: ""), id: \.self) { tag in
-            link(tag, title: (tag as NSString).lastPathComponent, count: counts[tag] ?? 0, depth: tag.split(separator: "/").count - 1) { EmptyView() }
+        ForEach(TagLayout.cards(walk(nested, from: ""), depth: depth), id: \.[0]) { card in
+            Section {
+                ForEach(Array(card.enumerated()), id: \.element) { place, tag in
+                    link(tag, title: (tag as NSString).lastPathComponent, count: counts[tag] ?? 0, depth: depth(tag)) { EmptyView() }
+                        .alignmentGuide(.listRowSeparatorLeading) { _ in TagLayout.line(under: depth(tag), next: place + 1 < card.count ? depth(card[place + 1]) : nil, arrow: false) }
+                }
+            }
         }
+        .listSectionSpacing(TagLayout.gap)
     }
+
+    private func depth(_ tag: String) -> Int { tag.split(separator: "/").count - 1 }
 
     private func walk(_ nested: [String: [String]], from parent: String) -> [String] {
         store.sorted(tags: nested[parent] ?? [], by: order).flatMap { [$0] + walk(nested, from: $0) }
@@ -88,7 +120,7 @@ struct TagsScreen: View {
     private func link(_ tag: String, title: String, count: Int, depth: Int, @ViewBuilder arrow: () -> some View) -> some View {
         NavigationLink(value: Route.tag(tag)) {
             HStack(spacing: 8) {
-                TagBadge(isNested: depth > 0)
+                arrow()
                 Text(title).fontWeight(depth == 0 ? .semibold : .regular)
                 Spacer(minLength: 8)
                 if order == .edited {
@@ -96,11 +128,10 @@ struct TagsScreen: View {
                 } else if count > 0 { // (None are about one that's only mentioned.)
                     Text("\(count)").foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
                 }
-                arrow()
             }
-            .padding(.leading, CGFloat(depth) * 24)
+            .padding(.leading, CGFloat(depth) * TagLayout.indent)
         }
-        // (The arrow at the right opens a tag out, so none that means "go".)
+        // (An arrow opens a tag out, so none that means "go".)
         .navigationLinkIndicatorVisibility(.hidden)
         .homePlaceMenu(.tag(tag))
     }
@@ -120,10 +151,38 @@ struct TagsScreen: View {
     }
 }
 
-/// How the list of tags is sorted, and opening or closing all of it, at its top right.
-struct TagsMenu: View {
+/// Opens every tag out, or closes them all if any is open: at the top right of a list of tags.
+struct OpenAllButton: View {
+    let isAnyOpen: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        Button(isAnyOpen ? "Close all" : "Open all", systemImage: isAnyOpen ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
+            withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .default, toggle)
+        }
+    }
+}
+
+/// The tags page's, left of its sorting.
+struct TagsOpenButton: View {
     @EnvironmentObject private var store: PhoneStore
     @AppStorage("tagsOpen") private var opened = ""
+
+    var body: some View {
+        let tree = store.tagTree, open = Set(opened.split(separator: "\n").map(String.init))
+        // (Any in sight: one open inside a closed one isn't.)
+        let top = (tree.children(of: nil) + tree.stranded).filter { !tree.children(of: $0).isEmpty }
+        if store.arrangesTags, !top.isEmpty {
+            let isAnyOpen = top.contains { open.contains($0.lowercased()) }
+            OpenAllButton(isAnyOpen: isAnyOpen) {
+                opened = isAnyOpen ? "" : tree.names.filter { !tree.children(of: $0).isEmpty }.map { $0.lowercased() }.sorted().joined(separator: "\n")
+            }
+        }
+    }
+}
+
+/// How the list of tags is sorted, at its top right.
+struct TagsMenu: View {
     @AppStorage("tagSort") private var order = TagSort.name
 
     var body: some View {
@@ -134,15 +193,6 @@ struct TagsMenu: View {
                 Text("Last edited").tag(TagSort.edited)
             }
             .pickerStyle(.inline)
-            if store.arrangesTags {
-                Section {
-                    Button("Open all", systemImage: "chevron.down") {
-                        let tree = store.tagTree
-                        opened = tree.names.filter { !tree.children(of: $0).isEmpty }.map { $0.lowercased() }.sorted().joined(separator: "\n")
-                    }
-                    Button("Close all", systemImage: "chevron.right") { opened = "" }.disabled(opened.isEmpty)
-                }
-            }
         }
         .menuOrder(.fixed)
     }
