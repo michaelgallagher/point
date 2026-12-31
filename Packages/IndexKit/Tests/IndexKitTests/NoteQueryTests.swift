@@ -391,5 +391,11 @@ struct FilterTokenTests {
         let posts = try await vault.index.facets(of: ["Posts/Search.md", "Posts/Drafts/Tables.md"])
         #expect(posts.property("people") == nil)
         #expect(posts.property("status")?.values == [FilterFacets.Value(value: "draft", count: 1), FilterFacets.Value(value: "Published", count: 1)])
+        // One property on its own is the same as among them all.
+        for (ids, whole) in [(nil, all), (["Posts/Search.md", "Posts/Drafts/Tables.md"], posts)] as [([String]?, FilterFacets)] {
+            for property in whole.properties {
+                #expect(try await vault.index.facets(of: ids, only: property.name.uppercased()) == FilterFacets(properties: [property]))
+            }
+        }
     }
 }

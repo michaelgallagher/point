@@ -99,11 +99,12 @@ public struct Recall: Equatable, Sendable {
         return formatter
     }()
 
-    /// A day as it's shown: "21 October", or "21 October 2025" outside this year.
-    public static func shown(day: String, now: Date = Date(), calendar: Calendar = .current) -> String {
+    /// A day as it's shown: "21 October", or "21 October 2025" outside this year; `isShort`, "21 Oct".
+    public static func shown(day: String, now: Date = Date(), calendar: Calendar = .current, isShort: Bool = false) -> String {
         guard let date = dayFormatter.date(from: day) else { return day }
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return date.formatted(sameYear ? .dateTime.day().month(.wide) : .dateTime.day().month(.wide).year())
+        let style = Date.FormatStyle.dateTime.day().month(isShort ? .abbreviated : .wide)
+        return date.formatted(sameYear ? style : style.year())
     }
 
     /// The line under the properties: by people, "4 earlier meetings · last on 21 October";

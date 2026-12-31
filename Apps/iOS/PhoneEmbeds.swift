@@ -183,6 +183,10 @@ struct PhoneListView: View {
     /// Opens the list's filters, from a line at its top saying what it is ("In Reading ·
     /// format is Book · by published"), with a filter button at its end. Without it, no line.
     var edit: (() -> Void)?
+    /// A list note's own list: the line says all of it, however long, with no button of its own
+    /// (that's in the bar at the top).
+    var saysAll = false
+    @State private var summaryRoom: CGFloat = Self.summaryHeight
     @State private var values: [Note.ID: [String: [String]]] = [:]
 
     static let embedLimit = 10
@@ -271,8 +275,14 @@ struct PhoneListView: View {
             values = await embeds.propertyValues(names, of: shown.map(\.id))
         }
         .onChange(of: ids?.count, initial: true) { _, count in
-            onHeight?(Self.height(count: count ?? 0, limit: limit, hasDetails: !list.columns.isEmpty, edits: edit != nil, makesNotes: newNote != nil))
+            sayHeight(count: count ?? 0)
         }
+        .onChange(of: summaryRoom) { sayHeight(count: ids?.count ?? 0) }
+    }
+
+    private func sayHeight(count: Int) {
+        let height = Self.height(count: count, limit: limit, hasDetails: !list.columns.isEmpty, edits: edit != nil, makesNotes: newNote != nil)
+        onHeight?(height + (saysAll ? summaryRoom - Self.summaryHeight : 0))
     }
 
     /// What the list is, in a line, cut short if it's long, and a filter button: a tap
@@ -282,19 +292,25 @@ struct PhoneListView: View {
             HStack(spacing: 8) {
                 Text(embeds.store?.listVocabulary.summary(of: list) ?? "")
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(saysAll ? nil : 1)
                     .truncationMode(.tail)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
-                Image(systemName: "line.3.horizontal.decrease.circle")
-                    .imageScale(.large)
-                    .foregroundStyle(.tint)
+                if !saysAll {
+                    Image(systemName: "line.3.horizontal.decrease.circle")
+                        .imageScale(.large)
+                        .foregroundStyle(.tint)
+                }
             }
             .font(.subheadline)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(height: Self.summaryHeight, alignment: .top)
+        .fixedSize(horizontal: false, vertical: saysAll)
+        .padding(.bottom, saysAll ? 10 : 0)
+        .frame(height: saysAll ? nil : Self.summaryHeight, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { summaryRoom = $0 }
         .accessibilityLabel("Filters")
         .accessibilityValue(embeds.store?.listVocabulary.summary(of: list) ?? "")
     }

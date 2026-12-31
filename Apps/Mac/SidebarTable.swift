@@ -129,8 +129,7 @@ extension VaultModel {
             guard !hasWords || named.contains(note.id) || worded.contains(note.id) else { return false }
             if let matches, !matches.contains(note.id) { return false }
             guard let unread, note.id != selected else { return true }
-            let look = looks[note.id]
-            return unread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true
+            return FilterText.isShown(looks[note.id], unread: unread)
         }
         if content != .places, place == .trash { return trashedNotes.filter { shows($0.title) }.map { .trashed($0) } }
         let images = content == .places ? [] : store.images(in: place).filter { shows($0.name) }
