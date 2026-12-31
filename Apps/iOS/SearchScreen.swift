@@ -137,7 +137,9 @@ final class SearchCapsulePlace: ObservableObject {
         if shown == nil || next == nil || !moves {
             shown = next
         } else {
-            withAnimation(.smooth(duration: 0.35)) { shown = next }
+            // (Your notes coming or going springs a little, as the bar's own buttons do.)
+            let isPairing = (next?.newNote?.notes == nil) != (shown?.newNote?.notes == nil)
+            withAnimation(isPairing ? .spring(duration: 0.45, bounce: 0.28) : .smooth(duration: 0.35)) { shown = next }
         }
     }
 }
@@ -255,6 +257,17 @@ struct SearchCapsule: View {
     }
 }
 
+/// How the system's bar brings a button into a group: from a blur, as the glass widens for it.
+private struct ComesIntoFocus: ViewModifier {
+    let isAway: Bool
+
+    func body(content: Content) -> some View {
+        content.blur(radius: isAway ? 7 : 0).scaleEffect(isAway ? 0.6 : 1).opacity(isAway ? 0 : 1)
+    }
+
+    static var transition: AnyTransition { .modifier(active: ComesIntoFocus(isAway: true), identity: ComesIntoFocus(isAway: false)) }
+}
+
 /// New note: a round glass button, as the bar's own; a tap makes a note, and a long press
 /// offers the kinds, if any. On a note being read, it widens to the left to take in Your notes.
 private struct NewNoteButton: View {
@@ -268,17 +281,13 @@ private struct NewNoteButton: View {
             if let notes = newNote.notes {
                 Button(action: notes) { face("note.text") }
                     .accessibilityLabel("Your notes")
-                    .transition(.opacity)
+                    .transition(ComesIntoFocus.transition)
             }
             Spacer(minLength: 0)
-            Group {
-                if let more = newNote.more {
-                    Menu { more } label: { face("square.and.pencil", raised: 2) } primaryAction: { newNote.add() }
-                        .menuOrder(.fixed)
-                } else {
-                    Button(action: newNote.add) { face("square.and.pencil", raised: 2) }
-                }
-            }
+            // (A menu even with nothing in it, on a note: as a button there and a menu on a list,
+            // it was two, one fading out as the other slid in.)
+            Menu { newNote.more } label: { face("square.and.pencil", raised: 2) } primaryAction: { newNote.add() }
+                .menuOrder(.fixed)
             .accessibilityLabel("New note")
         }
         .padding(.horizontal, newNote.notes == nil ? 0 : 6)
