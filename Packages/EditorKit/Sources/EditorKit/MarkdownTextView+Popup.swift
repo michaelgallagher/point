@@ -241,6 +241,11 @@ extension MarkdownTextView {
             guard popup.choices.indices.contains(index) else { return }
             let tag = popup.choices[index].hasPrefix("#") ? String(popup.choices[index].dropFirst()) : popup.choices[index]
             finish(MarkdownEditing(text: string, tokens: tokens, selection: selectedRange()).complete(completion, with: tag))
+            // With no space after it, the cursor's still in the tag: it's finished all the same.
+            if self.popup != nil {
+                dismissedPopup = context.anchor
+                hidePopup()
+            }
         case .person(let range):
             guard popup.choices.indices.contains(index) else { return }
             // The `@` and the name typed become a link to the person's note.

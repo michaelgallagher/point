@@ -60,6 +60,16 @@ extension MarkdownParser {
     }
 }
 
+extension MarkdownParser {
+    /// Whether a tag's `#` can come after `before`, which comes after `earlier` (nil at the
+    /// start of the text): at the start, after a space, or after an opening parenthesis. Not
+    /// after `](`, where it's a link to a heading, finished or still being typed.
+    public static func tagCanStart(after before: UInt16?, _ earlier: UInt16?) -> Bool {
+        guard let before else { return true }
+        return isWhitespace(before) || (before == openParen && earlier != closeBracket)
+    }
+}
+
 /// Letters and digits in any script, plus `_`, `-` and `/`, as Obsidian allows in tags.
 private func isTagCharacter(_ c: UInt16) -> Bool {
     if c == underscore || c == dash || c == u("/") { return true }
@@ -393,7 +403,7 @@ private struct Parser {
                 // Scan the link text for emphasis, then jump over the destination.
                 skip = (link.textEnd, link.end)
                 i = link.textStart
-            } else if c == hash, i == r.lowerBound || isWhitespace(s[i - 1]), let tagEnd = tagEnd(from: i + 1, end: end) {
+            } else if c == hash, MarkdownParser.tagCanStart(after: at(i - 1), at(i - 2)), let tagEnd = tagEnd(from: i + 1, end: end) {
                 add(.tag(string((i + 1)..<tagEnd)), i..<tagEnd)
                 i = tagEnd
             } else if c == u("h"), startsBareURL(at: i, from: r.lowerBound), let urlEnd = urlEnd(from: i, end: end) {

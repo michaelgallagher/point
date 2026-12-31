@@ -244,6 +244,20 @@ struct SearchTests {
         }
     }
 
+    @Test func anIndexWithoutTagsInParenthesesReadsOnlyNotesThatMayHaveThem() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("IndexKit-\(UUID().uuidString).sqlite")
+        let vault = try await Fixture(["Tagged.md": "Seeds (#garden).", "Plain.md": "Seeds #shed."], indexURL: file)
+        defer { vault.cleanUp(); try? FileManager.default.removeItem(at: file) }
+        do {
+            let db = try Database(url: file)
+            try db.execute("DELETE FROM tags WHERE tag = 'garden'; UPDATE meta SET value = '10' WHERE key = 'version'")
+        }
+        let upgraded = try SearchIndex(url: file)
+        #expect(try await upgraded.update(notes: vault.notes) == 1)
+        #expect(try await upgraded.allTags().map(\.tag).sorted() == ["garden", "shed"])
+        #expect(try await upgraded.update(notes: vault.notes) == 0)
+    }
+
     @Test func aNoteThatCantBeReadKeepsItsEntryAndIsTriedAgain() async throws {
         var vault = try await Fixture(files)
         defer { vault.cleanUp() }

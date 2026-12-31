@@ -65,7 +65,7 @@ Part of [the plan](../PLAN.md).
   - **Links in properties:** typing `[[` in a text or list property suggests notes by title, as chips under the field, as tags are suggested. Click one, or Tab for the first, to finish the link (29 October 2026).
 - **Headings:** H1 26pt bold. H2 18pt semibold. H3 body size, bold. H4 body size, italic, not bold. H5 and H6 match H4.
 - **Links:** wikilinks look as they do now. Web links get a small `arrow.up.right.circle` symbol after them, so the two are easy to tell apart. The symbol takes up space in the line, which slightly changes how text flows.
-- **Tags:** shown as pills in a warm grey, in the text and the properties, as blue is for links and filters in use (27 December 2026; they were tinted with the highlight colour).
+- **Tags:** shown as pills in a warm grey, in the text and the properties, as blue is for links and filters in use (27 December 2026; they were tinted with the highlight colour). A tag in the text can come straight after an opening parenthesis, `(#garden)`, as well as after a space, and on the Mac tags have no spelling marks (31 December 2026).
 - **What tags mean** (24 December 2026; the two were one set before): a tag in the `tags` property says what the note is about; one in the text says that it comes up. A tag's page lists them apart. Tags added with a command go in the property.
 - **Pasting links:** pasting a URL over selected text makes that text a link.
 - **Completing wikilinks:** typing after `[[` lists matching note titles, but none is chosen until you pick one (arrow keys then Return or Tab, or a click). Typing on keeps what you typed. Before, the first title went into the text as you typed and a space kept it, so links to notes named by date came out wrong (28 October 2026).

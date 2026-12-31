@@ -124,6 +124,19 @@ struct LinkEditingTests {
         #expect(view.string == "Filed #work/imprint ")
     }
 
+    @Test func aTagFinishedInParenthesesClosesThePopup() {
+        let view = EditorTestSupport.makeEditor("see (#wo)", height: 300)
+        view.window?.makeFirstResponder(view)
+        view.completeTag = { _ in ["work", "work/imprint"] }
+        view.setSelectedRange(NSRange(location: 8, length: 0))
+        view.updatePopup()
+        #expect(view.popup?.choices == ["work", "work/imprint"])
+        view.choosePopupRow(0)
+        #expect(view.string == "see (#work)")
+        #expect(view.selectedRange() == NSRange(location: 10, length: 0))
+        #expect(view.popup == nil)
+    }
+
     @Test func noTagPopupForAHashAloneOrInCode() {
         let heading = EditorTestSupport.makeEditor("#", height: 300)
         heading.completeTag = { _ in ["work"] }
