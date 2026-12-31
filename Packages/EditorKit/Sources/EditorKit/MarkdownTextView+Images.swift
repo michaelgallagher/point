@@ -52,18 +52,6 @@ final class ImageEmbedView: NSView {
 }
 
 extension MarkdownTextView {
-    /// Captions are file names, not words: no spelling marks on them.
-    public override func setSpellingState(_ value: Int, range charRange: NSRange) {
-        guard value != 0, let storage = textStorage, NSMaxRange(charRange) <= storage.length, charRange.length > 0 else {
-            return super.setSpellingState(value, range: charRange)
-        }
-        var touchesImage = false
-        storage.enumerateAttribute(.pointImage, in: charRange) { found, _, stop in
-            if found != nil { touchesImage = true; stop.pointee = true }
-        }
-        if !touchesImage { super.setSpellingState(value, range: charRange) }
-    }
-
     /// Puts a view over the room above each image embed, where its line is laid out.
     func syncImageViews() {
         guard let storage = textStorage, let layoutManager, let container = textContainer else { return }
