@@ -20,7 +20,7 @@ final class Connections: ObservableObject {
     private(set) var note: Note
     /// The newest earlier note with the same people (last time), and what's worth seeing again
     /// in it (see `RecallHighlights`): nil by topics, or with no earlier note.
-    @Published private(set) var lastTime: LastTime?
+    @Published private(set) var lastTime: RecallFindings.LastTime?
     /// Unticked to-dos across the earlier notes with the same people, newest first.
     @Published private(set) var stillOpen: [RecallHighlights.Carried] = []
     /// Unticked to-dos in the weekly notes naming the note's people or topics (see `WeeklyTodos`).
@@ -28,39 +28,11 @@ final class Connections: ObservableObject {
     var openCount: Int { stillOpen.count + weeklyOpen.count }
     /// What a weekly note or a draft shows (see `WeekRecall`, `DraftRecall`).
     @Published private(set) var groups: [RecallGroup] = []
-    /// Those, as the readout says them.
-    private var groupsReadout: String?
     /// Nothing at all to show for the note, now it's been asked.
     var isEmpty: Bool { isLoaded && related.isEmpty && mentions.isEmpty && lastTime == nil && groups.isEmpty }
 
-    struct LastTime: Equatable {
-        let id: Note.ID
-        let day: String?
-        let highlights: RecallHighlights
-        /// Its text, to summarise.
-        let text: String
-        /// Whether it's the same meeting (by title or people), so truly last time; else only
-        /// the earlier note most like this one, called by its title.
-        let isSameMeeting: Bool
-        /// Its title without its day.
-        let title: String
-
-        /// "Last time · 14 December", or "Steering group · 18 September".
-        var heading: String {
-            (isSameMeeting ? "Last time" : title) + (day.map { " · " + Recall.shown(day: $0) } ?? "")
-        }
-
-        /// In the line under the properties: "Last time 14 December", "Before: Steering group, 18 September".
-        var readout: String {
-            let when = day.map { Recall.shown(day: $0) }
-            return isSameMeeting ? "Last time" + (when.map { " " + $0 } ?? "") : "Before: " + title + (when.map { ", " + $0 } ?? "")
-        }
-    }
-
     /// Apple Intelligence's summary of last time, once asked for (see `summariseLastTime()`).
     @Published private(set) var lastSummary: RecallSummary?
-    /// Last time, as the readout says it.
-    private var lastTimeReadout: String?
     @Published private(set) var isSummarising = false
 
     /// Summarises last time, if it hasn't been: as the panel shows it, not before.
@@ -78,24 +50,17 @@ final class Connections: ObservableObject {
         if lastTime?.text == last.text { lastSummary = summary }
     }
 
-    /// How many earlier notes are read for what's still open: the newest.
-    static let notesReadForOpen = 20
-
     /// Whether it has been asked once, so the panel can say "Nothing related" rather than nothing.
     @Published private(set) var isLoaded = false
     /// Whether there's anything for the margin, for the page laid out around it.
     let marginContent = MarginContent()
-    /// What it shares, as its frontmatter says (see `take(_:name:)`), and its own type.
-    private(set) var recall: Recall?
-    /// How last time is chosen, as its frontmatter says.
-    private var lastTimeRule: RecallLastTime?
-    /// The week it's the note of, or the draft it is, if either.
-    private var week: WeekRecall?
-    private(set) var draft: DraftRecall?
+    /// What to look for, as its frontmatter says (see `take(_:name:)`), and its own type.
+    private var rules = RecallRules()
+    var recall: Recall? { rules.recall }
+    var draft: DraftRecall? { rules.draft }
     private(set) var ownType: String?
-    /// What the recall's query found, newest first, and their values.
-    private var sharedIDs: [Note.ID] = []
-    private var sharedValues: [Note.ID: [String: [String]]] = [:]
+    /// What was found when it was last asked for.
+    private var found = RecallFindings()
     private var placement = RelatedNotes.Placement.current
     private var isOff = LinksPlacement.current == .off
     private weak var model: VaultModel?
@@ -139,20 +104,13 @@ final class Connections: ObservableObject {
     func take(_ frontmatter: Frontmatter?, name: String) {
         guard let model else { return }
         let typeProperty = model.store.kinds.property
-        let week = WeekRecall(frontmatter: frontmatter, name: name, typeProperty: typeProperty)
-        let draft = DraftRecall(frontmatter: frontmatter, name: name, typeProperty: typeProperty)
-        // A draft has its own groups, by kind, in place of everything on its topics in one.
-        let recall = draft == nil ? model.store.recall(of: frontmatter, name: name) : nil
-        let lastTimeRule = draft == nil ? model.store.lastTime(of: frontmatter, name: name) : nil
+        let rules = model.store.recallRules(of: frontmatter, name: name)
         let ownType = frontmatter?.properties.first { $0.key.caseInsensitiveCompare(typeProperty) == .orderedSame }?
             .values.first?.trimmingCharacters(in: .whitespaces)
         let typeChanged = ownType != self.ownType
         self.ownType = ownType?.isEmpty == false ? ownType : nil
-        if recall != self.recall || lastTimeRule != self.lastTimeRule || week != self.week || draft != self.draft {
-            self.week = week
-            self.draft = draft
-            self.recall = recall
-            self.lastTimeRule = lastTimeRule
+        if rules != self.rules {
+            self.rules = rules
             // While it's being typed; the editor's first refresh, as it loads, comes sooner.
             refresh(after: 0.3)
         } else if typeChanged {
@@ -174,165 +132,41 @@ final class Connections: ObservableObject {
                     .sink { [weak self] _ in self?.refresh() }
                 return
             }
-            let note = self.note
-            let typeProperty = model.store.kinds.property
-            let backlinks = (try? await index.backlinks(to: note, notes: notes, typeProperty: typeProperty)) ?? []
-            let mentions = (try? await index.unlinkedMentions(of: note, notes: notes)) ?? []
-            var sharedIDs: [Note.ID] = []
-            var sharedValues: [Note.ID: [String: [String]]] = [:]
-            if let recall = self.recall {
-                sharedIDs = ((try? await index.notes(matching: recall.query)) ?? []).filter { $0 != note.id }
-                // Room for the ones left out as links, with `placement` `.links`.
-                let ranked = Array(sharedIDs.prefix(RelatedNotes.sharedLimit + backlinks.count))
-                sharedValues = (try? await index.propertyValues(RecallDetails.keys(for: recall, typeProperty: typeProperty), of: ranked)) ?? [:]
-            }
-            // Last time: the earlier note most like this one (see `RecallLastTime`), and its
-            // useful lines, read from its file (off the main thread).
-            var lastTime: LastTime?
-            if let rule = self.lastTimeRule {
-                var ids: [Note.ID] = []
-                if let query = rule.query { ids = Array(((try? await index.notes(matching: query)) ?? []).prefix(RecallLastTime.weighed)) }
-                let found = Set(ids)
-                // Those with the same title, sharing nothing it says.
-                ids += await Task.detached(priority: .userInitiated) {
-                    notes.filter { $0.id != note.id && !found.contains($0.id) && rule.mayHaveSameTitle($0.name) }.map(\.id)
-                }.value
-                ids.removeAll { $0 == note.id }
-                let values = (try? await index.propertyValues(rule.keys, of: ids)) ?? [:]
-                if let (best, isSame) = rule.pick(among: ids, name: { model.note($0)?.name }, values: values),
-                   let bestNote = model.note(best) {
-                    let url = bestNote.url
-                    let text = await Task.detached(priority: .userInitiated) { try? NoteReader.read(contentsOf: url) }.value
-                    if let text {
-                        let day = values[best]?["date"]?.lazy.compactMap(Recall.day).first ?? model.note(best).flatMap { Recall.day($0.name) }
-                        let title = RecallLastTime.shownTitle(of: bestNote.title)
-                        lastTime = LastTime(id: best, day: day, highlights: RecallHighlights(text: text), text: text,
-                                            isSameMeeting: isSame, title: title.isEmpty ? bestNote.title : title)
-                    }
-                }
-            }
-            // By people: what's still open in the earlier meetings with them.
-            var stillOpen: [RecallHighlights.Carried] = []
-            if self.recall?.basis == .people, !sharedIDs.isEmpty {
-                let files = sharedIDs.prefix(Self.notesReadForOpen).compactMap { id in model.note(id).map { (id, $0.url) } }
-                let texts = await Task.detached(priority: .userInitiated) {
-                    files.compactMap { id, url in (try? NoteReader.read(contentsOf: url)).map { (id: id, text: $0) } }
-                }.value
-                stillOpen = RecallHighlights.stillOpen(in: texts)
-            }
-            // What's still open in the weekly notes about its people or topics.
-            var weeklyOpen: [WeeklyTodos.Found] = []
-            if let recall = self.recall {
-                let typed = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.type))]))) ?? [])
-                let weeks = WeeklyTodos.newestFirst(notes.filter { $0.id != note.id && (typed.contains($0.id) || WeeklyTodos.isWeekly(name: $0.name)) }
-                    .map { (id: $0.id, name: $0.name, modified: $0.modified) })
-                let files = weeks.prefix(WeeklyTodos.weeksRead).compactMap { id in model.note(id).map { (id, $0.url) } }
-                let people = recall.basis == .people ? recall.names : []
-                let topics = recall.basis == .topics ? recall.names : []
-                weeklyOpen = await Task.detached(priority: .userInitiated) {
-                    let texts = files.compactMap { id, url in (try? NoteReader.read(contentsOf: url)).map { (id: id, text: $0) } }
-                    return WeeklyTodos.about(WeeklyTodos.open(in: texts), people: people, topics: topics)
-                }.value
-            }
-            var groups: [RecallGroup] = []
-            let asked = Date()
-            if let week = self.week {
-                groups = await self.groups(for: week, model: model, index: index)
-            } else if let draft = self.draft {
-                groups = await self.groups(for: draft, model: model, index: index)
-            }
-            let groupsReadout = groups.isEmpty ? nil : groups.map(\.counted).joined(separator: " · ")
-            guard !Task.isCancelled else { return }
-            if self.week != nil || self.draft != nil {
-                Trace.mark("groups \(note.name) in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(groupsReadout ?? "none")" + groups.map { group in
+            let note = self.note, rules = self.rules, asked = Date()
+            // As `VaultModel.note(_:)` finds them: one gone in the last scan may yet turn up elsewhere.
+            var byID = model.store.notesByID
+            byID.merge(model.store.notesGoingElsewhere) { now, _ in now }
+            guard let found = await RecallFindings.gather(for: note, rules: rules, notes: notes, byID: byID, index: index,
+                                                          kinds: model.store.kinds, reading: .all), !Task.isCancelled else { return }
+            if rules.week != nil || rules.draft != nil {
+                let counted = found.groups.isEmpty ? "none" : found.groups.map(\.counted).joined(separator: " · ")
+                Trace.mark("groups \(note.name), with all that's related, in \(Int(Date().timeIntervalSince(asked) * 1000)) ms: \(counted)" + found.groups.map { group in
                     "\n    \(group.title): " + group.rows.prefix(6).map { $0.line?.text ?? "\($0.noteID) [\($0.why ?? "")]" }.joined(separator: " | ")
                 }.joined())
             }
-            if groups != self.groups { self.groups = groups }
-            self.groupsReadout = groupsReadout
-            if weeklyOpen != self.weeklyOpen { self.weeklyOpen = weeklyOpen }
-            if lastTime != self.lastTime {
-                if lastTime?.text != self.lastTime?.text { lastSummary = lastTime.flatMap { RecallSummaries.shared.saved(for: $0.text) } }
-                self.lastTime = lastTime
+            self.found = found
+            if found.groups != self.groups { self.groups = found.groups }
+            if found.weeklyOpen != self.weeklyOpen { self.weeklyOpen = found.weeklyOpen }
+            if found.lastTime != self.lastTime {
+                if found.lastTime?.text != self.lastTime?.text { lastSummary = found.lastTime.flatMap { RecallSummaries.shared.saved(for: $0.text) } }
+                self.lastTime = found.lastTime
             }
-            self.lastTimeReadout = lastTime?.readout
-            if stillOpen != self.stillOpen { self.stillOpen = stillOpen }
-            self.backlinks = backlinks
-            self.mentions = mentions
-            self.sharedIDs = sharedIDs
-            self.sharedValues = sharedValues
+            if found.stillOpen != self.stillOpen { self.stillOpen = found.stillOpen }
+            self.backlinks = found.backlinks
+            self.mentions = found.mentions
             self.isLoaded = true
             self.rebuild()
         }
     }
 
-    /// What a weekly note shows: the weeks before it and its week's meetings, read from their files.
-    private func groups(for recall: WeekRecall, model: VaultModel, index: SearchIndex) async -> [RecallGroup] {
-        let note = self.note, notes = model.notes, week = recall.week
-        let typeProperty = model.store.kinds.property
-        let weekly = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.type))]))) ?? [])
-        // Logs are of days and reviews too: only those named as a week's.
-        let logs = Set((try? await index.notes(matching: NoteQuery([.property(typeProperty, .equals(WeeklyTodos.logType))]))) ?? [])
-        let before = recall.before(notes.filter { $0.id != note.id && (weekly.contains($0.id) || logs.contains($0.id) && WeeklyTodos.isWeekly(name: $0.name)) }.map { (id: $0.id, name: $0.name) })
-            .prefix(WeeklyTodos.weeksRead).compactMap { id in model.note(id).map { (id, $0.url) } }
-        // By `date`, else the day the name starts with.
-        let dated = (try? await index.notes(matching: NoteQuery([.property("date", .greaterOrEqual(week.monday)), .property("date", .less(week.next))]))) ?? []
-        let near = Set(dated).union(notes.lazy.filter { Recall.day($0.name).map(week.contains) ?? false }.map(\.id))
-        let values = (try? await index.propertyValues(["date", typeProperty], of: Array(near))) ?? [:]
-        let meetings = near.compactMap { id -> (Note, String)? in
-            guard let found = model.note(id), let row = values[id],
-                  row[typeProperty.lowercased()]?.first?.caseInsensitiveCompare(WeekRecall.meetingType) == .orderedSame,
-                  let day = row["date"]?.lazy.compactMap(Recall.day).first ?? Recall.day(found.name), week.contains(day) else { return nil }
-            return (found, day)
-        }.sorted { ($0.1, $0.0.name) < ($1.1, $1.0.name) }
-        return await Task.detached(priority: .userInitiated) {
-            guard let text = try? NoteReader.read(contentsOf: note.url) else { return [] }
-            return WeekRecall.groups(
-                text: text,
-                before: before.compactMap { id, url in (try? NoteReader.read(contentsOf: url)).map { (id: id, text: $0) } },
-                meetings: meetings.compactMap { found, day in
-                    (try? NoteReader.read(contentsOf: found.url)).map { (id: found.id, name: found.name, day: day, text: $0) }
-                })
-        }.value
-    }
-
-    /// What a draft shows: the sources and notes directly related to it, each with why.
-    private func groups(for draft: DraftRecall, model: VaultModel, index: SearchIndex) async -> [RecallGroup] {
-        let note = self.note, typeProperty = model.store.kinds.property.lowercased()
-        let text = await Task.detached(priority: .userInitiated) { try? NoteReader.read(contentsOf: note.url) }.value
-        guard let text else { return [] }
-        let body = (text as NSString).substring(from: RecallHighlights.bodyStart(of: text))
-        let close = (try? await index.closest(to: body, of: note.id)) ?? []
-        let reads = model.store.kinds.kinds.filter { $0.read != nil }
-        let sourceTypes = Set(reads.map { $0.name.lowercased() })
-        let readProperties = Set(reads.compactMap { $0.read?.lowercased() })
-        let values = (try? await index.propertyValues(named: [typeProperty, "status", "tags", "date"] + readProperties)) ?? [:]
-        // One close to it may have no properties at all.
-        let named = Set(values.keys).union(close.map(\.id)).compactMap { id in model.note(id).map { (note: $0, row: values[id] ?? [:]) } }
-        return await Task.detached(priority: .userInitiated) {
-            let candidates = named.map { found, row in
-                DraftRecall.Candidate(id: found.id, name: found.name, type: row[typeProperty]?.first ?? "", status: row["status"]?.first ?? "",
-                                      topics: (row["tags"] ?? []).compactMap(Recall.personName),
-                                      day: row["date"]?.lazy.compactMap(Recall.day).first ?? Recall.day(found.name),
-                                      read: readProperties.lazy.flatMap { row[$0] ?? [] }.compactMap(Recall.day).first)
-            }
-            return draft.groups(id: note.id, candidates: candidates, close: close, links: WeekRecall.links(in: text), sourceTypes: sourceTypes)
-        }.value
-    }
-
     /// Ranks and groups what was found (quick: no lookups).
     private func rebuild() {
         guard let model else { return }
-        let all = RelatedNotes(noteID: note.id, recall: recall, sharedIDs: sharedIDs, values: sharedValues,
+        let all = RelatedNotes(noteID: note.id, recall: recall, sharedIDs: found.sharedIDs, values: found.sharedValues,
                                title: { model.note($0)?.title }, name: { model.note($0)?.name },
                                typeProperty: model.store.kinds.property, backlinks: backlinks, type: nil, placement: placement)
         if all != related { related = all }
-        // "Last time 14 December · 2 still open · 4 earlier meetings": what's most use first, as
-        // a narrow window cuts its end off.
-        let rest = groupsReadout ?? all.readout(ownType: ownType, unlinkedMentions: mentions.count, showsLastDay: lastTimeReadout == nil)
-        let open = openCount > 0 ? "\(openCount.formatted()) still open" : nil
-        let parts = groupsReadout == nil && lastTimeReadout != nil ? [lastTimeReadout, open, rest] : [rest, open]
-        let readout = rest == nil && lastTimeReadout == nil ? nil : parts.compactMap { $0 }.joined(separator: " · ")
+        let readout = found.readout(related: all, ownType: ownType)
         if readout != self.readout { self.readout = readout }
         readoutIsRecall = all.sharedTotal > 0
         if isLoaded {
@@ -362,7 +196,8 @@ final class Connections: ObservableObject {
             NSSound.beep()
             return refresh()
         }
-        mentions.removeAll { $0.id == mention.id }
+        found.mentions.removeAll { $0.id == mention.id }
+        mentions = found.mentions
         rebuild()
         refresh(after: 1.5)
     }
@@ -471,29 +306,6 @@ struct RelatedReadout: View {
 }
 
 // MARK: What lines are called
-
-enum RelatedLabels {
-    /// What a line is, under it: decisions and to-dos say so; lines under a next-steps heading
-    /// need nothing.
-    static func label(_ kind: RecallHighlights.Kind) -> String? {
-        switch kind {
-        case .open, .marked: "To do"
-        case .question: "Question"
-        case .inProgress: "In progress"
-        case .decision: "Decided"
-        case .action: nil
-        }
-    }
-
-    /// Where an open item is from, and what it is if not a to-do: "From 3 December · Question".
-    static func from(_ from: String?, _ kind: RecallHighlights.Kind) -> String? {
-        let what = kind == .question || kind == .inProgress ? label(kind) : nil
-        let parts = [from, what].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
-    }
-
-    static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
-}
 
 // MARK: The panels
 
@@ -803,7 +615,7 @@ struct MarginList: View {
     // MARK: Sections
 
     @ViewBuilder
-    private func lastTime(_ last: Connections.LastTime) -> some View {
+    private func lastTime(_ last: RecallFindings.LastTime) -> some View {
         let summary = connections.lastSummary?.points ?? []
         let found = last.highlights.lines.filter { line in
             !summary.contains { $0.location == line.range.location }
@@ -874,7 +686,7 @@ struct MarginList: View {
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(item.text).lineLimit(3)
+                            Text(RelatedLabels.shown(item.text)).lineLimit(3)
                             Text(item.from)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -956,7 +768,7 @@ struct MarginList: View {
     private func lineButton(_ text: String, context: String?, open: @escaping () -> Void) -> some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(text).lineLimit(4)
+                Text(RelatedLabels.shown(text)).lineLimit(4)
                 if let context, !context.isEmpty {
                     Text(context)
                         .font(.caption)

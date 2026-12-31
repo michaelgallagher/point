@@ -618,11 +618,6 @@ final class PhoneStore: ObservableObject {
         }.prefix(20))
     }
 
-    /// The notes linking to `note`, each with the line its link is on, by title.
-    func backlinks(to note: Note) async -> [Backlink] {
-        (try? await index?.backlinks(to: note, notes: notes, typeProperty: kinds.property)) ?? []
-    }
-
     /// Where to take a note to as it opens (from its backlink, the link to the note it came
     /// from), until it's taken.
     private var revealing: (id: Note.ID, range: NSRange?, match: SearchPlace?)?
@@ -631,6 +626,12 @@ final class PhoneStore: ObservableObject {
     func open(_ backlink: Backlink) {
         if backlink.range.location != NSNotFound { revealing = (backlink.noteID, backlink.range, nil) }
         linkedRoute = .note(backlink.noteID)
+    }
+
+    /// Opens a note at a line of it.
+    func open(_ id: Note.ID, at line: NSRange) {
+        revealing = (id, line, nil)
+        linkedRoute = .note(id)
     }
 
     /// Opens a note a search found by its text, at what it found.
@@ -757,13 +758,13 @@ final class PhoneStore: ObservableObject {
     /// `.point/types.json`, as on the Mac.
     @Published private(set) var pointTypes = PointTypes()
 
-    /// What came before a note (its earlier meetings with the same people, or the notes on a
+    /// What to look for beside a note (its earlier meetings with the same people, or the notes on a
     /// post's tags), as on the Mac: people are in the properties of Point's person kind, else
     /// in `people`.
-    func recall(of frontmatter: Frontmatter?, name: String) -> Recall? {
+    func recallRules(of frontmatter: Frontmatter?, name: String) -> RecallRules {
         let personKeys = pointTypes.properties.filter { $0.value.type == .person }.map(\.key)
-        return Recall(frontmatter: frontmatter, name: name, typeProperty: kinds.property,
-                      personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
+        return RecallRules(frontmatter: frontmatter, name: name, typeProperty: kinds.property,
+                           personProperties: personKeys.isEmpty ? ["people"] : personKeys.sorted())
     }
 
     /// Gives a property one of Point's own kinds (nil: back to Obsidian's types alone). It's

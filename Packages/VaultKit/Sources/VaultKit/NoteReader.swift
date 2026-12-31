@@ -35,6 +35,13 @@ public enum NoteReader {
         _ = try? coordinated(url) { _ in true }
     }
 
+    /// Whether a file's contents are on the device, so reading it won't wait for iCloud. (A file
+    /// that isn't there at all isn't: iCloud may have left a placeholder for it.)
+    public static func isOnDevice(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_flags & VaultScanner.datalessFlag == 0
+    }
+
     /// Reads a file's text, refusing anything that wouldn't write back byte-for-byte.
     public static func read(contentsOf url: URL) throws -> String {
         let data = try coordinated(url) { try Data(contentsOf: $0) }

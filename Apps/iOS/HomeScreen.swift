@@ -198,6 +198,7 @@ struct HomeScreen: View {
             if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path != [.note(id)], notes.contains(where: { $0.id == id }) {
                 path = [.note(id)]
             }
+            // (`-PhoneShowRelated YES` then opens its related notes: see `NoteSession`.)
             #endif
         }
     }

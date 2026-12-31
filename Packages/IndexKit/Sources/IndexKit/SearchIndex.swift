@@ -693,8 +693,10 @@ public actor SearchIndex {
 
     /// The notes linking to `note`, each with the line the link is on.
     /// Each also says which properties it links from, what type it is (`typeProperty`) and
-    /// when it was.
-    public func backlinks(to note: Note, notes: [Note], typeProperty: String = "type") throws -> [Backlink] {
+    /// when it was. `read` gives a note's text, or nil to leave the note out; one that isn't
+    /// downloaded is still listed, as the index knows of its link, without the line it's on.
+    public func backlinks(to note: Note, notes: [Note], typeProperty: String = "type",
+                          read: @Sendable (Note) -> String? = { try? NoteReader.read(contentsOf: $0.url) }) throws -> [Backlink] {
         var candidates: [Note.ID] = []
         var properties: [Note.ID: [String]] = [:]
         var types: [Note.ID: String] = [:]
@@ -717,7 +719,11 @@ public actor SearchIndex {
         let resolver = LinkResolver(notes: notes)
         let byID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return candidates.compactMap { id -> Backlink? in
-            guard id != note.id, let source = byID[id], let text = try? NoteReader.read(contentsOf: source.url) else { return nil }
+            guard id != note.id, let source = byID[id] else { return nil }
+            guard let text = read(source) else {
+                guard !source.isDownloaded, resolver.resolve(wikiTarget: note.name, from: id)?.id == note.id else { return nil }
+                return Backlink(noteID: id, title: source.title, context: "", properties: properties[id] ?? [], type: types[id], date: dates[id])
+            }
             let ns = text as NSString
             func backlink(at range: NSRange) -> Backlink {
                 let line = ns.substring(with: ns.lineRange(for: NSRange(location: range.location, length: 0)))
@@ -739,8 +745,9 @@ public actor SearchIndex {
 
     /// Places where other notes mention `note` by name without linking to it: at most
     /// `perNote` from each note and `limit` in all, because a note named after a common word
-    /// ("Meeting") can be mentioned thousands of times.
-    public func unlinkedMentions(of note: Note, notes: [Note], perNote: Int = 3, limit: Int = 50) throws -> [Mention] {
+    /// ("Meeting") can be mentioned thousands of times. `read` is as for `backlinks`.
+    public func unlinkedMentions(of note: Note, notes: [Note], perNote: Int = 3, limit: Int = 50,
+                                 read: @Sendable (Note) -> String? = { try? NoteReader.read(contentsOf: $0.url) }) throws -> [Mention] {
         let titleWords = Fuzzy.words(note.title)
         guard !titleWords.isEmpty else { return [] }
         let phrase = "\"" + titleWords.joined(separator: " ") + "\""
@@ -750,7 +757,7 @@ public actor SearchIndex {
         var mentions: [Mention] = []
         for id in candidates where id != note.id {
             guard mentions.count < limit else { break }
-            guard let source = byID[id], let text = try? NoteReader.read(contentsOf: source.url) else { continue }
+            guard let source = byID[id], let text = read(source) else { continue }
             mentions += Self.mentions(of: note.title, in: text, noteID: id, noteTitle: source.title).prefix(perNote)
         }
         return Array(mentions.prefix(limit))

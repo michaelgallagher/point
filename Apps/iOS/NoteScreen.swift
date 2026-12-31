@@ -337,13 +337,12 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// Whether the related notes have been asked for once, so the sheet can say "Nothing related".
     @Published private(set) var relatedIsLoaded = false
     @Published var showsRelated = false
-    /// What it shares, as its frontmatter says, and its own type.
-    private(set) var recall: Recall?
+    /// What to look for, as its frontmatter and name say, and its own type.
+    private var recallRules = RecallRules()
     private(set) var ownType: String?
-    /// The notes linking here, and those sharing something (newest first) with their values.
-    private var backlinks: [Backlink] = []
-    private var sharedIDs: [Note.ID] = []
-    private var sharedValues: [Note.ID: [String: [String]]] = [:]
+    /// What was found when it was last asked for: last time, what's still open, and what
+    /// `related` ranks and groups.
+    @Published private(set) var found = RecallFindings()
     private var relatedTask: Task<Void, Never>?
     /// Writing in the note, when the format bar takes the bottom of the screen.
     @Published private(set) var isWriting = false
@@ -892,6 +891,16 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                     while let responder = next, !(responder is UINavigationController) { next = responder.next }
                     (next as? UINavigationController)?.popViewController(animated: false)
                 }
+            }
+        }
+        // `-PhoneShowRelated YES` opens its related notes; `-PhoneOpenRecall YES`, last time at its first line.
+        if firstOpen, UserDefaults.standard.bool(forKey: "PhoneShowRelated") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.showsRelated = true }
+        }
+        if firstOpen, UserDefaults.standard.bool(forKey: "PhoneOpenRecall") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let last = self?.found.lastTime else { return }
+                self?.openRelated(last.id, at: last.highlights.lines.last?.range)
             }
         }
         if firstOpen, let step = UserDefaults.standard.string(forKey: "PhoneEditList") {
@@ -1503,24 +1512,16 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// or people (see `Recall`), then ranks and groups them (`RelatedNotes`), as the Mac does.
     func refreshRelated(after delay: Double = 0) {
         relatedTask?.cancel()
-        let note = note, recall = recall
+        let note = note, rules = recallRules
         relatedTask = Task { [weak self] in
             if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
             guard let self, !Task.isCancelled else { return }
-            let store = self.store
-            let typeProperty = store.kinds.property
-            let backlinks = await store.backlinks(to: note)
-            var sharedIDs: [Note.ID] = []
-            var sharedValues: [Note.ID: [String: [String]]] = [:]
-            if let recall, let index = store.searchIndex {
-                sharedIDs = ((try? await index.notes(matching: recall.query)) ?? []).filter { $0 != note.id }
-                let ranked = Array(sharedIDs.prefix(RelatedNotes.sharedLimit + backlinks.count))
-                sharedValues = await store.embeds.propertyValues(RecallDetails.keys(for: recall, typeProperty: typeProperty), of: ranked)
-            }
-            guard !Task.isCancelled, self.note == note, self.recall == recall else { return }
-            self.backlinks = backlinks
-            self.sharedIDs = sharedIDs
-            self.sharedValues = sharedValues
+            // Only what's on the phone is read: a note iCloud would have to fetch could take minutes.
+            guard let index = self.store.searchIndex,
+                  let found = await RecallFindings.gather(for: note, rules: rules, notes: self.store.notes, index: index, kinds: self.store.kinds,
+                                                          reading: .downloaded, includesMentions: false),
+                  !Task.isCancelled, self.note == note, self.recallRules == rules else { return }
+            if found != self.found { self.found = found }
             self.relatedIsLoaded = true
             self.rebuildRelated()
         }
@@ -1529,10 +1530,10 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     /// Ranks and groups what was found (quick: no lookups), and updates the readout.
     private func rebuildRelated() {
         let store = store
-        let make = { [note, recall, sharedIDs, sharedValues, backlinks] (type: String?) in
-            RelatedNotes(noteID: note.id, recall: recall, sharedIDs: sharedIDs, values: sharedValues,
+        let make = { [note, recall = recallRules.recall, found] (type: String?) in
+            RelatedNotes(noteID: note.id, recall: recall, sharedIDs: found.sharedIDs, values: found.sharedValues,
                          title: { store.note($0)?.title }, name: { store.note($0)?.name },
-                         typeProperty: store.kinds.property, backlinks: backlinks, type: type)
+                         typeProperty: store.kinds.property, backlinks: found.backlinks, type: type)
         }
         let all = make(nil)
         if let type = relatedType, !all.types.contains(where: { $0.type.caseInsensitiveCompare(type) == .orderedSame }) {
@@ -1541,14 +1542,16 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         }
         let narrowed = relatedType == nil ? all : make(relatedType)
         if narrowed != related { related = narrowed }
-        let icon = all.sharedTotal > 0 ? (recall?.basis == .topics ? "rectangle.stack" : "clock.arrow.circlepath") : "link"
-        header?.showRelated(all.readout(ownType: ownType, unlinkedMentions: 0), icon: icon)
+        let isByTopic = recallRules.recall?.basis == .topics || recallRules.draft != nil
+        let isRecall = all.sharedTotal > 0 || found.lastTime != nil || found.openCount > 0 || !found.groups.isEmpty
+        header?.showRelated(found.shortReadout(related: all, ownType: ownType), icon: isRecall ? (isByTopic ? "rectangle.stack" : "clock.arrow.circlepath") : "link")
         textView?.setNeedsLayout()
     }
 
-    /// Opens a note sharing something with this one, from the related notes.
-    func openRelated(_ id: Note.ID) {
+    /// Opens a note from the related notes, at one of its lines if given.
+    func openRelated(_ id: Note.ID, at line: NSRange? = nil) {
         showsRelated = false
+        if let line { return store.open(id, at: line) }
         store.linkedRoute = .note(id)
     }
 
@@ -1780,9 +1783,9 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             .values.first?.trimmingCharacters(in: .whitespaces)
         let typeChanged = (type?.isEmpty == false ? type : nil) != ownType
         ownType = type?.isEmpty == false ? type : nil
-        let changed = store.recall(of: parsed, name: note.name)
-        if changed != recall {
-            recall = changed
+        let changed = store.recallRules(of: parsed, name: note.name)
+        if changed != recallRules {
+            recallRules = changed
             // While it's typed (as the note opens, its loading asks at once, after this).
             refreshRelated(after: 0.3)
         } else if typeChanged {
@@ -2058,7 +2061,7 @@ final class NoteHeader: UIView {
         setNeedsLayout()
     }
 
-    /// What's related, as the Mac's readout says it: "4 earlier meetings · last on 21 October",
+    /// What's related, as `RecallFindings.shortReadout` says it: "Last 14 Dec · 2 open",
     /// "23 notes on Org design", or "4 links (articles by this person and mentions)". Nothing
     /// related (nil), and the button goes.
     func showRelated(_ readout: String?, icon: String) {

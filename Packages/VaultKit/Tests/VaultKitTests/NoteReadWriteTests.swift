@@ -9,6 +9,14 @@ struct NoteReadWriteTests {
         return url
     }
 
+    @Test func saysWhatIsOnTheDevice() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).md")
+        #expect(!NoteReader.isOnDevice(url))
+        try Data("Text".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(NoteReader.isOnDevice(url))
+    }
+
     @Test func readsAndWritesBackTheSameBytes() throws {
         let bytes = Data("\u{FEFF}# Café\r\nline two\n\n".utf8) // BOM, CRLF and non-ASCII survive.
         let url = try file(bytes)
