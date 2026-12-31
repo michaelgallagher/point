@@ -1450,10 +1450,13 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     }
 
     /// The note's highlights in the saved text, for the notes sheet's list.
-    var highlights: [(range: NSRange, text: String)] {
-        guard let onDisk else { return [] }
-        let start = ReaderNotes.markerLine(in: onDisk).map(NSMaxRange) ?? 0
-        return MarkdownEditing.highlights(in: onDisk, from: start, skipping: ReaderNotes.marker)
+    var highlights: [(range: NSRange, text: String)] { Self.highlights(in: savedText) }
+    /// The note as it is on disk.
+    var savedText: String { onDisk ?? "" }
+
+    nonisolated static func highlights(in text: String) -> [(range: NSRange, text: String)] {
+        let start = ReaderNotes.markerLine(in: text).map(NSMaxRange) ?? 0
+        return MarkdownEditing.highlights(in: text, from: start, skipping: ReaderNotes.marker)
     }
 
     /// Goes to a highlight: its paragraph at the top of the screen.

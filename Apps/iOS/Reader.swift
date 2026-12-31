@@ -208,6 +208,9 @@ struct ReadingProgress: View {
 struct NotesSheet: View {
     @ObservedObject var session: NoteSession
     @Environment(\.dismiss) private var dismiss
+    /// Full height from the start, as the keyboard comes with it: opened at half, it had nearly
+    /// stopped there when the keyboard pushed it on up.
+    @State private var height = PresentationDetent.large
 
     var body: some View {
         NavigationStack {
@@ -226,34 +229,47 @@ struct NotesSheet: View {
                     }
                 }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $height)
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+        // The keyboard put away, half the screen, with the article above to read.
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in height = .medium }
     }
 }
 
-/// The article's highlights, in order: choosing one closes the sheet and goes to it.
+/// The article's highlights, in order: choosing one closes the sheet and goes to it. They're
+/// found off the main thread, as it means reading the whole article, which held up the sheet
+/// as it rose.
 private struct HighlightsMenu: View {
     @ObservedObject var session: NoteSession
     let close: () -> Void
+    /// Their words, as the menu shows them; nil until they're found.
+    @State private var names: [String]?
 
     var body: some View {
-        let highlights = session.highlights
         Menu("Highlights", systemImage: "highlighter") {
-            if highlights.isEmpty {
+            if let names, names.isEmpty {
                 Text("No highlights yet. Select text in the article, then choose Highlight.")
             }
-            ForEach(Array(highlights.enumerated()), id: \.offset) { _, highlight in
-                Button(Self.shortened(highlight.text)) {
+            ForEach(Array((names ?? []).enumerated()), id: \.offset) { index, name in
+                Button(name) {
+                    // (Found again, as the text may have moved since.)
+                    let highlights = session.highlights
+                    guard highlights.indices.contains(index) else { return }
                     close()
                     // Once the sheet's out of the way.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { session.go(to: highlight.range) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { session.go(to: highlights[index].range) }
                 }
             }
+        }
+        .task(id: session.savedText) {
+            let text = session.savedText
+            let found = await Task.detached(priority: .userInitiated) { NoteSession.highlights(in: text).map { Self.shortened($0.text) } }.value
+            if !Task.isCancelled { names = found }
         }
     }
 
     /// The highlight's words, Markdown left out, short enough for a menu.
-    static func shortened(_ text: String) -> String {
+    nonisolated static func shortened(_ text: String) -> String {
         let plain = text.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
             .replacingOccurrences(of: #"[*_`~]"#, with: "", options: .regularExpression)
         return plain.count > 80 ? String(plain.prefix(80)).trimmingCharacters(in: .whitespaces) + "…" : plain
@@ -265,7 +281,7 @@ private struct NotesEditor: UIViewRepresentable {
     let text: String
     let session: NoteSession
 
-    func makeUIView(context: Context) -> PhoneTextView {
+    func makeUIView(context: Context) -> NotesHolder {
         let textView = PhoneTextView()
         textView.accessibilityLabel = "Your notes"
         textView.typography = session.store.typography
@@ -281,12 +297,31 @@ private struct NotesEditor: UIViewRepresentable {
         textView.onOpenLink = { [weak session] in session?.open($0) }
         textView.load(text)
         session.notesView = textView
-        DispatchQueue.main.async {
+        return NotesHolder(textView)
+    }
+
+    func updateUIView(_ holder: NotesHolder, context: Context) {}
+
+    /// Starts writing as the sheet comes in, not a moment after, so the keyboard rises with it.
+    final class NotesHolder: UIView {
+        private let textView: PhoneTextView
+        private var hasStarted = false
+
+        init(_ textView: PhoneTextView) {
+            self.textView = textView
+            super.init(frame: .zero)
+            textView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(textView)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, !hasStarted else { return }
+            hasStarted = true
             textView.placeCursor(at: (textView.text as NSString).length)
             textView.becomeFirstResponder()
         }
-        return textView
     }
-
-    func updateUIView(_ textView: PhoneTextView, context: Context) {}
 }
