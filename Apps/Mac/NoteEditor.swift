@@ -99,7 +99,8 @@ struct NoteEditor: View {
                            textColumnWidth: model.store.textColumnWidth, isReading: isReading, readerSettings: reader.settings,
                            hidesNotes: isReading && reader.showsNotes,
                            barBelowTitleBar: isBelowOtherSide ? topBarCover : max(topBarCover - model.topBarHeight, 0),
-                           bottomSpace: LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0))
+                           bottomSpace: LinksPlacement.roomBelowText + (isReading && model.markReadLabel(session.note.id) != nil ? 72 : 0),
+                           notesGeneration: store.notesGeneration)
             } else {
                 Color.clear
             }
@@ -653,6 +654,9 @@ private struct EditorView: NSViewRepresentable {
     let barBelowTitleBar: CGFloat
     /// The room below the text, for the word count.
     let bottomSpace: CGFloat
+    /// Goes up as notes and images come, go or are renamed: a value too, or links kept the
+    /// colour they had until their line was edited.
+    let notesGeneration: Int
     /// The room kept clear at the text's right for the margin laid over it.
     @Environment(\.marginReserve) private var marginReserve
 
@@ -901,9 +905,9 @@ private struct EditorView: NSViewRepresentable {
             Trace.mark("margin room \(Int(marginReserve)), text slides from \(Int(moved)), layer \(textView.layer != nil)")
         }
         // A note added, renamed or removed can change which links lead anywhere.
-        if context.coordinator.notesGeneration != model.store.notesGeneration {
+        if context.coordinator.notesGeneration != notesGeneration {
             context.coordinator.notesGeneration = model.store.notesGeneration
-            textView.restyleAll()
+            textView.refreshLinks()
         }
     }
 
