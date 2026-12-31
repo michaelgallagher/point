@@ -185,6 +185,17 @@ struct InlineTests {
         ])
     }
 
+    @Test func aTagCanFollowAnOpeningParenthesis() {
+        #expect(parse("See (#work) and (#one #two), not f)#x or (#2026)") == [
+            Found(.tag("work"), "#work"),
+            Found(.tag("one"), "#one"),
+            Found(.tag("two"), "#two"),
+        ])
+        // A link to a heading isn't one, finished or still being typed.
+        #expect(parse("[part](#heading)") == [Found(.link(destination: "#heading"), "[part](#heading)", ["[", "](#heading)"])])
+        #expect(parse("[part](#head") == [])
+    }
+
     @Test func urls() {
         #expect(parse("See https://a.com/x_y_z. Or (http://b.org/p).") == [
             Found(.url, "https://a.com/x_y_z"),

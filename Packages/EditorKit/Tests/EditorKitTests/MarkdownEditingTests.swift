@@ -152,6 +152,9 @@ struct MarkdownEditingTests {
         #expect(completion("a #work/po|")?.kind == .tag)
         #expect(completion("# Hea|ding") == nil)
         #expect(completion("a#b|") == nil)
+        #expect(completion("see (#wo|")?.kind == .tag)
+        #expect(completion("see (#wo|")?.partial == "wo")
+        #expect(completion("[part](#he|") == nil)
         #expect(completion("plain|") == nil)
         #expect(completion("met @Sa|")?.kind == .person)
         #expect(completion("met @Sa|")?.partial == "Sa")
@@ -184,6 +187,12 @@ struct MarkdownEditingTests {
         let tagEdit = MarkdownEditing(text: tag, selection: NSRange(location: 5, length: 0))
             .complete(MarkdownEditing.completion(in: tag, at: 5)!, with: "work")
         #expect(tagEdit == MarkdownEdit(range: NSRange(location: 3, length: 2), replacement: "work ", selection: NSRange(location: 8, length: 0)))
+
+        // In parentheses, no space after it: what comes next is usually the closing one.
+        let inside = "a (#wo"
+        let insideEdit = MarkdownEditing(text: inside, selection: NSRange(location: 6, length: 0))
+            .complete(MarkdownEditing.completion(in: inside, at: 6)!, with: "work")
+        #expect(insideEdit == MarkdownEdit(range: NSRange(location: 4, length: 2), replacement: "work", selection: NSRange(location: 8, length: 0)))
 
         let person = "met @Sa today"
         let personEdit = MarkdownEditing(text: person, selection: NSRange(location: 7, length: 0))

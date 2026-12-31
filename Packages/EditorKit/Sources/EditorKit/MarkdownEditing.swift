@@ -587,7 +587,8 @@ public struct MarkdownEditing {
         while start > 0, let scalar = Unicode.Scalar(before.character(at: start - 1)),
               CharacterSet.alphanumerics.contains(scalar) || "_-/".unicodeScalars.contains(scalar) { start -= 1 }
         guard start > 0, before.character(at: start - 1) == 35 else { return nil } // #
-        if start > 1, let scalar = Unicode.Scalar(before.character(at: start - 2)), !CharacterSet.whitespaces.contains(scalar) { return nil }
+        guard MarkdownParser.tagCanStart(after: start > 1 ? before.character(at: start - 2) : nil,
+                                         start > 2 ? before.character(at: start - 3) : nil) else { return nil }
         let partial = before.substring(from: start)
         return Completion(kind: .tag, partial: partial, range: NSRange(location: line.location + start, length: (partial as NSString).length))
     }
@@ -621,7 +622,7 @@ public struct MarkdownEditing {
     }
 
     /// Finishes a completion: a note's title with the brackets closed (past any already
-    /// there), a tag followed by a space, or a link to a person in place of the `@` and name.
+    /// there), a tag followed by a space (but not straight after a `(`), or a link to a person in place of the `@` and name.
     public func complete(_ completion: Completion, with choice: String) -> MarkdownEdit {
         switch completion.kind {
         case .note:
@@ -642,7 +643,9 @@ public struct MarkdownEditing {
             return MarkdownEdit(range: whole, replacement: replacement,
                                 selection: NSRange(location: whole.location + (replacement as NSString).length, length: 0))
         case .tag:
-            let replacement = choice + " "
+            // After a `(`, what comes next is usually the `)`.
+            let hash = completion.range.location - 1
+            let replacement = hash > 0 && text.character(at: hash - 1) == 40 ? choice : choice + " "
             return MarkdownEdit(range: completion.range, replacement: replacement,
                                 selection: NSRange(location: completion.range.location + (replacement as NSString).length, length: 0))
         }

@@ -59,7 +59,8 @@ public struct Mention: Sendable, Identifiable, Equatable {
 public actor SearchIndex {
     // 8: typed property values, kinds of link, folders and dates, for queries. 9: files' sizes.
     // 10: the day in a note's name, for one that gives no `date`.
-    static let schemaVersion = "10"
+    // 11: tags after an opening parenthesis.
+    static let schemaVersion = "11"
 
     let db: Database
     /// Notes the last update couldn't read: kept as they were last indexed (or by title only,
@@ -87,7 +88,7 @@ public actor SearchIndex {
                 // No size matches, so every note that's here is read again.
                 if version == "8" { try db.execute("ALTER TABLE notes ADD COLUMN size INTEGER NOT NULL DEFAULT -1") }
                 try db.execute("ALTER TABLE property_values ADD COLUMN derived INTEGER NOT NULL DEFAULT 0")
-            } else if version != Self.schemaVersion {
+            } else if version != "10", version != Self.schemaVersion {
                 try db.execute("""
                     DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS words; DROP TABLE IF EXISTS grams;
                     DROP TABLE IF EXISTS vocab; DROP TABLE IF EXISTS tags; DROP TABLE IF EXISTS links;
@@ -124,6 +125,10 @@ public actor SearchIndex {
                 for row in try db.query("SELECT row, id FROM notes WHERE modified != 0 AND row NOT IN (SELECT note FROM property_values WHERE name = 'date')") {
                     try Self.addDay(toNote: row[0] as! Int, id: row[1] as! String, in: db)
                 }
+            }
+            if let version, ["8", "9", "10"].contains(version) {
+                // Read again, as no size matches, if it may have a tag that wasn't one before.
+                try db.execute("UPDATE notes SET size = -1 WHERE body LIKE '%(#%'")
             }
             try db.query("INSERT OR REPLACE INTO meta(key, value) VALUES ('version', ?)", [Self.schemaVersion])
         }
