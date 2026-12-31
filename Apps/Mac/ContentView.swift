@@ -701,7 +701,7 @@ struct FilterChip: View {
         let menu = NSMenu()
         if let term {
             menu.addItem(BlockMenuItem(term.hasPrefix("-") ? "Include" : "Leave Out") {
-                if let index = model.filterTokens.firstIndex(of: term) { model.filterTokens[index] = FilterText.toggled(term) }
+                model.turnFilterRound(term)
             })
         }
         menu.addItem(BlockMenuItem("Remove") { removeIt() })

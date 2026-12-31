@@ -78,16 +78,22 @@ extension FilterFacets {
 }
 
 extension SearchIndex {
-    /// The tags and property values of these notes (all the vault's when nil).
-    public func facets(of ids: [Note.ID]?) throws -> FilterFacets {
+    /// The tags and property values of these notes (all the vault's when nil); or with `only`,
+    /// that property's values and nothing else, which is much quicker.
+    public func facets(of ids: [Note.ID]?, only property: String? = nil) throws -> FilterFacets {
+        let only = property?.lowercased()
         var names: [String: [String: Int]] = [:]          // lowered: spelling: notes
         var values: [String: [String: (shown: String, count: Int, best: Int)]] = [:]
         var tags: [String: (tag: String, count: Int)] = [:]
         func add(_ where: String, _ bindings: [Any?]) throws {
-            for row in try db.query("SELECT p.lowered, p.name, COUNT(*) FROM property_names p JOIN notes n ON n.row = p.note \(`where`) GROUP BY p.lowered, p.name", bindings) {
+            // (With "+", so SQLite goes by the notes named: by the property, it would go through
+            // everyone's values of it again for each batch.)
+            func among(_ column: String) -> String { only == nil ? `where` : `where`.isEmpty ? "WHERE \(column) = ?" : `where` + " AND +\(column) = ?" }
+            let named = bindings + (only.map { [$0] } ?? [])
+            for row in try db.query("SELECT p.lowered, p.name, COUNT(*) FROM property_names p JOIN notes n ON n.row = p.note \(among("p.lowered")) GROUP BY p.lowered, p.name", named) {
                 names[row[0] as! String, default: [:]][row[1] as! String, default: 0] += row[2] as! Int
             }
-            for row in try db.query("SELECT v.name, v.value, COUNT(DISTINCT v.note) FROM property_values v JOIN notes n ON n.row = v.note \(`where`) \(`where`.isEmpty ? "WHERE" : "AND") length(v.value) <= 80 GROUP BY v.name, v.value", bindings) {
+            for row in try db.query("SELECT v.name, v.value, COUNT(DISTINCT v.note) FROM property_values v JOIN notes n ON n.row = v.note \(among("v.name")) \(among("v.name").isEmpty ? "WHERE" : "AND") length(v.value) <= 80 GROUP BY v.name, v.value", named) {
                 let name = row[0] as! String, count = row[2] as! Int
                 let shown = NoteKinds.shownValue(row[1] as! String)
                 guard !shown.isEmpty else { continue }
@@ -97,6 +103,7 @@ extension SearchIndex {
                 entry.count += count
                 values[name, default: [:]][key] = entry
             }
+            guard only == nil else { return }
             for row in try db.query("SELECT t.lowered, MIN(t.tag), COUNT(DISTINCT t.note) FROM tags t JOIN notes n ON n.row = t.note \(`where`) GROUP BY t.lowered", bindings) {
                 let key = row[0] as! String
                 tags[key] = (tags[key]?.tag ?? row[1] as! String, (tags[key]?.count ?? 0) + (row[2] as! Int))

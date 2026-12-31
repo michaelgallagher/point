@@ -45,47 +45,35 @@ extension VaultModel {
     }
 
     /// How many properties are offered at most: three, Unread counting as one.
-    var filterLimit: Int { tracksReading(place) ? 2 : 3 }
+    var filterLimit: Int { FilterFacets.mostOffered(withUnread: tracksReading(place)) }
 
     /// The properties to filter by here: those chosen for the folder, else those Point picked
     /// when it last looked at these notes (kept, so the row is there at once and stays as it is).
     var offeredFilters: [String] {
         guard offersFilters else { return [] }
-        if let chosen = filterFolder.flatMap({ store.sidebar.folders[$0]?.filters }) { return Array(chosen.prefix(3)) }
-        return Array((filterPicks[filterHome.key] ?? []).prefix(filterLimit))
+        return store.sidebar.offeredFilters(in: filterFolder, picks: filterPicks[filterHome.key] ?? [], limit: filterLimit)
     }
 
     // MARK: Any or all
 
     /// Whether a note must have every value picked of a property, not just one of them.
-    func matchesAll(of property: String) -> Bool { hasFilterToken(FilterText.term(matchingAll: property)) }
+    func matchesAll(of property: String) -> Bool { filterTerms.matchesAll(of: property) }
 
-    func setMatchesAll(_ all: Bool, of property: String) {
-        guard all != matchesAll(of: property) else { return }
-        toggleFilterToken(FilterText.term(matchingAll: property))
-    }
+    func setMatchesAll(_ all: Bool, of property: String) { filterTerms.setMatchesAll(all, of: property) }
 
-    /// Whether any or all is worth asking: of a property some notes here have several values of,
-    /// and always of tags. (A note has one type, and one status.)
+    /// Whether any or all is worth asking (see `FilterTerms.offersMatchingAll`).
     func offersMatchingAll(of property: String) -> Bool {
-        if matchesAll(of: property) { return true }
-        if property.lowercased() == TopicTree.property { return true }
-        guard property.lowercased() != store.kinds.property.lowercased(), let found = filterFacets?.property(property) else { return false }
-        return found.values.reduce(0) { $0 + $1.count } > found.noteCount
+        filterTerms.offersMatchingAll(of: property, kindProperty: store.kinds.property, facets: filterFacets)
     }
 
     /// Takes away what filters by a property.
-    func clearFilter(of property: String) {
-        let own = Set(terms(of: property))
-        filterTokens.removeAll { own.contains($0) }
-    }
+    func clearFilter(of property: String) { filterTerms.clear(property) }
 
     /// Point's own picks, from what the notes here have.
     func pickFilters(from facets: FilterFacets, among count: Int) {
-        // Nothing known of them yet (the vault's still being read): the last picks stand.
-        guard offersFilters, count > 0, !facets.properties.isEmpty else { return }
+        guard offersFilters else { return }
         let key = filterHome.key, kept = filterPicks[key] ?? []
-        let picked = facets.goodFilters(among: count, limit: filterLimit, keeping: kept)
+        guard let picked = facets.picks(among: count, limit: filterLimit, keeping: kept) else { return }
         if picked != kept { filterPicks[key] = picked }
     }
 
@@ -101,110 +89,36 @@ extension VaultModel {
     /// Point's.
     func setOffered(_ property: String, _ shown: Bool) {
         guard let folder = filterFolder else { return }
-        var chosen = offeredFilters.filter { $0.caseInsensitiveCompare(property) != .orderedSame }
-        if shown { chosen = Array(chosen.prefix(2)) + [property] }
-        store.changeSidebar("Couldn’t change the filters shown") { $0.setLook(of: folder) { $0.filters = chosen } }
+        let offered = offeredFilters
+        store.changeSidebar("Couldn’t change the filters shown") { $0.setOffered(property, shown, in: folder, offered: offered) }
     }
 
     /// Back to Point's own choice.
     func resetOffered() {
         guard let folder = filterFolder else { return }
-        store.changeSidebar("Couldn’t change the filters shown") { $0.setLook(of: folder) { $0.filters = nil } }
+        store.changeSidebar("Couldn’t change the filters shown") { $0.resetOffered(in: folder) }
     }
 
     // MARK: One property
 
     /// The terms that pick values of a property, or not having it. (A tag typed, `#soup`, is
     /// one of `tags` too.)
-    func terms(of property: String) -> [String] {
-        filterTokens.filter { FilterText.picked($0)?.property == property.lowercased() }
-    }
+    func terms(of property: String) -> [String] { filterTerms.picks(of: property) }
 
     /// Filters by one value (nil: by not having the property), instead of any other, or with
-    /// `adding`, as well as them. Picked again, it's taken away.
+    /// `adding`, as well as them. Picked again, it's taken away. A tag takes the place of one
+    /// it's inside, or that's inside it (see `FilterTerms`).
     func pick(_ value: String?, of property: String, adding: Bool) {
-        let term = value.map { FilterText.term(property: property, is: $0) } ?? FilterText.term(without: property)
-        let current = terms(of: property)
-        let isOn = hasFilterToken(term)
-        var tokens = filterTokens
-        // Having no value can't go with having one.
-        let replaces = !adding || value == nil || current.contains { FilterText.picked($0)?.value == nil }
-        if isOn {
-            tokens.removeAll { adding ? $0.lowercased() == term.lowercased() : current.contains($0) }
-        } else if replaces, let index = tokens.firstIndex(where: current.contains) {
-            // Where the last one was, so the terms keep their order.
-            tokens[index] = term
-            tokens = tokens.enumerated().filter { $0.offset == index || !current.contains($0.element) }.map(\.element)
-        } else {
-            tokens.append(term)
-        }
-        filterTokens = tokens
-    }
-
-    struct PropertyChoices {
-        var values: [FilterFacets.Value]
-        /// How many notes don't have it.
-        var without: Int
-        /// Whether that's listed: kept once it has been.
-        var offersWithout: Bool
-        /// For topics: how many each would show, in lower case, with those nested in it.
-        var nestedCounts: [String: Int]?
+        filterTerms.pick(value, of: property, adding: adding, tree: store.topicTree)
     }
 
     /// A property's values among the notes the other filters leave, with how many each would
-    /// show; asked of the index off the main thread. What's picked is always among them, even
-    /// where nothing's found.
-    func choices(of property: String) async -> PropertyChoices? {
-        let own = terms(of: property)
-        guard let left = await notes(filteredBy: filterTokens.filter { !own.contains($0) }), let index = store.index else { return nil }
-        let has = FilterText("has:" + property.lowercased()) { _ in true }
-        guard let facets = try? await index.facets(of: left),
-              let having = try? await index.notes(matching: NoteQuery(has.filters, sort: [])) else { return nil }
-        let ids = Set(having)
-        var values = facets.property(property)?.values ?? []
-        var without = left.count { !ids.contains($0) }
-        let offersWithout = without > 0 || hasFilterToken(FilterText.term(without: property))
-        var counted = left
-        // Where a note must have every value, each narrows what's left to add to it.
-        if matchesAll(of: property), !own.isEmpty {
-            guard let narrowed = await notes(filteredBy: filterTokens), let found = try? await index.facets(of: narrowed) else { return nil }
-            let counts = Dictionary((found.property(property)?.values ?? []).map { ($0.value.lowercased(), $0.count) }) { a, _ in a }
-            for at in values.indices { values[at].count = counts[values[at].value.lowercased()] ?? 0 }
-            without = narrowed.count { !ids.contains($0) }
-            counted = narrowed
-        }
-        for ticked in own.compactMap({ FilterText.picked($0)?.value }) where !values.contains(where: { $0.value.caseInsensitiveCompare(ticked) == .orderedSame }) {
-            values.append(FilterFacets.Value(value: ticked, count: 0))
-        }
-        var choices = PropertyChoices(values: values, without: without, offersWithout: offersWithout)
-        if property.lowercased() == TopicTree.property, !store.topicTree.isEmpty {
-            let topics = store.topicsByNote
-            choices.nestedCounts = store.topicTree.counts(ofNotes: counted.lazy.compactMap { topics[$0] })
-        }
-        return choices
-    }
-
-    /// The notes here that these terms, what's typed and Only Unread leave.
-    private func notes(filteredBy terms: [String]) async -> [Note.ID]? {
+    /// show; asked of the index off the main thread.
+    func choices(of property: String) async -> FilterChoices? {
         guard let index = store.index else { return nil }
-        let filter = store.filter((terms + [noteFilter]).joined(separator: " "))
-        let onlyUnread = filter.unread ?? (showsOnlyUnread ? true : nil)
-        let looks = store.listLooks
-        var worded: Set<Note.ID> = []
-        if let text = filter.text {
-            guard let found = try? await index.notes(matching: NoteQuery([text], sort: [])) else { return nil }
-            worded = Set(found)
-        }
-        let left = filterScope.filter { note in
-            guard filter.matchesTitle(note.title) || worded.contains(note.id) else { return false }
-            guard let onlyUnread else { return true }
-            let look = looks[note.id]
-            return onlyUnread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true
-        }.map(\.id)
-        guard !filter.filters.isEmpty else { return left }
-        guard let found = try? await index.notes(matching: NoteQuery(filter.filters, sort: [])) else { return nil }
-        let ids = Set(found)
-        return left.filter { ids.contains($0) }
+        let filtering = NoteFiltering(notes: filterScope, terms: filterTerms, typed: noteFilter, onlyUnread: showsOnlyUnread, looks: store.listLooks,
+                                      tagsByNote: store.topicsByNote, vocabulary: store.filterVocabulary)
+        return await filtering.choices(of: property, in: index)
     }
 
     // MARK: Saving
@@ -530,7 +444,7 @@ private struct PropertyFilter: View {
             .contextMenu {
                 if terms.count == 1, FilterText.picked(terms[0])?.value != nil {
                     Button("Leave Out") {
-                        if let index = model.filterTokens.firstIndex(of: terms[0]) { model.filterTokens[index] = FilterText.toggled(terms[0]) }
+                        model.turnFilterRound(terms[0])
                     }
                 }
                 Button("Remove", action: remove)
@@ -550,7 +464,7 @@ private struct PropertyValuesList: View {
     @EnvironmentObject private var filterTools: FilterToolsState
     let property: String
     let close: () -> Void
-    @State private var choices: VaultModel.PropertyChoices?
+    @State private var choices: FilterChoices?
     @State private var search = ""
     @State private var highlighted: Int?
     @FocusState private var isSearching: Bool
@@ -562,56 +476,12 @@ private struct PropertyValuesList: View {
     fileprivate static var inset: CGFloat { Corners.popoverInset(8) }
     fileprivate static var cornerRadius: CGFloat { menuCorner(9) }
 
-    /// A value to pick; nil for having none.
-    private struct Row: Identifiable {
-        let value: String?
-        let label: String
-        let count: Int
-        /// The tag it's part of.
-        var place: String?
-        var id: String { value.map { "=" + $0.lowercased() } ?? "none" }
-    }
-
     private var terms: [String] { model.terms(of: property) }
-    private var picked: Set<String> { Set(terms.compactMap { FilterText.picked($0)?.value?.lowercased() }) }
 
     /// All there is to pick besides those: worked out as the values come.
-    @State private var all: [Row] = []
+    @State private var all: [FilterChoices.Row] = []
 
-    private func rows(from choices: VaultModel.PropertyChoices) -> [Row] {
-        let picked = picked, isAll = model.matchesAll(of: property)
-        var rows: [Row]
-        var left = picked
-        if let counts = choices.nestedCounts {
-            let tree = model.store.topicTree
-            // Either of two: what's nested in one picked is found already.
-            if !isAll { left.formUnion(picked.flatMap { tree.nested(in: $0) }.map { $0.lowercased() }) }
-            var seen: Set<String> = []
-            rows = (tree.names + choices.values.map(\.value)).compactMap { name in
-                let low = name.lowercased(), count = counts[low] ?? 0
-                guard count > 0, seen.insert(low).inserted else { return nil }
-                return Row(value: name, label: name, count: count, place: tree.parent(of: name))
-            }
-        } else {
-            rows = choices.values.map { Row(value: $0.value, label: $0.value, count: $0.count) }
-        }
-        rows = rows.filter { row in !left.contains(row.value?.lowercased() ?? "") && row.count > 0 }
-        rows.sort { $0.count != $1.count ? $0.count > $1.count : $0.label.localizedStandardCompare($1.label) == .orderedAscending }
-        // Having none can't go with having one.
-        if choices.offersWithout, terms.isEmpty { rows.append(Row(value: nil, label: "No " + property.lowercased(), count: choices.without)) }
-        return rows
-    }
-
-    private var found: [Row] {
-        let words = search.lowercased().split(separator: " ")
-        guard !words.isEmpty else { return all }
-        let typed = words.joined(separator: " ")
-        let matches = all.filter { row in words.allSatisfy { row.label.lowercased().contains($0) } }
-        // By the start of the name first: "so" is soup before it's miso.
-        return matches.filter { $0.label.lowercased().hasPrefix(typed) } + matches.filter { !$0.label.lowercased().hasPrefix(typed) }
-    }
-
-    private func pick(_ row: Row) {
+    private func pick(_ row: FilterChoices.Row) {
         close()
         model.pick(row.value, of: property, adding: true)
     }
@@ -619,7 +489,7 @@ private struct PropertyValuesList: View {
     private func remove(_ term: String) { model.filterTokens.removeAll { $0 == term } }
 
     var body: some View {
-        let rows = found, terms = terms
+        let rows = FilterChoices.matching(search, in: all), terms = terms
         VStack(alignment: .leading, spacing: 0) {
             if !terms.isEmpty {
                 ChipFlowLayout(spacing: 5, lineSpacing: 5) {
@@ -695,12 +565,12 @@ private struct PropertyValuesList: View {
         .task(id: model.filterTokens) {
             guard let found = await model.choices(of: property), !Task.isCancelled else { return }
             highlighted = search.isEmpty ? nil : 0
-            all = self.rows(from: found)
+            all = found.rows(besides: model.filterTerms, tree: model.store.topicTree)
             choices = found
         }
     }
 
-    private func move(_ step: Int, in rows: [Row]) -> KeyPress.Result {
+    private func move(_ step: Int, in rows: [FilterChoices.Row]) -> KeyPress.Result {
         guard !rows.isEmpty else { return .ignored }
         highlighted = highlighted.map { ($0 + step + rows.count) % rows.count } ?? (step > 0 ? 0 : rows.count - 1)
         return .handled
@@ -837,7 +707,7 @@ struct FilterOptionsButton: View {
         guard let folder = model.filterFolder, let facets = model.filterFacets else { return menu }
         let offered = model.offeredFilters
         let choose = NSMenu()
-        for property in facets.properties where FilterText.canWrite(property: property.name) && property.values.contains(where: { $0.count > 1 }) {
+        for property in facets.choosable {
             let isShown = offered.contains { $0.caseInsensitiveCompare(property.name) == .orderedSame }
             let item = BlockMenuItem(PropertyFilter.name(property.name)) { model.setOffered(property.name, !isShown) }
             item.state = isShown ? .on : .off

@@ -191,8 +191,8 @@ struct HomeScreen: View {
             // place of the note being worked on.
             // `-PhoneOpenTag design`, that tag's page; `-PhoneOpenTag ""`, the list of them.
             if let tag = UserDefaults.standard.string(forKey: "PhoneOpenTag"), path.isEmpty, !notes.isEmpty { path = tag.isEmpty ? [.tags] : [.tags, .tag(tag)] }
-            // `-PhoneOpenFolder Work`, that folder's page.
-            if let folder = UserDefaults.standard.string(forKey: "PhoneOpenFolder"), path.isEmpty, !notes.isEmpty { path = [.folder(folder)] }
+            // `-PhoneOpenFolder Work`, that folder's page; `/`, all notes.
+            if let folder = UserDefaults.standard.string(forKey: "PhoneOpenFolder"), path.isEmpty, !notes.isEmpty { path = [folder == "/" ? .notes : .folder(folder)] }
             // `-PhoneOpenPerson "Sam Lee"`, that person's page; `-PhoneOpenPerson ""`, the list of them.
             if let person = UserDefaults.standard.string(forKey: "PhoneOpenPerson"), path.isEmpty, !notes.isEmpty { path = person.isEmpty ? [.people] : [.people, .person(person)] }
             if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path != [.note(id)], notes.contains(where: { $0.id == id }) {
@@ -271,7 +271,7 @@ struct HomeScreen: View {
             if let note = store.note(store.currentID(id)) {
                 NoteScreen(note: note, store: store, isNew: id == newNote) { folder in createNote(in: folder) }
             }
-        case .notes: NotesScreen().pageBar(add { createNote() }, sorts: true) { newFolderButton(in: "") }
+        case .notes: FolderScreen(place: .all).pageBar(add { createNote() }, sorts: true) { newFolderButton(in: "") }.filterButton(.all)
         case .bookmarks: BookmarksScreen().pageBar(add { createNote() })
         case .recent: RecentScreen().pageBar(add { createNote() })
         case .people: PeopleScreen().pageBar(add { createNote() }) { PeopleMenu() }
@@ -293,12 +293,13 @@ struct HomeScreen: View {
                 HomePlaceButton(place: .tag(tag))
             }
         case .folder(""):
-            FolderScreen(folder: "").pageBar(add { createNote() }, sorts: true) {
+            FolderScreen(place: .inbox).pageBar(add { createNote() }, sorts: true) {
                 newFolderButton(in: "")
                 HomePlaceButton(place: .folder(""))
             }
+            .filterButton(.inbox)
         case .folder(let folder):
-            FolderScreen(folder: folder).pageBar(add { createNote(in: folder) }, sorts: true) {
+            FolderScreen(place: .folder(folder)).pageBar(add { createNote(in: folder) }, sorts: true) {
                 newFolderButton(in: folder)
                 Button("Rename folder", systemImage: "pencil") {
                     renamedFolder = FolderTree.name(of: folder)
@@ -307,6 +308,7 @@ struct HomeScreen: View {
                 Button("Move folder", systemImage: "folder") { movingFolder = folder }
                 HomePlaceButton(place: .folder(folder))
             }
+            .filterButton(.folder(folder))
         case .deleted: DeletedNotesScreen()
         }
     }
@@ -401,18 +403,6 @@ struct HomeScreen: View {
             return date.formatted(.dateTime.weekday(.wide))
         }
         return date.formatted(date: .numeric, time: .omitted)
-    }
-}
-
-/// Every note, in the chosen order.
-struct NotesScreen: View {
-    @EnvironmentObject private var store: PhoneStore
-
-    var body: some View {
-        let notes = store.notes.sorted(by: store.sort)
-        List { NoteSections(notes: notes) }
-            .pageTitle("All notes")
-            .overlay { if notes.isEmpty { ContentUnavailableView("No notes", systemImage: "doc.text") } }
     }
 }
 
@@ -666,31 +656,6 @@ struct TagScreen: View {
     }
 }
 
-/// A folder: the folders inside it, then its notes. The top level ("") is just its notes.
-struct FolderScreen: View {
-    @EnvironmentObject private var store: PhoneStore
-    let folder: String
-
-    var body: some View {
-        // At the top level, just its notes: home has its folders.
-        let folders = folder.isEmpty ? [] : store.sorted(folders: store.subfolders(of: folder))
-        let notes = store.notes(in: folder)
-        List {
-            if !folders.isEmpty {
-                Section {
-                    ForEach(folders, id: \.self) { folder in
-                        NavigationLink(value: Route.folder(folder)) { FolderRow(folder: folder) }
-                            .homePlaceMenu(.folder(folder))
-                    }
-                }
-            }
-            NoteSections(notes: notes, inFolder: true)
-        }
-        .pageTitle(folder.isEmpty ? "Inbox" : (folder as NSString).lastPathComponent)
-        .overlay { if folders.isEmpty && notes.isEmpty { ContentUnavailableView("No notes", systemImage: "folder") } }
-    }
-}
-
 /// The notes in the vault's trash, the latest deleted first: put back, or deleted for good. The
 /// Mac's Trash, and Obsidian's.
 struct DeletedNotesScreen: View {
@@ -762,17 +727,13 @@ struct DeletedNotesScreen: View {
     }
 }
 
-/// A symbol, or for systems without it, the nearest they have.
-func symbol(_ name: String, or older: String) -> String {
-    UIImage(systemName: name) == nil ? older : name
-}
-
 /// What a page's bottom bar has besides search: in a note, finding in it; on a list, New note.
 enum PageTool {
     case none
     /// A note: Search, and at the right, while reading, `notes` (your notes), and `new`, New
     /// note, in one glass. The menu, which is about this note, is at the top right.
-    case note(notes: (() -> Void)? = nil, new: (() -> Void)? = nil)
+    /// `filter`, for a list note, is a button left of the menu that opens its filters.
+    case note(notes: (() -> Void)? = nil, new: (() -> Void)? = nil, filter: (() -> Void)? = nil)
     /// New note, at the bar's right, in the same place and glass as a note's. `more`, if
     /// given, is what a long press offers (new notes of each kind).
     case add(() -> Void, more: AnyView? = nil)
@@ -792,11 +753,14 @@ private struct PageBar<Actions: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         switch tool {
-        case .note(let notes, let new):
+        case .note(let notes, let new, let filter):
             // A note: a search button, as on the lists.
             content
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { menu(symbol: symbol("text.menu", or: "line.3.horizontal")) }
+                    if let filter {
+                        ToolbarItem(placement: .topBarTrailing) { Button("Filters", systemImage: "line.3.horizontal.decrease", action: filter) }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) { menu }
                     // Room for search's round button, and New note (with Your notes, reading), all
                     // drawn over the bars (`SearchCapsule`): the lists' field shrinks into the
                     // button, and New note stays as it is.
@@ -841,13 +805,14 @@ private struct PageBar<Actions: View>: ViewModifier {
             } else if subviews.count == 1, !sorts {
                 subviews[0]
             } else {
-                menu(symbol: symbol("text.menu", or: "line.3.horizontal"))
+                menu
             }
         }
     }
 
-    private func menu(symbol: String) -> some View {
-        Menu("Actions", systemImage: symbol) {
+    /// (An ellipsis, not lines, which looked too like the filter button beside it.)
+    private var menu: some View {
+        Menu("Actions", systemImage: "ellipsis") {
             actions
             // Sorting goes in the menu, as in Apple's own apps, not a button of its own.
             if sorts {
@@ -866,11 +831,15 @@ private struct PageBar<Actions: View>: ViewModifier {
 /// the page on going in and back. This one is part of the page: it slides and fades with it.
 private struct PageTitle: ViewModifier {
     let title: String
+    /// Under the small title, in the accent colour: that the list's filtered.
+    var note: String?
     /// How far the list has scrolled from the top.
     @State private var scrolled: CGFloat = 0
 
     /// The room the title takes above the list, as the system's did.
     static let height: CGFloat = 52
+    /// Between it and what's first on the page.
+    static let gap: CGFloat = 5
 
     func body(content: Content) -> some View {
         let showsSmallTitle = scrolled > Self.height - 12
@@ -879,14 +848,17 @@ private struct PageTitle: ViewModifier {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.headline)
+                    VStack(spacing: 0) {
+                        Text(title).font(.headline)
+                        if let note { Text(note).font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor) }
+                    }
                         .lineLimit(1)
+                        .accessibilityElement(children: .combine)
                         .opacity(showsSmallTitle ? 1 : 0)
                         .animation(.easeOut(duration: 0.2), value: showsSmallTitle)
                 }
             }
-            .contentMargins(.top, Self.height, for: .scrollContent)
+            .contentMargins(.top, Self.height + Self.gap, for: .scrollContent)
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, offset in
                 scrolled = offset
             }
@@ -933,7 +905,7 @@ private struct SmallTitle: ViewModifier {
 }
 
 extension View {
-    func pageTitle(_ title: String) -> some View { modifier(PageTitle(title: title)) }
+    func pageTitle(_ title: String, note: String? = nil) -> some View { modifier(PageTitle(title: title, note: note)) }
 
     /// `tool` is what the bottom bar has besides search; `sorts`, whether the page lists notes
     /// to sort; `actions`, the menu of what can be done here.
@@ -1019,7 +991,7 @@ struct FolderPicker: View {
 
 /// Notes in the chosen order: under date headings, or, sorted by title, together with each
 /// note's date below its title.
-private struct NoteSections: View {
+struct NoteSections: View {
     @EnvironmentObject private var store: PhoneStore
     let notes: [Note]
     /// A folder's notes: the folder isn't said again under each.

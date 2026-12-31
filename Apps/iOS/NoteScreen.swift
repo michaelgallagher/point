@@ -88,7 +88,8 @@ struct NoteScreen: View {
                 }
             }
             .pageBar(.note(notes: session.isReading ? { session.openNotes() } : nil,
-                           new: { newNote(FolderTree.folder(of: session.note.id)) })) {
+                           new: { newNote(FolderTree.folder(of: session.note.id)) },
+                           filter: session.isList ? { session.editList(block: nil) } : nil)) {
                 // First, in a row: reading, finding in the note, Edit and the typography; writing, undo and redo
                 // (also by shaking, three fingers, or the keyboard's own) and finding in the note.
                 ControlGroup {
@@ -401,6 +402,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     /// The list this note is, if it is one, shown under its title.
     private(set) var list: ListDefinition?
+    @Published private(set) var isList = false
     /// What draws the lists embedded in it, and its own, kept while they show.
     private var listControllers: [UIHostingController<AnyView>] = []
 
@@ -418,6 +420,8 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             canRead = !store.showsMarkdown && Reading.clipFormat(text, kinds: store.kinds) != nil
             isReading = canRead && Reading.opensForReading(text, kinds: store.kinds)
             opensForReading = isReading
+            // A list's filter button too.
+            isList = ListDefinition(frontmatter: Frontmatter.parse(text)) != nil
         }
         NotificationCenter.default.addObserver(self, selector: #selector(embedsChanged), name: .phoneEmbedsChanged, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(resignActive), name: UIApplication.willResignActiveNotification, object: nil)
@@ -648,6 +652,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     private func showList(_ changed: ListDefinition?) {
         guard changed != list else { return }
         list = changed
+        if isList != (changed != nil) { isList = changed != nil }
         guard let header else { return }
         guard let changed else {
             header.list = nil
@@ -660,7 +665,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             guard let self, let header = self.header, header.listHeight != height else { return }
             header.listHeight = height
             self.textView?.setNeedsLayout()
-        }, edit: { [weak self] in self?.editList(block: nil) })
+        }, edit: { [weak self] in self?.editList(block: nil) }, saysAll: true)
         // "New book": a note made to be in the list.
         view.newNote = (ListNewNote(list: changed, kinds: store.kinds).buttonTitle, { [weak self] in
             self?.commitTitle()

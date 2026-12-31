@@ -1781,6 +1781,12 @@ final class VaultModel: ObservableObject {
         }
     }
 
+    /// The same, to pick, add and take away (see `FilterTerms`).
+    var filterTerms: FilterTerms {
+        get { FilterTerms(filterTokens) }
+        set { filterTokens = newValue.terms }
+    }
+
     /// Whether the vault has a property by this name (any case).
     func isProperty(_ name: String) -> Bool {
         store.isProperty(name)
@@ -1803,21 +1809,17 @@ final class VaultModel: ObservableObject {
     var isFiltering: Bool { !filterTokens.isEmpty || !noteFilter.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// Adds a term as a token, unless it's there already; its opposite (`#work` for `-#work`)
-    /// gives way to it.
-    func addFilterToken(_ term: String) {
-        filterTokens.removeAll { $0.lowercased() == FilterText.toggled(term).lowercased() }
-        if !hasFilterToken(term) { filterTokens.append(term) }
-    }
+    /// gives way to it, and so does a tag it's inside, or that's inside it.
+    func addFilterToken(_ term: String) { filterTerms.add(term, tree: store.topicTree) }
 
     /// Whether this term is a token already, whatever its case (`topics:design` is `topics:Design`).
-    func hasFilterToken(_ term: String) -> Bool {
-        filterTokens.contains { $0.lowercased() == term.lowercased() }
-    }
+    func hasFilterToken(_ term: String) -> Bool { filterTerms.contains(term) }
 
     /// Adds a term, or takes it away if it's there: for the filter menu.
-    func toggleFilterToken(_ term: String) {
-        if hasFilterToken(term) { filterTokens.removeAll { $0.lowercased() == term.lowercased() } } else { addFilterToken(term) }
-    }
+    func toggleFilterToken(_ term: String) { filterTerms.toggle(term, tree: store.topicTree) }
+
+    /// Leaves out what a term finds, or includes it again.
+    func turnFilterRound(_ term: String) { filterTerms.turnRound(term, tree: store.topicTree) }
 
     /// Takes the terms typed so far out of the text, as tokens: each once it's finished (a
     /// space after it, or Return when `finished`).

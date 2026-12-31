@@ -34,13 +34,16 @@ struct ListFiltersSheet: View {
         NavigationStack(path: $path) {
             List {
                 if rows.count > 1 {
-                    Section("Show notes that match") {
+                    // Straight on the page, not in a row.
+                    Section {
                         Picker("Match", selection: $matchesAny) {
                             Text("All conditions").tag(false)
                             Text("Any condition").tag(true)
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                     }
                 }
                 Section {
@@ -64,17 +67,17 @@ struct ListFiltersSheet: View {
                         if rows.count > 1 || columns.count > 1 { EditButton().font(.subheadline) }
                     }
                 }
-                Section("Order") {
+                Section("Sorting") {
                     Picker("Sort by", selection: sortName) {
                         ForEach(sortChoices, id: \.self) { Text($0).tag($0) }
                     }
                     .pickerStyle(.navigationLink)
-                    Picker("Order", selection: descending) {
+                    Picker("Sort order", selection: descending) {
                         Text("Ascending").tag(false)
                         Text("Descending").tag(true)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .tint(.accentColor)
                 }
                 Section {
                     ForEach(columns, id: \.self) { Text($0) }
@@ -98,6 +101,7 @@ struct ListFiltersSheet: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .contentMargins(.top, 8, for: .scrollContent)
             .navigationTitle("Filters")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: Int.self) { index in
@@ -121,6 +125,14 @@ struct ListFiltersSheet: View {
         }
         // What the vault's properties hold and their values, for the conditions and the order.
         .task { await store.loadPropertyValues() }
+        #if DEBUG
+        // `-PhoneListCondition 1` goes on to a condition's page.
+        .task {
+            guard UserDefaults.standard.object(forKey: "PhoneListCondition") != nil else { return }
+            try? await Task.sleep(for: .seconds(1))
+            path = [UserDefaults.standard.integer(forKey: "PhoneListCondition")]
+        }
+        #endif
     }
 
     /// The list as changed here: its filters, its order (left unwritten if never chosen),
@@ -242,6 +254,9 @@ struct ListConditionScreen: View {
                     }
                 }
                 .pickerStyle(.navigationLink)
+                // (The line under it went by the chosen value's text, after its symbol, and was
+                // only as long as that.)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 if row.subject != .linksTo, row.subject != .hasWords {
                     Picker("Comparison", selection: $row.op) {
                         ForEach(kind.operators.contains(row.op) ? kind.operators : kind.operators + [row.op], id: \.self) { op in
@@ -249,6 +264,7 @@ struct ListConditionScreen: View {
                         }
                     }
                     .pickerStyle(.menu)
+                    .tint(.accentColor)
                 }
             }
             value(kind)

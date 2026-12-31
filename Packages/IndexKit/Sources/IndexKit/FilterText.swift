@@ -243,7 +243,7 @@ public struct FilterText: Equatable, Sendable {
 
     /// A term as it should be once a folder's moved: `in:Work` (or `folder:`, or with `-`) names
     /// its new path. Any other is as it was.
-    static func moving(_ move: FolderMove, in term: String) -> String {
+    public static func moving(_ move: FolderMove, in term: String) -> String {
         guard let mark = term.firstIndex(where: { marks.contains($0) }), ":=".contains(term[mark]),
               ["in", "folder", "-in", "-folder"].contains(term[..<mark].lowercased()),
               let new = move.path(ListDefinition.folderName(unquoted(String(term[term.index(after: mark)...])))) else { return term }
@@ -421,7 +421,7 @@ extension FilterText {
     }
 
     /// Whether a term is only words, not about a tag, a property or a time.
-    private static func isWords(_ term: String) -> Bool {
+    public static func isWords(_ term: String) -> Bool {
         let body = term.hasPrefix("-") ? term.dropFirst() : term[...]
         guard let first = body.first else { return false }
         return first == "\"" || (!"#@".contains(first) && !body.contains { marks.contains($0) })
@@ -439,6 +439,32 @@ extension FilterText {
         ("@today", "Today"), ("@yesterday", "Yesterday"), ("@thisweek", "This week"),
         ("@thismonth", "This month"), ("@thisyear", "This year"),
     ]
+
+    /// Terms read out together, as they'd be said: `type Meeting or Idea, and #building, and edited
+    /// this week`. Values of one property are said together, as either will do (or all, where
+    /// that's asked); each different thing is a further "and", so it's plain which is which.
+    public static func readout(of terms: [String], capitalised: Bool = false) -> String {
+        func said(_ term: String) -> String {
+            if isWords(term) {
+                return term.hasPrefix("-") ? "not “\(unquoted(String(term.dropFirst())))”" : "“\(unquoted(term))”"
+            }
+            var label = label(of: term)
+            if let colon = label.range(of: ": ") { label.replaceSubrange(colon, with: " ") }
+            return label.prefix(1).lowercased() + label.dropFirst()
+        }
+        var done: Set<String> = [], parts: [String] = []
+        for term in terms where propertyMatchingAll(term) == nil {
+            guard let (property, value) = picked(term), value != nil else { parts.append(said(term)); continue }
+            guard done.insert(property).inserted else { continue }
+            let same = terms.filter { picked($0).map { $0.property == property && $0.value != nil } ?? false }
+            let isAll = terms.contains { propertyMatchingAll($0) == property }
+            // The property's name is said by the first; a tag has only its own.
+            let shown = property == TopicTree.property ? same.map(said) : [said(same[0])] + same.dropFirst().compactMap { picked($0)?.value }
+            parts.append(summary(of: shown, matchingAll: isAll, showing: shown.count))
+        }
+        let all = parts.joined(separator: ", and ")
+        return capitalised ? all.prefix(1).uppercased() + all.dropFirst() : all
+    }
 
     /// How a token shows a term: `Topics: design`, `Not #draft`, `Edited this week`.
     public static func label(of term: String) -> String {

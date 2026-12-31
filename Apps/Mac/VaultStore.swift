@@ -3123,15 +3123,11 @@ final class VaultStore: ObservableObject {
         indexedTags = renamed(indexedTags)
     }
 
-    /// The values a property's value takes in, as well as itself: the tags nested in one.
-    func values(nestedIn value: String, of property: String) -> [String] {
-        property.lowercased() == TopicTree.property ? topicTree.nested(in: value) : []
-    }
+    /// What reading a filter takes from this vault: its properties, and its tags' tree.
+    var filterVocabulary: FilterVocabulary { FilterVocabulary(properties: propertyNameSet, tree: topicTree) }
 
-    /// A filter's text, read as this vault has it: its properties, and its tags' tree.
-    func filter(_ text: String) -> FilterText {
-        FilterText(text, nested: { values(nestedIn: $1, of: $0) }) { isProperty($0) }
-    }
+    /// A filter's text, read as this vault has it.
+    func filter(_ text: String) -> FilterText { filterVocabulary.read(text) }
 
     func savedFilter(_ id: String) -> SidebarSettings.SavedFilter? { sidebar.filter(id) }
 
@@ -3146,8 +3142,7 @@ final class VaultStore: ObservableObject {
         guard !folder.isEmpty else { return notes }
         if insideCache.version != listVersion { insideCache = (listVersion, [:]) }
         if let known = insideCache.lists[folder] { return known }
-        let prefix = folder + "/"
-        let found = notes.filter { $0.id.hasPrefix(prefix) }
+        let found = notes.inside(folder)
         insideCache.lists[folder] = found
         return found
     }
@@ -3167,14 +3162,7 @@ final class VaultStore: ObservableObject {
             guard let found = noteIDs(matching: NoteQuery([text], sort: [])) else { return nil }
             worded = Set(found)
         }
-        let looks = listLooks
-        return notes.filter { note in
-            if let ids, !ids.contains(note.id) { return false }
-            guard filter.matchesTitle(note.title) || worded.contains(note.id) else { return false }
-            guard let unread = filter.unread else { return true }
-            let look = looks[note.id]
-            return unread ? look?.isUnread == true : look?.readProperty != nil && look?.isUnread != true
-        }
+        return filter.meeting(notes, matching: ids, worded: worded, looks: listLooks)
     }
 
     /// The notes a saved filter finds, as last known: kept until the notes, or what the index
@@ -3202,9 +3190,14 @@ final class VaultStore: ObservableObject {
     private var savedTexts: [String: (terms: [String], day: Date, version: Int, filter: FilterText)] = [:]
 
     /// Whether the vault has a property by this name (any case).
-    func isProperty(_ name: String) -> Bool {
-        if propertyNamesCache?.version != listVersion { propertyNamesCache = (listVersion, Set(propertySummaries.map(\.id))) }
-        return propertyNamesCache?.names.contains(name.lowercased()) ?? false
+    func isProperty(_ name: String) -> Bool { propertyNameSet.contains(name.lowercased()) }
+
+    /// The names of the vault's properties, in lower case.
+    private var propertyNameSet: Set<String> {
+        if let known = propertyNamesCache, known.version == listVersion { return known.names }
+        let names = Set(propertySummaries.map(\.id))
+        propertyNamesCache = (listVersion, names)
+        return names
     }
 
     private var propertyNamesCache: (version: Int, names: Set<String>)?

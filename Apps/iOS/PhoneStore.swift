@@ -671,6 +671,81 @@ final class PhoneStore: ObservableObject {
     /// The templates in the vault's templates folder, by name.
     @Published private(set) var templates: [(name: String, url: URL)] = []
 
+    // MARK: Filters
+
+    /// Somewhere that can be filtered: every note, those not in a folder, or a folder with
+    /// those inside it.
+    enum FilterPlace: Hashable {
+        case all, inbox, folder(String)
+
+        /// What its filter's kept under. (No folder's path is "/".)
+        var key: String {
+            switch self {
+            case .all: "/"
+            case .inbox: ""
+            case .folder(let folder): folder
+            }
+        }
+    }
+
+    /// What each place's notes are filtered by (`FilterText`'s terms), until it's cleared: kept
+    /// on this phone, as it's what's being looked at, not part of the notes.
+    @Published private(set) var placeFilters = UserDefaults.standard.dictionary(forKey: PhoneVault.defaultsKey("folderFilters")) as? [String: [String]] ?? [:] {
+        didSet { UserDefaults.standard.set(placeFilters, forKey: PhoneVault.defaultsKey("folderFilters")) }
+    }
+
+    func filter(in place: FilterPlace) -> [String] { placeFilters[place.key] ?? [] }
+
+    func setFilter(_ terms: [String], in place: FilterPlace) {
+        guard terms != filter(in: place) else { return }
+        placeFilters[place.key] = terms.isEmpty ? nil : terms
+    }
+
+    /// Whether enough is known of the vault to read a filter. (Before, `type=Meeting` would be
+    /// taken for words, and find nothing.)
+    var canFilter: Bool { index != nil && (isReady || !propertyNames.isEmpty) }
+
+    /// The notes a filter looks through.
+    func notesToFilter(in place: FilterPlace) -> [Note] {
+        switch place {
+        case .all: notes
+        case .inbox: notes.filter { !$0.id.contains("/") }
+        case .folder(let folder): notes.inside(folder)
+        }
+    }
+
+    func filtering(in place: FilterPlace, by terms: FilterTerms) -> NoteFiltering {
+        NoteFiltering(notes: notesToFilter(in: place), terms: terms, looks: listLooks, tagsByNote: propertyTagsByNote,
+                      vocabulary: FilterVocabulary(properties: Set(propertyNames.map { $0.name.lowercased() }), tree: tagTree))
+    }
+
+    /// The filters saved on the Mac that look in the same place.
+    func savedFilters(in place: FilterPlace) -> [SidebarSettings.SavedFilter] {
+        switch place {
+        case .all: sidebar.filters.filter { $0.folder == nil }
+        case .inbox: []
+        case .folder(let folder): sidebar.filters.filter { $0.folder == folder }
+        }
+    }
+
+    /// The properties to filter a folder's notes by: those chosen for it on the Mac, else Point's
+    /// choice, which is kept so they don't change as notes come and go.
+    func offeredFilters(in place: FilterPlace, facets: FilterFacets, noteCount: Int, withUnread: Bool) -> [String] {
+        let key = PhoneVault.defaultsKey("filterPicks"), limit = FilterFacets.mostOffered(withUnread: withUnread)
+        var kept = UserDefaults.standard.dictionary(forKey: key) as? [String: [String]] ?? [:]
+        let picks = facets.picks(among: noteCount, limit: limit, keeping: kept[place.key] ?? []) ?? kept[place.key] ?? []
+        if kept[place.key] != picks {
+            kept[place.key] = picks
+            UserDefaults.standard.set(kept, forKey: key)
+        }
+        // (Point's own go with the type first and tags, of which there are most, last.)
+        func rank(_ name: String) -> Int { name.lowercased() == kinds.property.lowercased() ? 0 : name.lowercased() == TopicTree.property ? 2 : 1 }
+        let ordered = picks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+        // (On the Mac, what's chosen for every note is under "".)
+        let chosenIn: String? = switch place { case .all: ""; case .inbox: nil; case .folder(let folder): folder }
+        return sidebar.offeredFilters(in: chosenIn, picks: ordered, limit: limit)
+    }
+
     /// What's set for the vault's folders on the Mac (`.point/sidebar.json`): here, only read.
     private var sidebar = SidebarSettings()
 
@@ -1457,6 +1532,11 @@ final class PhoneStore: ObservableObject {
         if followed != places { chosenHomePlaces = followed }
         let listed = Dictionary(listedPlaces.map { (follow($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
         if listed != listedPlaces { listedPlaces = listed }
+        let filterMove = FolderMove(from: path, to: newPath)
+        let filters = Dictionary(placeFilters.map { folder, terms in
+            (filterMove.path(folder) ?? folder, terms.map { FilterText.moving(filterMove, in: $0) })
+        }, uniquingKeysWith: { first, _ in first })
+        if filters != placeFilters { placeFilters = filters }
         let move = FolderMove(from: path, to: newPath), root = root, trash = PhoneVault.defaultsKey("trashRecords")
         Task.detached(priority: .userInitiated) {
             // (Off the main thread: iCloud may have to fetch any of these.)
