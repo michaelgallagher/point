@@ -165,7 +165,11 @@ public final class PhoneTextView: UITextView {
         let height = header.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         header.frame = CGRect(x: textContainerInset.left, y: Self.headerTop, width: width, height: height)
         let top = Self.headerTop + height + Self.headerGap
-        if textContainerInset.top != top { textContainerInset.top = top }
+        guard textContainerInset.top != top else { return }
+        textContainerInset.top = top
+        // Images and lists go with the text: they were placed above, by where it was. (Changing
+        // the text size with a note open left them behind, over the line under them.)
+        if styler.theme.rendersImages { syncEmbedViews() }
     }
 
     /// Replaces the whole text, as when opening a note. Returns how long it took, in
