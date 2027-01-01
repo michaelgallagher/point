@@ -66,6 +66,7 @@ private struct VaultRoot: View {
         HomeScreen()
             .environmentObject(store)
             .environmentObject(store.search)
+            .background { ShakeToUndo(store: store).accessibilityHidden(true) }
             .respectsReduceMotion()
             // Until the vault's been read: home, half filled in, showed lists still filling
             // and "No notes" for a moment.

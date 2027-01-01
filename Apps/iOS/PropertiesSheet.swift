@@ -537,8 +537,8 @@ private struct TextValue: View {
     }
 }
 
-/// A date, or a date and time, in the system's compact picker. An empty one offers to set it
-/// to now.
+/// A date, or a date and time, in the system's compact picker, with a cross to empty it. An empty
+/// one offers to set it to now.
 private struct DateValue: View {
     let property: Frontmatter.Property
     let hasTime: Bool
@@ -548,11 +548,21 @@ private struct DateValue: View {
 
     var body: some View {
         if let value {
-            DatePicker(property.key, selection: Binding(
-                get: { value.date },
-                set: { set([PropertyDate.format($0, like: PropertyDate.Value(date: $0, hasTime: hasTime, separator: value.separator, hasSeconds: value.hasSeconds))]) }
-            ), displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
-            .labelsHidden()
+            HStack(spacing: 10) {
+                DatePicker(property.key, selection: Binding(
+                    get: { value.date },
+                    set: { set([PropertyDate.format($0, like: PropertyDate.Value(date: $0, hasTime: hasTime, separator: value.separator, hasSeconds: value.hasSeconds))]) }
+                ), displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
+                .labelsHidden()
+                Button("Clear \(property.key)", systemImage: "xmark.circle.fill") { set([]) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tertiary)
+                    // Easier to hit than it looks.
+                    .padding(8)
+                    .contentShape(Rectangle())
+                    .padding(-8)
+            }
         } else {
             Button(property.values.first ?? "Set to now") {
                 let now = Date()

@@ -133,7 +133,7 @@ struct TagsScreen: View {
         }
         // (An arrow opens a tag out, so none that means "go".)
         .navigationLinkIndicatorVisibility(.hidden)
-        .homePlaceMenu(.tag(tag))
+        .pinMenu(.tag(tag))
     }
 
     private func rows(_ tags: [String], under path: [String], open: Set<String>) -> [Row] {
@@ -228,7 +228,7 @@ struct TagChips: View {
     private func chip(_ tag: String) -> some View {
         let count = store.tagCount(tag)
         // (As home's tiles are, for each to have a menu of its own.)
-        return Menu { HomePlaceButton(place: .tag(tag)) } label: {
+        return Menu { PinButton(place: .tag(tag)) } label: {
             HStack(spacing: 5) {
                 Text(tag).lineLimit(1)
                 if count > 0 { Text("\(count)").opacity(0.65).monospacedDigit() }

@@ -90,11 +90,19 @@ final class SearchCapsulePlace: ObservableObject {
     static let shared = SearchCapsulePlace()
     enum Kind { case field, button }
     /// New note: a tap makes a note, and a long press offers `more`, if given. On a note being
-    /// read, Your notes (`notes`) is beside it, in the same glass.
+    /// read, the tools for reading (`reading`) are between it and Search.
     struct NewNote {
         let add: () -> Void
         var more: AnyView? = nil
-        var notes: (() -> Void)? = nil
+        var reading: ReadingTools? = nil
+    }
+    /// What the bar has for reading, in the middle.
+    struct ReadingTools {
+        /// How wide each is: three, with Search and New note, fit the narrowest iPhone.
+        static let width: CGFloat = 56
+        let typography: () -> Void
+        let notes: () -> Void
+        let edit: () -> Void
     }
     struct Shown {
         /// The glass's frame in the window.
@@ -114,8 +122,10 @@ final class SearchCapsulePlace: ObservableObject {
     private var rooms: [Shown] = []
 
     func set(_ id: UUID, _ kind: Kind, _ frame: CGRect, newNote: NewNote?) {
-        rooms.removeAll { $0.room == id }
-        rooms.append(Shown(frame: frame, kind: kind, room: id, newNote: newNote))
+        let room = Shown(frame: frame, kind: kind, room: id, newNote: newNote)
+        // (One known already keeps its turn: a page sliding away, as its room moved, took the bar
+        // back from the page coming in, with its tools for reading.)
+        if let index = rooms.firstIndex(where: { $0.room == id }) { rooms[index] = room } else { rooms.append(room) }
         update()
     }
 
@@ -130,16 +140,16 @@ final class SearchCapsulePlace: ObservableObject {
         let wanted: Kind = isOnNote ? .button : .field
         let next = rooms.last { $0.kind == wanted && !$0.frame.isEmpty } ?? rooms.last { !$0.frame.isEmpty }
         func look(_ shown: Shown?) -> [AnyHashable?] {
-            [shown?.frame.debugDescription, shown?.kind == .button, shown?.newNote == nil, shown?.newNote?.notes == nil]
+            [shown?.frame.debugDescription, shown?.kind == .button, shown?.newNote == nil, shown?.newNote?.reading == nil]
         }
         let moves = look(next) != look(shown)
         // Kept up to date as it is too, for New note's actions.
         if shown == nil || next == nil || !moves {
             shown = next
         } else {
-            // (Your notes coming or going springs a little, as the bar's own buttons do.)
-            let isPairing = (next?.newNote?.notes == nil) != (shown?.newNote?.notes == nil)
-            withAnimation(isPairing ? .spring(duration: 0.45, bounce: 0.28) : .smooth(duration: 0.35)) { shown = next }
+            // (The tools for reading coming or going spring a little, as the bar's own buttons do.)
+            let changesTools = (next?.newNote?.reading == nil) != (shown?.newNote?.reading == nil)
+            withAnimation(changesTools ? .spring(duration: 0.45, bounce: 0.28) : .smooth(duration: 0.35)) { shown = next }
         }
     }
 }
@@ -157,6 +167,8 @@ struct SearchCapsuleRoom: View {
     private var besides: Int { newNote == nil ? 0 : 1 }
     @State private var id = UUID()
     @State private var frame: CGRect?
+    /// How wide the window was then: turned on its side, the bar does move up.
+    @State private var restingWidth: CGFloat = 0
 
     var body: some View {
         let size = kind == .button ? SearchMotion.barButtonSize : SearchMotion.fieldHeight
@@ -171,12 +183,16 @@ struct SearchCapsuleRoom: View {
                 let frame = proxy.frame(in: .global)
                 let width = proxy.size.width + 2 * SearchMotion.barInset
                 return CGRect(x: SearchMotion.barMargin, y: frame.midY - size / 2, width: width, height: size)
-            } action: {
-                frame = $0
-                SearchCapsulePlace.shared.set(id, kind, $0, newNote: newNote)
+            } action: { new in
+                // (As the keyboard rises it takes the bar up with it, hidden for writing: the
+                // buttons fade where they are, rather than going up the screen with it.)
+                if let frame, new.midY < frame.midY - 1, search.windowWidth == restingWidth { return }
+                frame = new
+                restingWidth = search.windowWidth
+                SearchCapsulePlace.shared.set(id, kind, new, newNote: newNote)
             }
-            // Your notes comes and goes as reading starts and stops, with the room where it was.
-            .onChange(of: newNote?.notes != nil) {
+            // The tools for reading come and go as it starts and stops, with the room where it was.
+            .onChange(of: newNote?.reading == nil) {
                 if let frame { SearchCapsulePlace.shared.set(id, kind, frame, newNote: newNote) }
             }
             .onDisappear { SearchCapsulePlace.shared.remove(id) }
@@ -239,11 +255,16 @@ struct SearchCapsule: View {
                 // dark, it stayed dark on a light list).
                 if let newNote = shown.newNote, search.windowWidth > 0 {
                     let size = SearchMotion.barButtonSize
-                    let width = newNote.notes == nil ? size : NewNoteButton.pairWidth
                     let away = search.isShown || (isButton && place.isNoteBarHidden)
+                    ReadingBar(tools: newNote.reading, height: size)
+                        .frame(width: search.windowWidth, height: size)
+                        .offset(y: frame.midY - size / 2)
+                        .opacity(away ? 0 : 1)
+                        .animation(.easeInOut(duration: 0.2), value: away)
+                        .allowsHitTesting(!away && newNote.reading != nil)
                     NewNoteButton(newNote: newNote)
-                        .frame(width: width, height: size)
-                        .offset(x: search.windowWidth - SearchMotion.barMargin - width, y: frame.midY - size / 2)
+                        .frame(width: size, height: size)
+                        .offset(x: search.windowWidth - SearchMotion.barMargin - size, y: frame.midY - size / 2)
                         .opacity(away ? 0 : 1)
                         .animation(.easeInOut(duration: 0.2), value: away)
                         .allowsHitTesting(!away)
@@ -264,44 +285,66 @@ private struct ComesIntoFocus: ViewModifier {
     func body(content: Content) -> some View {
         content.blur(radius: isAway ? 7 : 0).scaleEffect(isAway ? 0.6 : 1).opacity(isAway ? 0 : 1)
     }
+}
 
-    static var transition: AnyTransition { .modifier(active: ComesIntoFocus(isAway: true), identity: ComesIntoFocus(isAway: false)) }
+/// The tools for an article being read, in the middle of the bar, between Search and New note:
+/// the typography, your notes and Edit. (The rest are first in the note's menu.)
+///
+/// Always there, out of sight with nothing to read: glass added as a page slid in came from the
+/// top of the screen down to its place.
+private struct ReadingBar: View {
+    let tools: SearchCapsulePlace.ReadingTools?
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tool("Typography", "textformat.size") { tools?.typography() }
+            tool("Your notes", "note.text") { tools?.notes() }
+            tool("Edit", "pencil") { tools?.edit() }
+        }
+        .padding(.horizontal, 6)
+        .frame(height: height)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .modifier(ComesIntoFocus(isAway: tools == nil))
+        .accessibilityHidden(tools == nil)
+    }
+
+    private func tool(_ name: String, _ symbol: String, act: @escaping () -> Void) -> some View {
+        Button(action: act) { BarFace(symbol: symbol, width: SearchCapsulePlace.ReadingTools.width) }
+            .accessibilityLabel(name)
+    }
 }
 
 /// New note: a round glass button, as the bar's own; a tap makes a note, and a long press
-/// offers the kinds, if any. On a note being read, it widens to the left to take in Your notes.
+/// offers the kinds, if any.
 private struct NewNoteButton: View {
     let newNote: SearchCapsulePlace.NewNote
-    /// The two in one glass, as the bar sets them.
-    static let pairWidth: CGFloat = 110
 
     var body: some View {
-        // One glass whatever's in it, so it stays as it is from page to page.
-        HStack(spacing: 0) {
-            if let notes = newNote.notes {
-                Button(action: notes) { face("note.text") }
-                    .accessibilityLabel("Your notes")
-                    .transition(ComesIntoFocus.transition)
-            }
-            Spacer(minLength: 0)
-            // (A menu even with nothing in it, on a note: as a button there and a menu on a list,
-            // it was two, one fading out as the other slid in.)
-            Menu { newNote.more } label: { face("square.and.pencil", raised: 2) } primaryAction: { newNote.add() }
-                .menuOrder(.fixed)
+        // (A menu even with nothing in it, on a note: as a button there and a menu on a list,
+        // it was two, one fading out as the other slid in.)
+        Menu { newNote.more } label: { BarFace(symbol: "square.and.pencil", raised: 2) } primaryAction: { newNote.add() }
+            .menuOrder(.fixed)
             .accessibilityLabel("New note")
-        }
-        .padding(.horizontal, newNote.notes == nil ? 0 : 6)
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
     }
+}
 
-    /// `raised`: New note's, whose pencil sticks out of the top, leaves its square low.
-    private func face(_ symbol: String, raised: CGFloat = 0) -> some View {
+/// A button's symbol in the bar. `raised`: New note's, whose pencil sticks out of the top, leaves
+/// its square low.
+private struct BarFace: View {
+    let symbol: String
+    var width: CGFloat?
+    var raised: CGFloat = 0
+
+    var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 19, weight: IconWeight.font))
             .foregroundStyle(Color(.label))
             .offset(y: -raised)
-            .frame(width: SearchMotion.barButtonSize, height: SearchMotion.barButtonSize)
+            .frame(width: width ?? SearchMotion.barButtonSize, height: SearchMotion.barButtonSize)
             .contentShape(Rectangle())
     }
 }

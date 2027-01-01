@@ -18,7 +18,7 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 
 - **Tags on the iPhone, people offered from a title, and a daily copy of the vault,** built 25 December, for Mike to try.
 - **The Mac, 26 to 29 December:** a lighter look ([Lightness](plan/lightness.md)), properties as a card that folds ([Properties](plan/properties.md)), notes under months, People sorted three ways, a template for each folder, and tables on a tag's page.
-- **The iPhone, 29 December:** a new Home, tags as a sorted tree, and pages for people ([M4](plan/m4-iphone.md)). Home and the reader's menus aren't settled.
+- **The iPhone, 29 December:** a new Home, tags as a sorted tree, and pages for people ([M4](plan/m4-iphone.md)). Home and the reader's menus have been redone since, for Mike to try ([step 7](plan/iphone-catch-up.md)).
 - **The Mac, 30 December:**
   - **Log,** one type for any record of a stretch of time (a day, a week, a review). Point tells a weekly one by its name ([Folders and filters](plan/folders-and-filters.md)). Built, for Mike to try.
   - **⇧⌘C** copies a wiki link to the note (tried by Mike), and "Link copied" shows for a moment (for Mike to try).

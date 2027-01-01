@@ -304,15 +304,23 @@ public final class PhoneTextView: UITextView {
         return pointLayoutManager.characterIndexForGlyph(at: glyph)
     }
 
+    /// How far the line with `location` is scrolled past the top of the screen, below the bars.
+    public func scrolledPast(_ location: Int) -> CGFloat {
+        guard textStorage.length > 0 else { return 0 }
+        let glyph = pointLayoutManager.glyphIndexForCharacter(at: min(max(location, 0), textStorage.length - 1))
+        let line = pointLayoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        return contentOffset.y + adjustedContentInset.top - textContainerInset.top - line.minY
+    }
+
     /// Scrolls so that the line with `location` is at the top of the screen, below the bars,
-    /// however far down it is.
-    public func scroll(toTop location: Int) {
+    /// however far down it is; `past`, how much further it's scrolled (see `scrolledPast`).
+    public func scroll(toTop location: Int, past: CGFloat = 0) {
         let location = min(max(location, 0), textStorage.length)
         guard location > 0 else { return }
         layOut(through: location)
         let glyph = pointLayoutManager.glyphIndexForCharacter(at: min(location, textStorage.length - 1))
         let line = pointLayoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-        let top = line.minY + textContainerInset.top - adjustedContentInset.top
+        let top = line.minY + textContainerInset.top - adjustedContentInset.top + past
         let bottom = max(contentSize.height - bounds.height + adjustedContentInset.bottom, -adjustedContentInset.top)
         setContentOffset(CGPoint(x: contentOffset.x, y: min(max(top, -adjustedContentInset.top), bottom)), animated: false)
     }

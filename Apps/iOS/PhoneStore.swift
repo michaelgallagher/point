@@ -44,21 +44,30 @@ final class PhoneStore: ObservableObject {
     /// The property names used in notes, with how many notes use each, most used first.
     @Published private(set) var propertyNames: [(name: String, count: Int)] = []
     @Published private(set) var bookmarks: [ObsidianBookmarks.Bookmark] = []
-    /// The places on home's tiles, in their order, once they've been chosen: the phone's own, in
-    /// its defaults, not the vault's. Until then, `homePlaces` picks some.
-    @Published private(set) var chosenHomePlaces: [HomePlace]? = UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("homePlaces"))
-        .flatMap { try? JSONDecoder().decode([HomePlace].self, from: $0) } {
-        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(chosenHomePlaces), forKey: PhoneVault.defaultsKey("homePlaces")) }
+    /// The places pinned on home, in their order: the phone's own, in its defaults, not the vault's.
+    /// Until there are any, `pins` picks some, and `keepPins` keeps those.
+    @Published private(set) var chosenPins: [HomePlace]? = PhoneStore.kept("pins") {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(chosenPins), forKey: PhoneVault.defaultsKey("pins")) }
     }
-    /// The places switched on or off in home's list. The rest are as `isListed` has them.
+    /// The places switched on or off in All places. The rest are as `isListed` has them.
     @Published private(set) var listedPlaces: [HomePlace: Bool] = UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("listedPlaces"))
         .flatMap { try? JSONDecoder().decode([HomePlace: Bool].self, from: $0) } ?? [:] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(listedPlaces), forKey: PhoneVault.defaultsKey("listedPlaces")) }
     }
-    /// What home had before its tiles were places: Favourites, then the types with a tile.
-    private let earlierHomePlaces: [HomePlace] = (UserDefaults.standard.data(forKey: PhoneVault.defaultsKey("favourites"))
-        .flatMap { try? JSONDecoder().decode([HomePlace].self, from: $0) } ?? [])
-        + (UserDefaults.standard.stringArray(forKey: PhoneVault.defaultsKey("homeKinds")) ?? []).map(HomePlace.kind)
+    /// The folders unfolded in All places.
+    @Published private(set) var unfoldedFolders = Set(UserDefaults.standard.stringArray(forKey: PhoneVault.defaultsKey("unfoldedFolders")) ?? []) {
+        didSet { UserDefaults.standard.set(unfoldedFolders.sorted(), forKey: PhoneVault.defaultsKey("unfoldedFolders")) }
+    }
+    /// What home had before pins: its tiles, or before those, Favourites and the types with a tile.
+    private let earlierPins: [HomePlace] = PhoneStore.kept("homePlaces") ?? ((PhoneStore.kept("favourites") ?? [])
+        + (UserDefaults.standard.stringArray(forKey: PhoneVault.defaultsKey("homeKinds")) ?? []).map(HomePlace.kind))
+    private static func kept(_ name: String) -> [HomePlace]? {
+        UserDefaults.standard.data(forKey: PhoneVault.defaultsKey(name)).flatMap { try? JSONDecoder().decode([HomePlace].self, from: $0) }
+    }
+    /// The filters saved on the Mac (`.point/sidebar.json`). Only read here.
+    @Published private(set) var savedFilters: [SidebarSettings.SavedFilter] = []
+    /// How many notes each finds, by its ID, once they're counted.
+    @Published private(set) var filterCounts: [String: Int] = [:]
     /// What's typed in the search field, and what's found.
     let search = PhoneSearch()
     /// Goes up each time the search index takes in changed notes, for what's read from it to
@@ -104,6 +113,19 @@ final class PhoneStore: ObservableObject {
     private var index: SearchIndex?
     /// How a clip is going, if one is (see `clip`).
     @Published var clipStatus: ClipStatus?
+    /// Notes marked complete, to undo by shaking (see `ShakeToUndo`).
+    let marks = UndoManager()
+    weak var shakeView: ShakeView?
+    /// The note on the screen, which makes changes to itself: made behind it, one that moved its
+    /// file left its page empty.
+    weak var openSession: NoteSession?
+
+    /// The open note, if it's the one that was marked, here or since opened again.
+    private func session(for mark: CompletedMark) -> NoteSession? {
+        if let session = mark.session, session.isShowing { return session }
+        guard let openSession, openSession.isShowing, openSession.note.id == mark.id else { return nil }
+        return openSession
+    }
 
     /// A note whose `source` is this address (a page clipped before).
     func notes(withSource address: String) async -> Note.ID? {
@@ -290,6 +312,14 @@ final class PhoneStore: ObservableObject {
     /// one (navigation keeps the ID it was given) still finds its note.
     private var renamedIDs: [Note.ID: Note.ID] = [:]
 
+    /// Notes where an ID was, and where it is now: nowhere else from there. (Moved to a folder and back,
+    /// one led to the other in a ring, and the note's page was empty.)
+    private func rename(_ id: Note.ID, to newID: Note.ID) {
+        guard id != newID else { return }
+        renamedIDs[id] = newID
+        renamedIDs[newID] = nil
+    }
+
     /// A note's ID now, following any renames since `id` was given out.
     func currentID(_ id: Note.ID) -> Note.ID {
         var id = id
@@ -459,6 +489,7 @@ final class PhoneStore: ObservableObject {
             let icons = PlaceIcons(sidebar)
             if icons != placeIcons { placeIcons = icons }
             if sidebar.order != placeOrder { placeOrder = sidebar.order }
+            if sidebar.filters != savedFilters { savedFilters = sidebar.filters }
         }
         templates = read.templates
         if read.kinds != kinds { kinds = read.kinds }
@@ -674,9 +705,9 @@ final class PhoneStore: ObservableObject {
     // MARK: Filters
 
     /// Somewhere that can be filtered: every note, those not in a folder, or a folder with
-    /// those inside it.
+    /// those inside it. Or a filter saved on the Mac, by its ID, which is always filtered by it.
     enum FilterPlace: Hashable {
-        case all, inbox, folder(String)
+        case all, inbox, folder(String), saved(String)
 
         /// What its filter's kept under. (No folder's path is "/".)
         var key: String {
@@ -684,9 +715,12 @@ final class PhoneStore: ObservableObject {
             case .all: "/"
             case .inbox: ""
             case .folder(let folder): folder
+            case .saved(let id): "/saved:" + id
             }
         }
     }
+
+    func savedFilter(_ id: String) -> SidebarSettings.SavedFilter? { savedFilters.first { $0.id == id } }
 
     /// What each place's notes are filtered by (`FilterText`'s terms), until it's cleared: kept
     /// on this phone, as it's what's being looked at, not part of the notes.
@@ -694,9 +728,13 @@ final class PhoneStore: ObservableObject {
         didSet { UserDefaults.standard.set(placeFilters, forKey: PhoneVault.defaultsKey("folderFilters")) }
     }
 
-    func filter(in place: FilterPlace) -> [String] { placeFilters[place.key] ?? [] }
+    func filter(in place: FilterPlace) -> [String] {
+        if case .saved(let id) = place { return savedFilter(id)?.terms ?? [] }
+        return placeFilters[place.key] ?? []
+    }
 
     func setFilter(_ terms: [String], in place: FilterPlace) {
+        if case .saved = place { return }
         guard terms != filter(in: place) else { return }
         placeFilters[place.key] = terms.isEmpty ? nil : terms
     }
@@ -711,7 +749,32 @@ final class PhoneStore: ObservableObject {
         case .all: notes
         case .inbox: notes.filter { !$0.id.contains("/") }
         case .folder(let folder): notes.inside(folder)
+        case .saved(let id): savedFilter(id).map { filter in filter.folder.map { notes.inside($0) } ?? notes } ?? []
         }
+    }
+
+    /// Counts what each saved filter finds, for home and All places.
+    func countFilters() async {
+        guard canFilter, let index else { return }
+        var counts: [String: Int] = [:]
+        for filter in savedFilters {
+            guard let left = await filtering(in: .saved(filter.id), by: FilterTerms(filter.terms)).left(in: index) else { continue }
+            guard !Task.isCancelled else { return }
+            counts[filter.id] = left.count
+        }
+        if counts != filterCounts { filterCounts = counts }
+    }
+
+    /// Makes a note to be found by a saved filter, as far as a new one can be, as on the Mac.
+    func createNote(inFilter id: String) {
+        guard let saved = savedFilter(id) else { return }
+        var list = FilterText.newNoteList(terms: saved.terms, folder: saved.folder ?? "")
+        // (A filter's words are in small letters: the property as the vault writes it.)
+        list.conditions = list.conditions.map { condition in
+            let name = propertyNames.first { $0.name.lowercased() == condition.subject.lowercased() }?.name ?? condition.subject
+            return ListCondition(name, .is, condition.value)
+        }
+        createNote(for: list)
     }
 
     func filtering(in place: FilterPlace, by terms: FilterTerms) -> NoteFiltering {
@@ -723,7 +786,7 @@ final class PhoneStore: ObservableObject {
     func savedFilters(in place: FilterPlace) -> [SidebarSettings.SavedFilter] {
         switch place {
         case .all: sidebar.filters.filter { $0.folder == nil }
-        case .inbox: []
+        case .inbox, .saved: []
         case .folder(let folder): sidebar.filters.filter { $0.folder == folder }
         }
     }
@@ -757,7 +820,7 @@ final class PhoneStore: ObservableObject {
         func rank(_ name: String) -> Int { name.lowercased() == kinds.property.lowercased() ? 0 : name.lowercased() == TopicTree.property ? 2 : 1 }
         let ordered = picks.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
         // (On the Mac, what's chosen for every note is under "".)
-        let chosenIn: String? = switch place { case .all: ""; case .inbox: nil; case .folder(let folder): folder }
+        let chosenIn: String? = switch place { case .all: ""; case .inbox, .saved: nil; case .folder(let folder): folder }
         return sidebar.offeredFilters(in: chosenIn, picks: ordered, limit: limit)
     }
 
@@ -957,13 +1020,21 @@ final class PhoneStore: ObservableObject {
             if marked != disk { _ = try NoteWriter.write(marked, to: note.url, expecting: disk, ifChanged: .saveCopy, keepingDate: true) }
             showRead(id, true)
             // Read: next time, it opens at the top.
+            let place = places.place(for: id)
             places.forget(id)
+            var mark = CompletedMark(id: id, property: property, before: disk, after: marked)
+            mark.place = place.map { place in { [places] in places.keep(place, for: id) } }
+            // Kept to undo even if it then can't be filed.
+            defer { if marked != disk || mark.filedFrom != nil { keepToUndo(mark) } }
             let filed = isWaiting(note)
-            if filed { _ = try fileInSources(id) }
-            show(ClipStatus(text: filed ? "Read, and moved to \(Clipping.readFolder)" : "Marked read", symbol: "checkmark.circle"))
+            if filed {
+                mark.id = try fileInSources(id).note.id
+                mark.filedFrom = FolderTree.folder(of: id)
+            }
+            show(.complete(filed: filed))
             refresh()
         } catch {
-            listProblem = "Point couldn’t mark “\(note.title)” read (\(error.localizedDescription))."
+            listProblem = "Point couldn’t mark “\(note.title)” complete (\(error.localizedDescription))."
         }
     }
 
@@ -975,15 +1046,95 @@ final class PhoneStore: ObservableObject {
             let marked = NoteKinds.markingUnread(disk, property: property)
             if marked != disk { _ = try NoteWriter.write(marked, to: note.url, expecting: disk, ifChanged: .saveCopy, keepingDate: true) }
             showRead(id, false)
-            show(ClipStatus(text: "Marked unread", symbol: "circle"))
+            if marked != disk { keepToUndo(incomplete: CompletedMark(id: id, property: property, before: disk, after: marked)) }
+            show(.incomplete)
             refresh()
         } catch {
-            listProblem = "Point couldn’t mark “\(note.title)” unread (\(error.localizedDescription))."
+            listProblem = "Point couldn’t mark “\(note.title)” incomplete (\(error.localizedDescription))."
         }
     }
 
-    /// A note just marked read where it's open, so lists show it before the index catches up.
-    func noteMarkedRead(_ id: Note.ID) { showRead(id, true) }
+    /// A note just marked, or unmarked, where it's open, so lists show it before the index
+    /// catches up.
+    func noteMarked(_ id: Note.ID, read: Bool) { showRead(id, read) }
+
+    /// Keeps a note just marked complete, to undo by shaking.
+    func keepToUndo(_ mark: CompletedMark) {
+        marks.registerUndo(withTarget: self) { $0.undo(mark) }
+        marks.setActionName("mark complete")
+        shakeView?.listen()
+    }
+
+    /// Keeps a note just marked incomplete, to undo by shaking, which gives it back its date.
+    func keepToUndo(incomplete mark: CompletedMark) {
+        marks.registerUndo(withTarget: self) { $0.undo(incomplete: mark) }
+        marks.setActionName("mark incomplete")
+        shakeView?.listen()
+    }
+
+    private func undo(incomplete mark: CompletedMark) {
+        if let session = session(for: mark) {
+            guard session.undo(incomplete: mark) else { return }
+        } else {
+            guard let note = note(mark.id) else {
+                listProblem = "Point couldn’t find the note to put it back."
+                return
+            }
+            do {
+                let disk = try NoteReader.read(note), text = mark.completed(disk)
+                if text != disk { _ = try NoteWriter.write(text, to: note.url, expecting: disk, ifChanged: .saveCopy, keepingDate: true) }
+                showRead(note.id, true)
+                refresh()
+            } catch {
+                listProblem = "Point couldn’t put “\(note.title)” back as it was (\(error.localizedDescription))."
+                return
+            }
+        }
+        show(.complete(filed: false))
+        marks.registerUndo(withTarget: self) { store in
+            if let session = store.session(for: mark) { session.markIncomplete() } else { store.markUnread(mark.id) }
+        }
+        marks.setActionName("mark incomplete")
+        shakeView?.listen()
+    }
+
+    /// Puts a note marked complete back as it was: byte for byte if it hasn't changed since, or
+    /// else with only its read date emptied; and where it was, if it was filed.
+    private func undo(_ mark: CompletedMark) {
+        var undone = mark
+        if let session = session(for: mark) {
+            guard let id = session.undo(mark) else { return }
+            undone.id = id
+        } else {
+            guard let note = note(mark.id) else {
+                listProblem = "Point couldn’t find the note to put it back."
+                return
+            }
+            do {
+                let disk = try NoteReader.read(note)
+                let text = mark.undone(disk)
+                if text != disk { _ = try NoteWriter.write(text, to: note.url, expecting: disk, ifChanged: .saveCopy, keepingDate: true) }
+                showRead(note.id, false)
+                if let folder = mark.filedFrom, FolderTree.folder(of: note.id) != folder {
+                    let detail = noteDetails[note.id], look = listLooks[note.id]
+                    undone.id = try move(note.id, toFolder: folder).note.id
+                    noteDetails[undone.id] = detail
+                    listLooks[undone.id] = look
+                }
+                refresh()
+            } catch {
+                listProblem = "Point couldn’t put “\(note.title)” back as it was (\(error.localizedDescription))."
+                return
+            }
+        }
+        mark.place?()
+        show(.incomplete)
+        marks.registerUndo(withTarget: self) { store in
+            if let session = store.session(for: undone) { session.markReadAndFile() } else { store.markReadAndFile(undone.id) }
+        }
+        marks.setActionName("mark complete")
+        shakeView?.listen()
+    }
 
     /// Moves a clip into Sources, making the folder if the vault hasn't one.
     func fileInSources(_ id: Note.ID) throws -> (note: Note, links: Task<Void, Never>) {
@@ -1395,7 +1546,7 @@ final class PhoneStore: ObservableObject {
     /// rename here (the list already has it, from the scan; bookmarks, from the Mac).
     func noteMovedElsewhere(from id: Note.ID, to note: Note) {
         guard id != note.id else { return }
-        renamedIDs[id] = note.id
+        rename(id, to: note.id)
         if untitled.contains(id) {
             let start = startingTexts[id]
             let made = untitledMade[id]
@@ -1423,7 +1574,7 @@ final class PhoneStore: ObservableObject {
         let renamed = Note(id: newID, url: url, title: shown,
                            modified: note.modified, created: note.created, isDownloaded: true)
         if let index = notes.firstIndex(where: { $0.id == note.id }) { notes[index] = renamed }
-        renamedIDs[note.id] = newID
+        rename(note.id, to: newID)
         if untitled.contains(note.id) {
             let start = startingTexts[note.id]
             let made = untitledMade[note.id]
@@ -1500,15 +1651,16 @@ final class PhoneStore: ObservableObject {
         }
         folders = folders.map { $0 == path ? newPath : $0.hasPrefix(prefix) ? newPath + $0.dropFirst(path.count) : $0 }
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        // Its tile on home follows it, and those of anything inside it, and whether it's listed.
+        // Its pin on home follows it, and those of anything inside it, and whether it's listed.
         func follow(_ place: HomePlace) -> HomePlace {
             guard case .folder(let folder) = place, folder == path || folder.hasPrefix(prefix) else { return place }
             return .folder(newPath + folder.dropFirst(path.count))
         }
-        let places = chosenHomePlaces ?? homePlaces, followed = places.map(follow)
-        if followed != places { chosenHomePlaces = followed }
+        let places = chosenPins ?? pins, followed = places.map(follow)
+        if followed != places { chosenPins = followed }
         let listed = Dictionary(listedPlaces.map { (follow($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
         if listed != listedPlaces { listedPlaces = listed }
+        unfoldedFolders = Set(unfoldedFolders.map { if case .folder(let folder) = follow(.folder($0)) { folder } else { $0 } })
         let filterMove = FolderMove(from: path, to: newPath)
         let filters = Dictionary(placeFilters.map { folder, terms in
             (filterMove.path(folder) ?? folder, terms.map { FilterText.moving(filterMove, in: $0) })
@@ -1922,11 +2074,55 @@ final class PhoneStore: ObservableObject {
 
     // MARK: Home's places
 
-    /// Everywhere home can list, in the order of the Mac's sidebar: Inbox, then the rest as they've
+    /// The saved filters listed under a folder, or at the top level (nil), as on the Mac.
+    private func filters(under folder: String?) -> [HomePlace] {
+        let folders = Set(folders)
+        return SidebarSettings(filters: savedFilters).filters(under: folder, hasFolder: folders.contains).map { .filter($0.id) }
+    }
+
+    /// The folder a place unfolds, if it's one.
+    private func folder(of place: HomePlace) -> String? {
+        switch place {
+        case .folder(let folder): folder.isEmpty ? nil : folder
+        case .people: peopleFolder
+        default: nil
+        }
+    }
+
+    /// What's in a folder, as All places unfolds it: its folders, then its saved filters.
+    private func places(in place: HomePlace) -> [HomePlace] {
+        folder(of: place).map { folder in subfolders(of: folder).map { .folder($0) } + filters(under: folder) } ?? []
+    }
+
+    struct PlaceLine: Identifiable {
+        let place: HomePlace
+        let depth: Int
+        /// Whether it's unfolded; nil if there's nothing in it to show.
+        let isUnfolded: Bool?
+        var id: HomePlace { place }
+    }
+
+    /// All places' rows: those listed, and under each that's unfolded, what's in it.
+    var placeLines: [PlaceLine] {
+        func lines(_ places: [HomePlace], depth: Int) -> [PlaceLine] {
+            places.flatMap { place in
+                let inside = self.places(in: place), isUnfolded = folder(of: place).map(unfoldedFolders.contains) ?? false
+                return [PlaceLine(place: place, depth: depth, isUnfolded: inside.isEmpty ? nil : isUnfolded)]
+                    + (isUnfolded ? lines(inside, depth: depth + 1) : [])
+            }
+        }
+        return lines(allPlaces.filter(isListed), depth: 0)
+    }
+
+    func toggleUnfolded(_ place: HomePlace) {
+        if let folder = folder(of: place) { unfoldedFolders.formSymmetricDifference([folder]) }
+    }
+
+    /// Everywhere All places can list, in the order of the Mac's sidebar: Inbox, then the rest as they've
     /// been dragged there, any it doesn't have after the one they'd usually follow.
     var allPlaces: [HomePlace] {
         let peopleFolder = peopleFolder
-        var usual: [HomePlace] = [.allNotes]
+        var usual: [HomePlace] = [.allNotes] + filters(under: nil)
         if tagTotal > 0 { usual.append(.tags) }
         if peopleFolder == nil, !vaultPeople.people.isEmpty { usual.append(.people) }
         usual += subfolders(of: "").map { $0 == peopleFolder ? .people : .folder($0) }
@@ -1942,6 +2138,7 @@ final class PhoneStore: ObservableObject {
             case .bookmarks: SidebarPlace.bookmarks.key
             case .lists: SidebarPlace.lists.key
             case .types: SidebarPlace.types.key
+            case .filter(let id): SidebarPlace.saved(id).key
             case .tag, .kind, .person: "" // (Not listed.)
             }
         }
@@ -1953,12 +2150,11 @@ final class PhoneStore: ObservableObject {
         return [.folder("")] + SidebarSettings(order: placeOrder).arranged(usual.map(key)).compactMap { byKey[$0] } + last
     }
 
-    /// Whether home lists a place: unless it's been said, all but Bookmarks, Lists, Types and the
-    /// folders for templates and attachments.
+    /// Whether All places lists a place: unless it's been said, all but the folders for templates
+    /// and attachments.
     func isListed(_ place: HomePlace) -> Bool {
         if let chosen = listedPlaces[place] { return chosen }
         return switch place {
-        case .bookmarks, .lists, .types: false
         case .folder(let folder): !hiddenFolders.contains(folder)
         default: true
         }
@@ -1966,18 +2162,27 @@ final class PhoneStore: ObservableObject {
 
     func setListed(_ place: HomePlace, _ isListed: Bool) { listedPlaces[place] = isListed }
 
-    /// The places on home's tiles: those chosen, or until any are, what home had before, made up
-    /// to six with People, Tags, Bookmarks and the fullest folders. One that's missing (a folder
-    /// gone, a tag no note has now) isn't shown, but is kept, in case it comes back.
-    var homePlaces: [HomePlace] {
+    /// The places pinned to home. Until any are: the tiles it had, or if there were none, Inbox,
+    /// saved filters, and the fullest folders. One that's missing (a folder gone, a tag no note
+    /// has now) isn't shown, but is kept, in case it comes back.
+    var pins: [HomePlace] {
         var seen: Set<HomePlace> = []
         func shown(_ places: [HomePlace]) -> [HomePlace] { places.map(standing).filter { exists($0) && seen.insert($0).inserted } }
-        if let chosenHomePlaces { return shown(chosenHomePlaces) }
-        let earlier = shown(earlierHomePlaces)
-        guard earlier.count < 6 else { return earlier }
+        if let chosenPins { return shown(chosenPins) }
+        let earlier = shown(earlierPins)
+        guard earlier.isEmpty else { return earlier }
         let folders = subfolders(of: "").filter { !hiddenFolders.contains($0) }.sorted { noteCount(inFolder: $0) > noteCount(inFolder: $1) }.map(HomePlace.folder)
-        let more = shown([.people, .tags] + (bookmarks.isEmpty ? [] : [.bookmarks]) + folders)
-        return earlier + more.prefix(6 - earlier.count)
+        return Array(shown([.folder("")] + savedFilters.prefix(3).map { .filter($0.id) } + folders).prefix(Self.pinsPicked))
+    }
+
+    private static let pinsPicked = 6
+
+    /// Keeps the places picked for home, so they stay where they are as the folders fill up. Not
+    /// until there's a full set: a vault still coming from iCloud might have had only Inbox.
+    func keepPins() {
+        guard isReady, hasScanned, chosenPins == nil else { return }
+        let picked = pins
+        if picked.count >= Self.pinsPicked { chosenPins = picked }
     }
 
     /// The People folder is People.
@@ -1996,24 +2201,25 @@ final class PhoneStore: ObservableObject {
         case .tags: tagTotal > 0
         case .types: !kinds.isEmpty
         case .lists: !listNoteIDs.isEmpty
+        case .filter(let id): savedFilter(id) != nil
         case .allNotes, .bookmarks: true
         }
     }
 
-    func isOnHome(_ place: HomePlace) -> Bool { homePlaces.contains(standing(place)) }
+    func isPinned(_ place: HomePlace) -> Bool { pins.contains(standing(place)) }
 
-    /// Adds a place to the end of home's tiles, or takes it off.
-    func toggleHomePlace(_ place: HomePlace) {
+    /// Pins a place to home, after the others, or takes it off.
+    func togglePin(_ place: HomePlace) {
         UISelectionFeedbackGenerator().selectionChanged()
-        let place = standing(place), shown = homePlaces
-        setHomePlaces(shown.contains(place) ? shown.filter { $0 != place } : shown + [place], shown: shown)
+        let place = standing(place), shown = pins
+        setPins(shown.contains(place) ? shown.filter { $0 != place } : shown + [place], shown: shown)
     }
 
-    /// Home's tiles as they've been put in order. Any chosen that `shown` left out, as they're
+    /// Home's pins as they've been put in order. Any chosen that `shown` left out, as they're
     /// missing for now, follow.
-    func setHomePlaces(_ places: [HomePlace], shown: [HomePlace]) {
-        let missing = (chosenHomePlaces ?? []).filter { !shown.contains(standing($0)) && !places.contains($0) }
-        chosenHomePlaces = places + missing
+    func setPins(_ places: [HomePlace], shown: [HomePlace]) {
+        let missing = (chosenPins ?? []).filter { !shown.contains(standing($0)) && !places.contains($0) }
+        chosenPins = places + missing
     }
 
     /// What a place is called, and its icon.
@@ -2029,6 +2235,7 @@ final class PhoneStore: ObservableObject {
         case .bookmarks: ("Bookmarks", "bookmark")
         case .types: ("Types", "square.grid.2x2")
         case .lists: ("Lists", "list.bullet.rectangle.portrait")
+        case .filter(let id): (savedFilter(id)?.name ?? "Filter", "text.page.badge.magnifyingglass")
         }
     }
 
@@ -2042,12 +2249,13 @@ final class PhoneStore: ObservableObject {
         case .bookmarks: bookmarks.count
         case .types: kinds.kinds.count
         case .lists: listNoteIDs.count
+        case .filter(let id): filterCounts[id]
         case .tag, .person, .kind: nil
         }
     }
 }
 
-/// Somewhere home has a tile for, or lists. (Kept in the defaults by these names: `folder` and
+/// Somewhere that can be pinned to home, or that All places lists. (Kept in the defaults by these names: `folder` and
 /// `tag` are as they were in Favourites.)
 enum HomePlace: Hashable, Codable {
     /// "" is Inbox: the notes in no folder.
@@ -2055,6 +2263,8 @@ enum HomePlace: Hashable, Codable {
     case tag(String)
     case person(String)
     case kind(String)
+    /// A filter saved on the Mac, by its ID.
+    case filter(String)
     case allNotes, people, tags, bookmarks, types, lists
 
     var route: Route {
@@ -2069,6 +2279,7 @@ enum HomePlace: Hashable, Codable {
         case .bookmarks: .bookmarks
         case .types: .types
         case .lists: .lists
+        case .filter(let id): .filter(id)
         }
     }
 }
@@ -2165,6 +2376,11 @@ struct ClipStatus: Equatable {
     var text: String
     var symbol: String
     var isWorking = false
+
+    static func complete(filed: Bool) -> Self {
+        .init(text: filed ? "Complete, and moved to \(Clipping.readFolder)" : "Marked complete", symbol: "checkmark.circle")
+    }
+    static let incomplete = Self(text: "Marked incomplete", symbol: "circle")
 }
 
 extension PhoneStore {
