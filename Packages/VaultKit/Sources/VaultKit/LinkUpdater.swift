@@ -20,10 +20,15 @@ public enum LinkUpdater {
         let resolver = LinkResolver(notes: notes)
         var result = Result()
         let needles = needles(for: renamed)
+        // A new note getting its first title: one that can't be read can hardly link to it yet.
+        let isNew = NoteNames.isUntitled(renamed.name)
         for note in notes {
             // The renamed note itself is under its new name now (its links to itself change too).
             let url = note.id == renamed.id ? renamed.url.deletingLastPathComponent().appendingPathComponent(newTitle + ".md") : note.url
-            guard let text = try? NoteReader.read(contentsOf: url) else { result.unreadNotes.append(note.id); continue }
+            guard let text = try? NoteReader.read(contentsOf: url) else {
+                if !isNew { result.unreadNotes.append(note.id) }
+                continue
+            }
             let lowered = text.lowercased()
             guard needles.contains(where: lowered.contains) else { continue }
             guard let rewritten = rewrite(text, in: note.id, renamed: renamed, newTitle: newTitle, resolver: resolver, retitling: retitling) else { continue }
