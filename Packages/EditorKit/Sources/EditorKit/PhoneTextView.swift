@@ -89,6 +89,10 @@ public final class PhoneTextView: UITextView {
     public var updateBlockEmbedView: ((UIView, BlockEmbed) -> Void)?
     /// Called when an image is tapped, with its file.
     public var onOpenImage: ((URL) -> Void)?
+    /// What VoiceOver goes through (`PhoneTextView+VoiceOver`), once it's asked, until the text
+    /// or its look changes.
+    var spokenElements: [SpokenElement] = []
+    var spokenIsCurrent = false
     /// Actions for the edit menu over a selection (reader mode's Highlight and Add to notes),
     /// put before the system's own. None, and the menu is the system's.
     public var editMenuActions: ((NSRange) -> [UIMenuElement])?
@@ -694,6 +698,7 @@ extension PhoneTextView: @preconcurrency NSTextStorageDelegate {
         lastEditMilliseconds = (CACurrentMediaTime() - start) * 1000
         slowestEditMilliseconds = max(slowestEditMilliseconds, lastEditMilliseconds)
         if styler.theme.rendersImages || !imageViews.isEmpty || !blockEmbedViews.isEmpty { syncEmbedViews() }
+        spokenIsCurrent = false
     }
 }
 #endif

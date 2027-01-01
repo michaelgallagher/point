@@ -187,6 +187,13 @@ struct NoteScreen: View {
                 NotesSheet(session: session).environmentObject(store)
             }
             #if DEBUG
+            // `-PhoneSpeak YES` goes through the note as VoiceOver would, and writes what it's given to
+            // `spoken.txt` in the app's documents.
+            .task {
+                guard UserDefaults.standard.bool(forKey: "PhoneSpeak") else { return }
+                try? await Task.sleep(for: .seconds(2))
+                await session.speakForChecking()
+            }
             // `-PhoneShowTypography YES` opens an article's typography.
             .task {
                 try? await Task.sleep(for: .seconds(2))
@@ -1318,6 +1325,49 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         if waiting { return read ? "Move to \(Clipping.readFolder)" : "Mark complete and move to \(Clipping.readFolder)" }
         return read ? nil : "Mark complete"
     }
+
+    #if DEBUG
+    /// What VoiceOver is given: each stop, what a double tap does to the first to-do and the first
+    /// link, and what there is once it's being written in.
+    func speakForChecking() async {
+        guard let textView else { return }
+        var lines: [String] = []
+        func stops() -> [NSObject] { (textView.accessibilityElements ?? []).compactMap { $0 as? NSObject } }
+        func describe(_ stop: NSObject) -> String {
+            if stop is UIView { return "[view] \(type(of: stop))" }
+            let traits: [(UIAccessibilityTraits, String)] = [(.header, "heading"), (.button, "button"), (.link, "link"), (.image, "image")]
+            let named = traits.filter { stop.accessibilityTraits.contains($0.0) }.map(\.1)
+            let frame = stop.accessibilityFrame
+            return ([stop.accessibilityLabel ?? "(no label)", stop.accessibilityValue, named.isEmpty ? nil : named.joined(separator: "+"),
+                     stop.accessibilityHint, stop.accessibilityCustomActions.map { "actions: " + $0.map(\.name).joined(separator: ", ") }] as [String?])
+                .compactMap { $0 }.joined(separator: " | ") + " @ \(Int(frame.minY))+\(Int(frame.height))"
+        }
+        lines.append("One thing: \(textView.isAccessibilityElement)")
+        lines += stops().map(describe)
+        if let todo = stops().first(where: { $0.accessibilityValue == "Not done" }) {
+            lines.append("TICK \(todo.accessibilityActivate()): " + describe(todo) + ", same stop: \(stops().contains { $0 === todo })")
+        }
+        if let last = stops().last(where: { !($0 is UIView) }) {
+            last.accessibilityElementDidBecomeFocused()
+            lines.append("LAST, in sight: " + describe(last) + ", scrolled to \(Int(textView.contentOffset.y)) of \(Int(textView.contentSize.height)), window \(Int(textView.bounds.height))")
+        }
+        if textView.isEditable, let text = stops().first(where: { $0.accessibilityHint == "Edits the note here." }) {
+            lines.append("EDIT \(text.accessibilityActivate()) at \(textView.selectedRange.location), typing: \(textView.isFirstResponder), parts: \(stops().count)")
+            lines.append("VALUE " + (textView.accessibilityValue ?? "none"))
+            textView.insertText("New ")
+            lines.append("TYPED " + (textView.accessibilityValue ?? "none").prefix(60))
+            textView.resignFirstResponder()
+            lines.append("DONE, typing: \(textView.isFirstResponder); " + (stops().first { !($0 is UIView) }.map(describe) ?? "none"))
+        }
+        let opened = textView.onOpenLink
+        textView.onOpenLink = { lines.append("OPENED \($0)") }
+        for action in stops().flatMap({ $0.accessibilityCustomActions ?? [] }) where action.name.hasPrefix("Open ") { _ = action.actionHandler?(action) }
+        for link in stops() where !(link is UIView) && link.accessibilityTraits.contains(.link) { _ = link.accessibilityActivate() }
+        textView.onOpenLink = opened
+        lines.append("ROTOR \((textView.accessibilityCustomRotors ?? []).count)")
+        try? lines.joined(separator: "\n").write(to: .documentsDirectory.appending(path: "spoken.txt"), atomically: true, encoding: .utf8)
+    }
+    #endif
 
     /// Whether it's an article that's been marked complete.
     var canMarkIncomplete: Bool { canRead && hasReadDate }
