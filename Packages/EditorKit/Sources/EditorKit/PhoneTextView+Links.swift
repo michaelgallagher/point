@@ -89,17 +89,26 @@ extension PhoneTextView {
     @objc private func tapped(_ recognizer: UITapGestureRecognizer) {
         let point = recognizer.location(in: self)
         if let state = checkboxState(at: point) {
-            UISelectionFeedbackGenerator().selectionChanged()
-            apply(MarkdownEdit(range: state.range, replacement: state.done ? " " : "x", selection: selectedRange))
+            tick(state.range, done: !state.done)
         } else if let url = image(at: point) {
             onOpenImage?(url)
         } else if let target = link(at: point) {
-            // An image's caption opens the image, not a note named after it.
-            if case .note(let name) = target, MarkdownStyler.isImageName(name), let url = styler.imageURL?(name) {
-                onOpenImage?(url)
-            } else {
-                onOpenLink?(target)
-            }
+            open(target)
+        }
+    }
+
+    /// Ticks a to-do, or unticks it: `mark` is the character between its brackets.
+    func tick(_ mark: NSRange, done: Bool) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        apply(MarkdownEdit(range: mark, replacement: done ? "x" : " ", selection: selectedRange))
+    }
+
+    func open(_ target: LinkTarget) {
+        // An image's caption opens the image, not a note named after it.
+        if case .note(let name) = target, MarkdownStyler.isImageName(name), let url = styler.imageURL?(name) {
+            onOpenImage?(url)
+        } else {
+            onOpenLink?(target)
         }
     }
 
@@ -118,23 +127,24 @@ extension PhoneTextView {
     /// The link at a point in the view, if any.
     func link(at point: CGPoint) -> LinkTarget? {
         guard let index = characterIndex(exactlyAt: point) else { return nil }
-        let text = textStorage.string as NSString
-        for token in tokens where NSLocationInRange(index, token.range) {
-            switch token.kind {
-            case .wikiLink(let target), .embed(let target):
-                return .note(target)
-            case .link(let destination), .image(let destination):
-                if let url = URL(string: destination), let scheme = url.scheme, scheme != "file" { return .web(url) }
-                return .file(destination)
-            case .url:
-                return URL(string: text.substring(with: token.range)).map(LinkTarget.web)
-            case .tag(let tag):
-                return .tag(tag)
-            default:
-                continue
-            }
+        return tokens.lazy.filter { NSLocationInRange(index, $0.range) }.compactMap(target(of:)).first
+    }
+
+    /// Where a link points, or nil for anything else.
+    func target(of token: MarkdownToken) -> LinkTarget? {
+        switch token.kind {
+        case .wikiLink(let target), .embed(let target):
+            return .note(target)
+        case .link(let destination), .image(let destination):
+            if let url = URL(string: destination), let scheme = url.scheme, scheme != "file" { return .web(url) }
+            return .file(destination)
+        case .url:
+            return URL(string: (textStorage.string as NSString).substring(with: token.range)).map(LinkTarget.web)
+        case .tag(let tag):
+            return .tag(tag)
+        default:
+            return nil
         }
-        return nil
     }
 
     /// The checkbox at a point in the view, with room around it for a finger: the character
