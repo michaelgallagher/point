@@ -26,6 +26,8 @@ Where something could be designed in different ways, it's sketched on art boards
    - How a list's filters work on the phone matters more than its look: sketched with step 3.
 5. **Notes under months:** not on the phone. Three layouts were sketched and none was better than the plain one there now (30 December).
 6. [ ] **Suggested tags,** and people named in a title. Properties stay as chips and a sheet: showing them as facts and tags, as the Mac does, was considered and dropped.
+   - Chosen from three sketches (1 January 2027): they're in the properties sheet, first, each with a +, and the note's properties button has a sparkle while there are any. Chips under the title, or a button of their own, would have moved the text, and said again what the properties button says.
+   - Built and merged 1 January. It's on Mike's phone, still to be tried. What's offered is by the Mac's rules (`PropertySuggestions` in IndexKit; the Mac still has its own copy of them): up to two tags for a note with none, and people its title names if it has nobody in `people`, and only for types that usually have them. Worked out as the note opens, as the vault's changes are taken in, and as the sheet opens, but not while it's being written, so the sparkle can't move the text. Swipe one for Don't suggest, which is kept on the phone for that note.
 7. [ ] **Home and the reader's menus:** sketches to choose from, once saved filters can be on Home.
 8. [ ] **VoiceOver in a note:** it reads the hidden Markdown, and can't tick a checkbox or open a link.
 
