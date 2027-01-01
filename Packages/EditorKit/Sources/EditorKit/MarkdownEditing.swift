@@ -404,10 +404,12 @@ public struct MarkdownEditing {
     public func outdent() -> MarkdownEdit? { changeIndent(by: -1) }
 
     /// Indents or outdents list items by a tab, Obsidian's default. Other lines are left alone:
-    /// an indented paragraph would turn into a code block.
+    /// an indented paragraph would turn into a code block. Where the file indents with spaces,
+    /// outdenting takes off as many as the list has for a level.
     func changeIndent(by step: Int) -> MarkdownEdit? {
         let lines = selectedLineRanges().map { parts(ofLineAt: $0) }
         guard lines.contains(where: { $0.listMarker != nil }) else { return nil }
+        let spaces = step < 0 ? spacesOfALevel() : 4
         return rewriteSelectedLines { line in
             guard line.listMarker != nil else { return line }
             var line = line
@@ -416,10 +418,22 @@ public struct MarkdownEditing {
             } else if line.indent.hasPrefix("\t") {
                 line.indent.removeFirst()
             } else {
-                line.indent = String(line.indent.dropFirst(min(4, line.indent.prefix { $0 == " " }.count)))
+                line.indent = String(line.indent.dropFirst(min(spaces, line.indent.prefix { $0 == " " }.count)))
             }
             return line
         }
+    }
+
+    /// How many spaces further in the first selected list item is than the one it's nested in,
+    /// up to 4: 4 if it's in none.
+    private func spacesOfALevel() -> Int {
+        let items = tokens.compactMap { token -> (start: Int, indent: Int)? in
+            if case .listItem(_, let indent) = token.kind { (token.range.location, indent) } else { nil }
+        }
+        let paragraphs = text.paragraphRange(for: selection)
+        guard let first = items.firstIndex(where: { $0.start >= paragraphs.location && $0.start < NSMaxRange(paragraphs) }),
+              let parent = items[..<first].last(where: { $0.indent < items[first].indent }) else { return 4 }
+        return min(items[first].indent - parent.indent, 4)
     }
 
     // MARK: Return continues lists and quotes

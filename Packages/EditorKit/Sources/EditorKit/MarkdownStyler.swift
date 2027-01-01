@@ -72,13 +72,21 @@ struct MarkdownStyler {
     func style(_ storage: NSTextStorage, range: NSRange, tokens: [MarkdownToken]) -> NSRange {
         let text = storage.string as NSString
         var range = text.paragraphRange(for: range)
-        // Widen to every token that touches the range, until nothing more is added.
+        // Widen to every token that touches the range, and to list items after it that are nested
+        // in what changed, until nothing more is added.
+        var listLevels: [Int: Int] = [:]
         while true {
             var widened = range
             for token in tokens where intersects(token.range, widened) {
                 widened = NSUnionRange(widened, token.range)
             }
             widened = text.paragraphRange(for: widened)
+            // (The items once the rest has settled, not each time round: a long list widens a
+            // line at a time.)
+            if widened == range, !showsMarkdown {
+                listLevels = self.listLevels(in: &widened, storage: storage, text: text, tokens: tokens)
+                widened = text.paragraphRange(for: widened)
+            }
             if widened == range { break }
             range = widened
         }
@@ -104,7 +112,7 @@ struct MarkdownStyler {
         }
         storage.setAttributes(baseAttributes, range: range)
         for token in tokens where intersects(token.range, range) {
-            apply(token, to: storage, text: text)
+            apply(token, to: storage, text: text, listLevels: listLevels)
         }
         // The blank line under the properties goes with them: hidden, and skipped.
         if let blank = Self.blankLineAfterFrontmatter(in: text, tokens: tokens), intersects(blank, range) {
@@ -500,7 +508,60 @@ struct MarkdownStyler {
         a.location <= NSMaxRange(b) && b.location <= NSMaxRange(a)
     }
 
-    private func apply(_ token: MarkdownToken, to storage: NSTextStorage, text: NSString) {
+    /// How deep each list item in `range` is, by where it starts: from the item it's nested in,
+    /// so two spaces a level nest as well as four or a tab. `range` grows to take in any after
+    /// it that aren't drawn at their level now, as when the item above them has moved.
+    private func listLevels(in range: inout NSRange, storage: NSTextStorage, text: NSString, tokens: [MarkdownToken]) -> [Int: Int] {
+        let items = tokens.compactMap { token -> (range: NSRange, indent: Int)? in
+            if case .listItem(_, let indent) = token.kind { (token.range, indent) } else { nil }
+        }
+        // From the last item before it that's nested in nothing.
+        guard var first = items.firstIndex(where: { NSMaxRange($0.range) >= range.location }) else { return [:] }
+        while first > 0, items[first].indent > 0 { first -= 1 }
+        var levels: [Int: Int] = [:], within: [(indent: Int, level: Int)] = []
+        for i in first..<items.count {
+            let item = items[i], isAfter = item.range.location > NSMaxRange(range)
+            // Nothing above changes this one, or those after it.
+            if isAfter, item.indent == 0 { break }
+            if i > first, endsList(between: NSMaxRange(items[i - 1].range), and: item.range.location, in: text) { within = [] }
+            while let last = within.last, last.indent >= item.indent { within.removeLast() }
+            // Four columns a level, and at least one level for being nested at all.
+            let level = within.last.map { $0.level + max(1, levelsAcross(item.indent - $0.indent)) } ?? levelsAcross(item.indent)
+            within.append((item.indent, level))
+            levels[item.range.location] = level
+            if isAfter, (storage.attribute(.pointListMarker, at: item.range.location, effectiveRange: nil) as? ListMarkerDecoration)?.level != level {
+                range = NSUnionRange(range, item.range)
+            }
+        }
+        return levels
+    }
+
+    private func levelsAcross(_ columns: Int) -> Int { Int((Double(columns) / 4).rounded(.up)) }
+
+    /// Whether the text between two list items has a line that's in neither: one that isn't
+    /// blank or indented, or where a quote starts or ends.
+    private func endsList(between end: Int, and start: Int, in text: NSString) -> Bool {
+        guard end < start else { return false }
+        // An item in a quote starts after its line's `> `.
+        let lineStart = text.lineRange(for: NSRange(location: max(end - 1, 0), length: 0)).location
+        let isQuoted = text.character(at: lineStart) == 62 || text.substring(with: NSRange(location: lineStart, length: min(4, end - lineStart))).drop { $0 == " " }.hasPrefix(">")
+        // On the next line, as most are.
+        if start - end == 1 { return isQuoted }
+        let lines = text.substring(with: NSRange(location: end, length: start - end)).components(separatedBy: "\n")
+        // The first is the rest of the item's own line, and the last what's before the next item on its.
+        guard lines.last!.contains(">") == isQuoted else { return true }
+        return lines.dropFirst().dropLast().contains { line in
+            var content = Substring(line)
+            if isQuoted {
+                guard let mark = content.firstIndex(of: ">") else { return true }
+                content = content[content.index(after: mark)...]
+                if content.first == " " { content.removeFirst() }
+            }
+            return !content.allSatisfy(\.isWhitespace) && content.first != " " && content.first != "\t"
+        }
+    }
+
+    private func apply(_ token: MarkdownToken, to storage: NSTextStorage, text: NSString, listLevels: [Int: Int]) {
         let range = token.range
         switch token.kind {
         case .frontmatter:
@@ -542,7 +603,7 @@ struct MarkdownStyler {
             storage.addAttributes([.paragraphStyle: style, .pointBlock: block], range: range)
 
         case .listItem(let marker, let indent):
-            let level = Int((Double(indent) / 4).rounded(.up))
+            let level = listLevels[range.location] ?? levelsAcross(indent)
             let inset = quoteInset(before: range, in: text)
             let start = inset + theme.indentPerLevel * CGFloat(level) + theme.markerWidth(for: marker)
             let style = paragraphStyle {
