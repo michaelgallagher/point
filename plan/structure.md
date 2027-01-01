@@ -51,6 +51,8 @@ What that keeps, and what it lets go:
 
 ## Titles and file names
 
+*Replaced on 1 January 2027: files are named exactly as their titles ([File names](file-names.md)). Below is how it worked until then.*
+
 - **The name you see comes from a `title:` property.** It can be anything: colons, question marks, slashes, capitals. Two notes can share a title.
 - **The file is named from the creation date and the title** (*since 22 December, only meetings, weekly and daily notes get the date: see [File names](collections-and-margin.md#file-names)*): `2026-11-06-questions-about-my-vault.md`. The date is added once, when the note is created.
 - **When the title changes, the file name follows,** with the date kept. Point rewrites the links to it.
@@ -146,7 +148,7 @@ The iPhone app (M4) and the real-vault trial still come first. Dropping side-by-
 - **`@` in a note:** typing `@` and a name suggests people; picking one writes `[[Name]]`. Not in an email address, code or a link.
 - **Not yet:** people aren't yet shown as chips in the text. (The iPhone's properties sheet edits Point's kinds since 6 November, branch `iphone-catchup`.)
 
-**3. Titles (built 6 November 2026, branch `titles`):**
+**3. Titles (built 6 November 2026, branch `titles`; replaced 1 January 2027 by [File names](file-names.md)):**
 - **Names** (`NoteNames`, VaultKit): a new note is named for its day and its title, `2026-11-06-questions-about-my-vault.md`. Accents and other scripts become plain letters, emoji and punctuation go, and long titles stay long. A name that's taken gets `-2`, `-3` and so on.
 - **The title shown** is the note's `title:` property, but only for a note named this way. Every other note shows its file name, as before, even if it has a `title:` (many clipped notes do).
 - **Retitling** sets `title:` (added first in the frontmatter) and renames the file to match, keeping its day. Links to it follow, and a link's label that was the old title becomes the new one; a label of its own stays.

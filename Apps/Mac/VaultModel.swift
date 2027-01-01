@@ -1484,7 +1484,7 @@ final class VaultModel: ObservableObject {
     /// title), in the folder being browsed.
     func createNote(fromTemplate url: URL, titled title: String?) {
         guard let template = try? NoteReader.read(contentsOf: url) else { return NSSound.beep() }
-        let name = title.map(NoteFiles.sanitizedTitle).flatMap { $0.isEmpty ? nil : $0 }
+        let name = title.map(NoteNames.cleaned).flatMap { $0.isEmpty ? nil : $0 }
         createNote(text: Templates.render(template, title: name ?? "", settings: settings), titled: name)
         // Started from a template already: no offer of templates.
         freshNoteID = nil

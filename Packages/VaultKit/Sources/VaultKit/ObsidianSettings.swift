@@ -163,3 +163,10 @@ enum ObsidianJSON {
         return object
     }
 }
+
+extension ObsidianSettings {
+    /// Whether a note is a template: one in the templates folder.
+    public func isTemplate(_ id: Note.ID) -> Bool {
+        !templatesFolder.isEmpty && id.lowercased().hasPrefix(templatesFolder.lowercased() + "/")
+    }
+}

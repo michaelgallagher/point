@@ -1218,7 +1218,13 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
 
     // MARK: Helpers
 
+    /// Selects a range as it is, not moved on from hidden markers, but never a cursor above the
+    /// body: typed there, text went in before the opening `---`, which was then no longer
+    /// frontmatter (a new note, just named, lost its title).
     func setSelectionDirectly(_ range: NSRange) {
+        var range = range
+        let start = bodyStart
+        if range.length == 0, range.location < start { range.location = snappedLocation(start, forward: true) }
         isAdjustingSelection = true
         setSelectedRange(range)
         isAdjustingSelection = false
@@ -1249,7 +1255,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         didChangeText()
         let selected = select ?? NSRange(location: range.location + (replacement as NSString).length, length: 0)
         setSelectionDirectly(selected)
-        history.selected(selected)
+        history.selected(selectedRange())
         return true
     }
 }

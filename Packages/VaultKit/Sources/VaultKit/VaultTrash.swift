@@ -9,7 +9,7 @@ public enum VaultTrash {
         /// Its file name in the trash, such as `Idea.md`.
         public let name: String
         public let url: URL
-        /// Its name, or for a note Point named, its `title:`.
+        /// Its `title:`, or if it has none, its name.
         public let title: String
         /// When it was deleted (or first found in the trash, if Point didn't delete it).
         public let deleted: Date
@@ -136,10 +136,7 @@ public enum VaultTrash {
         var folder = item.folder.map { $0.isEmpty ? root : root.appendingPathComponent($0) } ?? root
         var isDirectory: ObjCBool = false
         if !FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) || !isDirectory.boolValue { folder = root }
-        // Back under its file name (numbered as Point's names are, if it's one).
-        let name = (item.name as NSString).deletingPathExtension
-        let destination = NoteNames.isDated(name) || NoteNames.isSlug(name) ? NoteFiles.availableNamedURL(for: name, in: folder)
-            : NoteFiles.availableURL(for: name, in: folder)
+        let destination = NoteFiles.availableURL(for: (item.name as NSString).deletingPathExtension, in: folder)
         try FileManager.default.moveItem(at: item.url, to: destination)
         return destination
     }

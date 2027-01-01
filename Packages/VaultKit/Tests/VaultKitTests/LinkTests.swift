@@ -141,6 +141,30 @@ struct FrontmatterLinkTests {
         #expect(result.unreadNotes == ["Away.md"])
         try? FileManager.default.removeItem(at: root)
     }
+
+    /// A new note getting its first title: notes that can't be read aren't reported, as they
+    /// can hardly link to it yet, and every new note brought up a warning.
+    @Test func namingANewNoteDoesntReportNotesThatCantBeRead() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let name = "2026-11-10-untitled-213809"
+        let url = root.appendingPathComponent(name + ".md"), linking = root.appendingPathComponent("Linking.md")
+        try Data("---\ntitle: Books\n---\n".utf8).write(to: url)
+        try Data("See [[\(name)|Untitled]].\n".utf8).write(to: linking)
+        func note(_ id: String, _ url: URL, _ title: String) -> Note {
+            Note(id: id, url: url, title: title, modified: .distantPast, created: .distantPast, isDownloaded: true)
+        }
+        let new = note(name + ".md", url, "Untitled")
+        _ = try NoteFiles.rename(url, to: "books")
+        let result = LinkUpdater.updateLinks(to: new, newTitle: "books", notes: [
+            new, note("Away.md", root.appendingPathComponent("Away.md"), "Away"), note("Linking.md", linking, "Linking"),
+        ], retitling: ("Untitled", "Books"))
+        #expect(result.unreadNotes.isEmpty)
+        // One that does link to it already still follows.
+        #expect(result.updatedNotes == ["Linking.md"])
+        #expect(try String(contentsOf: linking, encoding: .utf8) == "See [[books|Books]].\n")
+    }
 }
 
 struct QuotedValueTests {
@@ -174,11 +198,12 @@ struct TitleLinkTests {
         #expect(resolver.resolve(wikiTarget: "Reviewing my job and role, 2026", from: "Inbox.md")?.id == clash.id)
     }
 
-    @Test func onlyPointNamedNotesAreFoundByTitle() {
-        // A clipped note with a `title:` is still found only by its file name.
-        let clipped = Note(id: "Clipped.md", url: URL(fileURLWithPath: "/vault/Clipped.md"), title: "Clipped",
+    @Test func anyNoteIsFoundByItsTitle() {
+        let clipped = Note(id: "Clipped.md", url: URL(fileURLWithPath: "/vault/Clipped.md"), title: "Some page: its title",
                            modified: .distantPast, created: .distantPast, isDownloaded: true)
-        #expect(LinkResolver(notes: [clipped]).resolve(wikiTarget: "Some page title", from: "Inbox.md") == nil)
+        let resolver = LinkResolver(notes: [clipped])
+        #expect(resolver.resolve(wikiTarget: "Some page: its title", from: "Inbox.md")?.id == clipped.id)
+        #expect(resolver.resolve(wikiTarget: "Clipped", from: "Inbox.md")?.id == clipped.id)
     }
 
     @Test func linkTextNamesTheFileAndShowsTheTitle() {

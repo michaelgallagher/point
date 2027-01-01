@@ -148,9 +148,9 @@ public actor SearchIndex {
     /// dropped out of search until it next changed.
     @discardableResult
     public func update(notes: [Note]) throws -> Int {
-        var stored: [Note.ID: (row: Int, modified: Double, size: Int)] = [:]
-        for row in try db.query("SELECT id, row, modified, size FROM notes") {
-            stored[row[0] as! String] = (row[1] as! Int, row[2] as! Double, row[3] as! Int)
+        var stored: [Note.ID: (row: Int, modified: Double, size: Int, title: String)] = [:]
+        for row in try db.query("SELECT id, row, modified, size, title FROM notes") {
+            stored[row[0] as! String] = (row[1] as! Int, row[2] as! Double, row[3] as! Int, row[4] as! String)
         }
         let current = Set(notes.map(\.id))
         let removed = stored.filter { !current.contains($0.key) }.map(\.value.row)
@@ -162,7 +162,10 @@ public actor SearchIndex {
             guard let known = stored[note.id] else { return true }
             guard note.isDownloaded else { return false }
             // (By size too: a script can change a file and put its date back.)
-            return known.modified != note.modified.timeIntervalSince1970 || note.size.map { $0 != known.size } == true
+            if known.modified != note.modified.timeIntervalSince1970 || note.size.map({ $0 != known.size }) == true { return true }
+            // Or its title alone is known differently now (unless that's because iCloud has taken
+            // its text, and only its file's name can be seen).
+            return known.title != note.title && NoteReader.isOnDevice(note.url)
         }
 
         if !removed.isEmpty {

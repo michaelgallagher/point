@@ -393,7 +393,6 @@ final class EditorSession: NSObject, ObservableObject {
     }()
 
     private func textDidChange() {
-        if let textView, textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
         keepAsItWas()
         refreshFrontmatter()
         stampUpdated()
@@ -557,6 +556,19 @@ final class EditorSession: NSObject, ObservableObject {
         }
     }
 
+    /// The notes as just read from the vault: an open one whose `title:` was changed in its
+    /// properties goes by its new title.
+    static func retitled(_ notes: [Note]) {
+        let open = live.allObjects.filter { !$0.isReleased }
+        guard !open.isEmpty else { return }
+        let ids = Set(open.map(\.note.id))
+        for note in notes where ids.contains(note.id) {
+            for session in open where session.note.id == note.id && session.note.title != note.title {
+                session.note = session.note.titled(note.title)
+            }
+        }
+    }
+
     private func takeRenamed() {
         // (Not loaded yet: `load()` reads it at its new name.)
         guard isLoaded, let text = try? NoteReader.read(note) else { return }
@@ -568,6 +580,7 @@ final class EditorSession: NSObject, ObservableObject {
         onDisk = text
         textView?.reload(text)
         frontmatter = Frontmatter.parse(text)
+        refreshFrontmatter()
     }
 
     /// The file at `url` was renamed or moved outside Point (on the iPhone, say), and is now
@@ -766,8 +779,11 @@ final class EditorSession: NSObject, ObservableObject {
 
     // MARK: Properties
 
+    /// The properties as the text has them now, and whether there's any text: a new note isn't
+    /// empty once it's named, so the templates it offered go.
     private func refreshFrontmatter() {
         guard let textView else { return }
+        if textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
         let parsed = Frontmatter.parse(textView.string)
         if parsed != frontmatter { frontmatter = parsed }
     }

@@ -39,7 +39,7 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 
 Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix what turns up.
 
-**Not placed yet:** paste that keeps links, and places kept after quitting ([Unsung](plan/unsung.md)). **Waiting on whether Point is for other people:** a page for each property, and an editor for types.
+**Not placed yet:** renaming the notes already named as slugs, later ([File names](plan/file-names.md)); paste that keeps links, and places kept after quitting ([Unsung](plan/unsung.md)). **Waiting on whether Point is for other people:** a page for each property, and an editor for types.
 
 **Bugs and checks still open:**
 - Full screen on the Mac, filed 7 November ([Investigations](plan/investigations.md)).
@@ -66,6 +66,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [Milestones](plan/milestones.md): M0 to M6.
 
 **Work, newest first**
+- [File names that match titles](plan/file-names.md) (1 January 2027, built on the Mac and iPhone, for Mike to try): the rule, and renaming the notes already named as slugs, as a later job.
 - [Bringing the iPhone up to date](plan/iphone-catch-up.md) (30 December, in progress): what the phone is for, and the steps: small gaps, recall, filters, lists.
 - [Refining Point](plan/refining.md) (24 December, in progress): six pieces in order: finish tags, change over the real vault, nothing lost, one column (shelved), search and small fixes, tags on the iPhone.
 - [Doing more with metadata](plan/metadata.md) (24 December, step 1 built): what to take from Datasette, the rule for what Point may write by itself, and five steps.

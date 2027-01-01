@@ -7,8 +7,7 @@ public struct Note: Identifiable, Hashable, Sendable {
     /// Where the note's contents live. For a note iCloud has evicted, this is where the
     /// file will be once downloaded, not the placeholder.
     public let url: URL
-    /// The name to show: the file name without `.md`, which Obsidian uses as the note's name,
-    /// or for a note Point named (`2026-11-06-questions`), its `title:` property.
+    /// The name to show: its `title:` property if it has one, else its file name without `.md`.
     public let title: String
     /// The file name without `.md`: what links to it name, and what it's found by.
     public let name: String
@@ -30,6 +29,13 @@ public struct Note: Identifiable, Hashable, Sendable {
         self.created = created
         self.isDownloaded = isDownloaded
         self.size = size
+    }
+}
+
+extension Note {
+    /// The same note with another title.
+    public func titled(_ title: String) -> Note {
+        Note(id: id, url: url, title: title, modified: modified, created: created, isDownloaded: isDownloaded, size: size)
     }
 }
 

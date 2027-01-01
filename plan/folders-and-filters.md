@@ -94,7 +94,7 @@ Later: the iPhone; the look. The topic page isn't settled: another round on its 
   - *How often it's right,* with real notes' own topics hidden: 78% of those offered, for 45% of notes; 61% of those listed while editing. `TopicSuggestionsTests` measures it again on any vault.
   - Worked out as a note opens or its title changes, in the background, not as it's typed in: the chips would move the text.
   - *Not done:* notes with no properties at all. (The iPhone has them in its properties sheet: see step 6 in [the iPhone plan](iphone-catch-up.md).)
-- **File names** are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
+- **File names** (*until 1 January 2027: see [File names](file-names.md)*) are the title alone, as a slug (`a-over-b.md`). Meetings, weekly and daily notes start with their day, unless the title has one. A taken name gets `-2`. Existing notes keep their names.
 - **The palette** opens a tenth of the way down the window, less in a short one.
 - **The margin comes and goes** with a fade, the text sliding to its new place (laid out once, then moved, so a long note costs no more). It has no scroll bar, and doesn't scroll, when everything fits.
 

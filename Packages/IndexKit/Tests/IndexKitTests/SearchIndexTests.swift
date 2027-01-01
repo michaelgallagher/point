@@ -45,6 +45,20 @@ struct SearchTests {
         #expect(try await vault.titles("ject") == ["Imprint"]) // Inside "project".
     }
 
+    /// A title can be known differently though its file hasn't changed, as when every note's
+    /// `title:` began to count.
+    @Test func aTitleKnownDifferentlyIsIndexedAgain() async throws {
+        let vault = try await Fixture(["Clipped.md": "---\ntitle: \"Beans: a history\"\n---\nPods"])
+        defer { vault.cleanUp() }
+        let note = vault.notes[0]
+        #expect(note.title == "Beans: a history")
+        #expect(try await vault.index.update(notes: [note.titled("Clipped")]) == 1)
+        #expect(try await vault.titles("pods") == ["Clipped"])
+        #expect(try await vault.index.update(notes: [note]) == 1)
+        #expect(try await vault.titles("pods") == ["Beans: a history"])
+        #expect(try await vault.index.update(notes: [note]) == 0)
+    }
+
     @Test func titlesComeFirst() async throws {
         let vault = try await Fixture(files)
         defer { vault.cleanUp() }

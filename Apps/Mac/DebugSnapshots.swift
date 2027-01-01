@@ -200,7 +200,7 @@ enum DebugSnapshots {
                 await wait(1)
                 await leave()
                 new = files("Work").subtracting(before)
-                check("titled, kept", new.count == 1 && text("Work/" + (new.first ?? "")).contains("title: Given a title"), "\(new)")
+                check("titled, kept", new == ["Given a title.md"] && !text("Work/Given a title.md").contains("title:"), "\(new)")
                 Trace.mark("folder template: \(new) is \(text("Work/" + (new.first ?? "")).debugDescription)")
                 if let kind = model.store.kinds.kind(named: "Meeting") {
                     model.createNote(kind: kind)
@@ -1914,10 +1914,13 @@ enum DebugSnapshots {
             steps = [
                 { model.selectFromList("Safe.md") },
                 {
-                    // A rename to a name that's taken: refused, and the note goes on saving.
+                    // A rename to a name that's taken: numbered, nothing written over, and the
+                    // note goes on saving once it's renamed back.
                     type("One\n", in: "Safe.md")
                     model.store.rename(note, to: "Taken")
-                    check("rename to a taken name refused", file(url).contains("One") && file(taken) == takenBefore)
+                    let numbered = root.appendingPathComponent("Taken 2.md")
+                    check("rename to a taken name numbered", file(numbered).contains("One") && file(numbered).contains("title: Taken") && file(taken) == takenBefore)
+                    if let renamed = model.note("Taken 2.md") { model.store.rename(renamed, to: "Safe") }
                     type("Two\n", in: "Safe.md")
                     check("still saves after", session("Safe.md")?.save() == true && file(url).contains("Two"), file(url))
                 },
@@ -1989,9 +1992,9 @@ enum DebugSnapshots {
                     check("unsaved untitled note kept", FileManager.default.fileExists(atPath: untitled.url.path) && model.store.isUntitled(id))
                     setWritable(untitled.url, true)
                     model.store.finishUntitledNote(id)
-                    // Named with the day and its title (`2026-11-06-hello-untitled.md`).
+                    // Named as its first line.
                     let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
-                    check("named once saved", names.contains { $0.hasSuffix("-hello-untitled.md") }
+                    check("named once saved", names.contains("Hello untitled.md")
                           && !FileManager.default.fileExists(atPath: untitled.url.path))
                 },
                 { model.createNote() },

@@ -51,8 +51,8 @@ struct NoteEditor: View {
             .animation(.smooth(duration: 0.3), value: isReading && reader.atEnd.contains(session.note.id) && model.markReadLabel(session.note.id) != nil)
             .onAppear { session.countsWords = showsWordCount }
             .onChange(of: showsWordCount) { _, shows in session.countsWords = shows }
-            .onReceive(session.$frontmatter) { connections.take($0, name: session.note.name) }
-            .onChange(of: session.note.name) { _, name in connections.take(session.frontmatter, name: name) }
+            .onReceive(session.$frontmatter) { connections.take($0, name: session.note.datedTitle) }
+            .onChange(of: session.note.datedTitle) { _, name in connections.take(session.frontmatter, name: name) }
         .task {
             await session.load()
             if let text = session.readerText { reader.noteLoaded(session.note.id, text: text, kinds: model.store.kinds) }
@@ -260,7 +260,8 @@ private struct NoteHeader: View {
             if let list {
                 ListPanel(list: list, session: session, model: model, store: model.store, paneID: paneID)
             }
-            if offersTemplates, session.isEmpty {
+            // (Until it has a title, as much as until it has any text.)
+            if offersTemplates, session.isEmpty, NoteNames.isUntitled(session.note.name) {
                 TemplateChoices(session: session)
             }
         }
@@ -268,19 +269,17 @@ private struct NoteHeader: View {
 }
 
 extension NoteHeader {
-    /// The properties to show: for a note Point named, all but its `title:`, which is the title
-    /// above them.
+    /// The properties to show: all but its `title:`, which is the title above them.
     /// (None at all, if that's its only one.)
     var shownFrontmatter: Frontmatter? {
         guard let frontmatter = session.frontmatter else { return nil }
         // A list's own properties are shown as the list, under them, but its picked notes.
         let isList = ListDefinition(frontmatter: frontmatter) != nil
-        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
-        let isPointNamed = title != nil && NoteNames.isPointNamed(session.note.name, title: title)
-        guard isPointNamed || isList else { return frontmatter }
+        let isTitled = NoteNames.title(in: frontmatter) != nil
+        guard isTitled || isList else { return frontmatter }
         var shown = frontmatter
         shown.properties.removeAll { property in
-            (isPointNamed && property.key.lowercased() == "title")
+            (isTitled && property.key.lowercased() == "title")
                 || (isList && ListDefinition.isShownAsList(property.key))
         }
         return shown.properties.isEmpty ? nil : shown
@@ -402,10 +401,8 @@ private struct TitleField: View {
     private func commit() {
         // (As shown, without its day, it's not a new name.)
         guard isWhole else { return rest() }
-        // A title on several lines (pasted, say) is one line of a file name. A note Point named
-        // can have any title: its name is made from it.
-        let title = NoteNames.isPointNamed(note.name, title: note.title) ? draft.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-            : NoteFiles.sanitizedTitle(draft)
+        // Any title will do, on one line (pasted, it may be on several).
+        let title = NoteNames.cleaned(draft)
         guard !title.isEmpty, title != note.title else {
             if isEditing { draft = note.title } else { rest() }
             return
@@ -739,7 +736,7 @@ private struct EditorView: NSViewRepresentable {
             DispatchQueue.main.async { model?.activate(pane: paneID) }
         }
         textView.completeNoteTitle = { [weak model] partial in model?.titleSuggestions(for: partial) ?? [] }
-        // A note Point named is linked by its name, labelled with its title.
+        // Linked by its name, labelled with its title if that's not the same.
         textView.linkTextForTitle = { [weak model] title in model?.store.linkText(forTitle: title) ?? title }
         // `@` and a name: a link to that person's note.
         textView.completePerson = { [weak model] partial in model?.store.peopleSuggestions(for: partial) ?? [] }
