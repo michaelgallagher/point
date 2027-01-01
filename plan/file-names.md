@@ -1,6 +1,6 @@
 # File names that match titles
 
-Part of [the plan](../PLAN.md). Agreed with Mike and built 1 January 2027, for the Mac and iPhone (branch `file-names`). For Mike to try.
+Part of [the plan](../PLAN.md). Agreed with Mike and built 1 January 2027, for the Mac and iPhone, and merged the same day. Mike has tried it on the Mac, on a test vault, and it looks good. On the iPhone, it's for him to try.
 
 From 6 November 2026 until then, Point named the files of new notes as slugs of their titles (`books-2027.md`). When `title:` was lost, the note showed the slug as its title. Slugs also read badly in Finder and in links.
 
