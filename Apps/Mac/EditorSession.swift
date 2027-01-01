@@ -556,6 +556,19 @@ final class EditorSession: NSObject, ObservableObject {
         }
     }
 
+    /// The notes as just read from the vault: an open one whose `title:` was changed in its
+    /// properties goes by its new title.
+    static func retitled(_ notes: [Note]) {
+        let open = live.allObjects.filter { !$0.isReleased }
+        guard !open.isEmpty else { return }
+        let ids = Set(open.map(\.note.id))
+        for note in notes where ids.contains(note.id) {
+            for session in open where session.note.id == note.id && session.note.title != note.title {
+                session.note = session.note.titled(note.title)
+            }
+        }
+    }
+
     private func takeRenamed() {
         // (Not loaded yet: `load()` reads it at its new name.)
         guard isLoaded, let text = try? NoteReader.read(note) else { return }

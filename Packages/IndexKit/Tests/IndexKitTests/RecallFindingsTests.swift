@@ -30,7 +30,7 @@ private struct RecallVault {
 
     func rules(_ name: String) throws -> RecallRules {
         let text = try String(contentsOf: root.appendingPathComponent(name + ".md"), encoding: .utf8)
-        return RecallRules(frontmatter: Frontmatter.parse(text), name: name)
+        return RecallRules(frontmatter: Frontmatter.parse(text), name: notes.first { $0.name == name }?.datedTitle ?? name)
     }
 
     func gather(_ name: String, reading: RecallFindings.Reading = .downloaded) async throws -> RecallFindings? {
@@ -51,6 +51,45 @@ private func meeting(_ day: String, people: String = "", _ text: String = "") ->
 }
 
 struct RecallFindingsTests {
+    /// Meetings with one title have numbered files: the titles say they're the same meeting.
+    @Test func theSameMeetingByTitleWhateverItsFileIsCalled() async throws {
+        let vault = try await RecallVault([
+            "Garden group 3": "---\ntitle: Garden group\ntype: Meeting\ndate: 2026-12-21\n---\n",
+            "Garden group 2": "---\ntitle: Garden group\ntype: Meeting\ndate: 2026-12-14\n---\nWe agreed to plant beans\n",
+            // As Point named them before, its day in its name alone.
+            "2026-12-07-garden-group": "---\ntitle: Garden group\ntype: Meeting\n---\n",
+        ])
+        defer { vault.cleanUp() }
+        let found = try #require(try await vault.gather("Garden group 3"))
+        #expect(found.lastTime?.id == "Garden group 2.md")
+        #expect(found.lastTime?.isSameMeeting == true)
+        let before = try #require(try await vault.gather("Garden group 2"))
+        #expect(before.lastTime?.id == "2026-12-07-garden-group.md")
+        #expect(before.lastTime?.day == "2026-12-07")
+    }
+
+    /// A weekly note whose day is only in its `date` is still one of the weeks before.
+    @Test func aWeekBeforeKnownByItsDate() async throws {
+        let vault = try await RecallVault([
+            "This week": "---\ntype: Weekly note\ndate: 2026-12-21\n---\n",
+            "Last week": "---\ntype: Weekly note\ndate: 2026-12-14\n---\n- [ ] Order the beans\n",
+        ])
+        defer { vault.cleanUp() }
+        let found = try #require(try await vault.gather("This week"))
+        #expect(found.groups.flatMap(\.rows).contains { $0.noteID == "Last week.md" })
+    }
+
+    @Test func datedTitles() {
+        func dated(_ name: String, _ title: String) -> String {
+            Note(id: name + ".md", url: URL(fileURLWithPath: "/v/" + name + ".md"), title: title, modified: .now, created: .now, isDownloaded: true).datedTitle
+        }
+        #expect(dated("Garden group", "Garden group") == "Garden group")
+        #expect(dated("2026-12-07-garden-group", "Garden group") == "2026-12-07 Garden group")
+        #expect(dated("2026-12-07-garden-group", "2026-12-07 - Garden group") == "2026-12-07 - Garden group")
+        #expect(dated("2026-12-13-weeknote-2026-12-14", "Weeknote - 2026-12-14") == "2026-12-13 Weeknote - 2026-12-14")
+        #expect(dated("Plan 2027", "Plan: 2027") == "Plan: 2027")
+    }
+
     @Test func theSameMeetingByTitle() async throws {
         let vault = try await RecallVault([
             "2026-12-21 - Garden group": meeting("2026-12-21", people: "Sam Lee"),

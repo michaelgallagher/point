@@ -72,9 +72,9 @@ public enum Clipping {
     /// properties alone.
     public static func note(for clip: Clip, request: ClipRequest, kind: NoteKinds.Kind?, template: String?,
                             typeProperty: String, settings: ObsidianSettings) -> (title: String, text: String) {
-        let title = NoteFiles.sanitizedTitle(clip.title)
+        let title = NoteNames.cleaned(clip.title)
         let text = ClipNote.text(for: clip, selection: request.selection,
-                                 template: template.map { Templates.render($0, title: title, settings: settings) },
+                                 template: template.map { Templates.render($0, title: NoteFiles.sanitizedTitle(title), settings: settings) },
                                  typeProperty: typeProperty, kind: kind?.name)
         return (title, text)
     }

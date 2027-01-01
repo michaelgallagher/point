@@ -377,7 +377,7 @@ final class PhoneStore: ObservableObject {
             noteMovedElsewhere(from: gone.id, to: new)
             // Its title, while its text is on the way: the one it had if it's only moved (or
             // its new name says the same), not if it was renamed for a new title (`…-test`).
-            if new.name == gone.name || NoteNames.says(new.name, gone.title) {
+            if new.name == gone.name || new.name == NoteNames.fileName(for: gone.title) {
                 titles[new.id] = gone.title
             }
             if gone.isDownloaded, !new.isDownloaded { fetchNow.insert(new.url) }
@@ -395,8 +395,8 @@ final class PhoneStore: ObservableObject {
                 }
             }
         }
-        // A note iCloud hasn't brought yet has only its file name for a title (for a note Point
-        // named, its lowercase slug): the title it had is kept until its text arrives.
+        // A note iCloud hasn't brought yet has only its file name for a title, not
+        // its `title:`: the title it had is kept until its text arrives.
         scanned = scanned.map { note in
             guard !note.isDownloaded, let title = titles[note.id] ?? before[note.id]?.title, title != note.title else { return note }
             return Note(id: note.id, url: note.url, title: title, modified: note.modified, created: note.created, isDownloaded: false)
@@ -548,7 +548,7 @@ final class PhoneStore: ObservableObject {
     }
 
     /// What goes between `[[` and `]]` for a link to the note with this title, as on the Mac:
-    /// its name, and for a note Point named, `2026-11-06-questions|Questions?`.
+    /// its name, and if that isn't its title, the title as its label.
     func linkText(forTitle title: String) -> String {
         guard let note = notes.first(where: { $0.title == title }) ?? notes.first(where: { $0.title.lowercased() == title.lowercased() }) else { return title }
         return LinkResolver.linkText(for: note)
@@ -649,9 +649,9 @@ final class PhoneStore: ObservableObject {
 
     private func createLinkedNote(named target: String) -> Note.ID? {
         let name = target.split(separator: "#").first.map(String.init) ?? target
-        let title = NoteFiles.sanitizedTitle((name as NSString).lastPathComponent)
-        guard !title.isEmpty, let url = try? NoteFiles.create(title: title, in: root) else { return nil }
-        let note = Note(id: url.lastPathComponent, url: url, title: url.deletingPathExtension().lastPathComponent,
+        let title = NoteNames.cleaned((name as NSString).lastPathComponent)
+        guard !title.isEmpty, let url = try? NoteFiles.createNamed(title: title, in: root) else { return nil }
+        let note = Note(id: url.lastPathComponent, url: url, title: NoteNames.shownTitle(name: url.deletingPathExtension().lastPathComponent, url: url),
                         modified: Date(), created: Date(), isDownloaded: true)
         notes.append(note)
         return note.id
@@ -1089,8 +1089,7 @@ final class PhoneStore: ObservableObject {
     func isUntitled(_ id: Note.ID) -> Bool { untitled.contains(id) }
 
     /// A new note in `folder` ("" for the vault's top level), starting with `text`, to be named
-    /// from its first line; or, given a title, named from that at once (a clip). Named with
-    /// the day too unless `dated` is false (a clip, named as its title alone).
+    /// from its first line; or, given a title, named from that at once (a clip).
     /// A note made from a list's "New book", for home to open as it opens a new note.
     @Published var openNewNote: Note.ID?
     /// What a note made from a list needs to be in it, for its screen to say, once.
@@ -1117,13 +1116,12 @@ final class PhoneStore: ObservableObject {
     /// What a note just made from a list needs to be in it, if anything: said once.
     func takeListNotice(for id: Note.ID) -> String? { listNotices.removeValue(forKey: id) }
 
-    func createNote(in folder: String = "", text: String = "", titled title: String? = nil, dated: Bool = true) -> Note.ID? {
+    func createNote(in folder: String = "", text: String = "", titled title: String? = nil) -> Note.ID? {
         do {
             // Named for its day, `2026-11-06-untitled.md`, until it's left and named from its first line.
-            let url = dated || title == nil ? try NoteFiles.createNamed(title: title, text: text, in: url(ofFolder: folder), typeProperty: kinds.property, taken: takenNames)
-                : try NoteFiles.create(title: title!, text: text, in: url(ofFolder: folder))
+            let url = try NoteFiles.createNamed(title: title, text: text, in: url(ofFolder: folder), typeProperty: kinds.property, taken: takenNames)
             let name = url.deletingPathExtension().lastPathComponent
-            let note = Note(id: id(of: url, in: folder), url: url, title: dated ? (title ?? NoteNames.fallbackTitle(for: name)) : name,
+            let note = Note(id: id(of: url, in: folder), url: url, title: NoteNames.shownTitle(name: name, url: url),
                             modified: Date(), created: Date(), isDownloaded: true)
             notes.append(note)
             guard title == nil else { return note.id }
@@ -1167,78 +1165,42 @@ final class PhoneStore: ObservableObject {
             untitled.insert(id)
             untitledMade[id] = made
         }
-        guard let line = PlainText.firstLine(of: text) else { return }
-        if NoteNames.isPointNamed(note.name, text: text) {
-            // A note Point named: its title is the line as written, and its name follows.
-            if (try? retitle(note, to: line, text: text)) == nil { keep() }
-            return
+        // (A title given in its properties is its title already.)
+        guard let title = NoteNames.title(in: text) ?? PlainText.firstLine(of: text), let naming = naming(title, of: note, text: text) else { return }
+        let named: Void? = try? rename(note, as: naming) { renamed in
+            // (If this fails, its first line still says it all.)
+            _ = try? NoteWriter.write(naming.text, to: renamed.url, expecting: text, ifChanged: .report, keepingDate: true)
         }
-        let title = NoteFiles.sanitizedTitle(line)
-        guard !title.isEmpty, title != note.title else { return }
-        let available = NoteFiles.availableURL(for: title, in: note.url.deletingLastPathComponent())
-        guard let url = try? NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent) else {
-            keep()
-            return
-        }
-        moved(note, to: url)
-        Task { await reload() }
+        if named == nil { keep() }
     }
 
-    /// Renames a note, as typed in its title: links to it across the vault, and its
-    /// bookmarks, follow, as on the Mac. Throws if the name's taken or the file can't be
-    /// renamed (the note's left as it was). `isPointNamed` is whether Point named it, as it was
-    /// before its new title was put in its text (see `NoteNames.isPointNamed`).
-    func rename(_ id: Note.ID, to title: String, isPointNamed: Bool) throws -> Note {
-        guard let note = note(id) else { throw CocoaError(.fileNoSuchFile) }
-        if isPointNamed {
-            untitled.remove(id)
-            return try retitle(note, to: title, text: NoteReader.read(contentsOf: note.url))
-        }
+    /// What giving a note this title makes of its file and its text, as on the Mac (see
+    /// `NoteFiles.naming`). Nil for a title with nothing in it.
+    func naming(_ title: String, of note: Note, text: String) -> NoteFiles.Naming? {
+        NoteFiles.naming(title, text: text, in: note.url.deletingLastPathComponent(), existing: note.url, made: note.created,
+                         typeProperty: kinds.property, taken: takenNames, isTemplate: settings.isTemplate(note.id))
+    }
+
+    /// Gives a note its new title: its file is renamed if need be, and links to it across the
+    /// vault, and its bookmarks, follow, as on the Mac. `writing` then has the note's new text
+    /// saved, before anything else reads it. Throws if the file can't be renamed (the note's left
+    /// as it was).
+    func rename(_ note: Note, as naming: NoteFiles.Naming, writing: (Note) -> Void) throws {
         let vault = notes
-        let url = try NoteFiles.rename(note.url, to: title)
-        untitled.remove(id)
-        let renamed = moved(note, to: url)
-        let newTitle = renamed.title
+        let url = naming.url == note.url ? note.url : try NoteFiles.rename(note.url, to: naming.name)
+        untitled.remove(note.id)
+        let renamed = moved(note, to: url, title: naming.title)
+        writing(renamed)
+        let oldTitle = note.title
         Task.detached(priority: .userInitiated) {
-            let result = LinkUpdater.updateLinks(to: note, newTitle: newTitle, notes: vault)
+            let result = LinkUpdater.updateLinks(to: note, newTitle: renamed.name, notes: vault, retitling: (oldTitle, renamed.title))
             if !result.updatedNotes.isEmpty { PhoneVault.log("updated links in \(result.updatedNotes.count) notes") }
             await self.reload()
         }
-        return renamed
     }
 
-    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableNamedURL`).
+    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableURL`).
     private var takenNames: Set<String> { Set(notes.map { $0.name.lowercased() }) }
-
-    /// Gives a note Point named a new title, as on the Mac: its `title:` is set, its file is
-    /// renamed to match (keeping any day it had), and links to it follow, with any label that was its
-    /// old title. Throws if the note changed meanwhile or can't be written.
-    @discardableResult
-    private func retitle(_ note: Note, to newTitle: String, text: String) throws -> Note {
-        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-        guard !title.isEmpty else { throw NoteFiles.FileError.emptyTitle }
-        guard title != note.title || NoteNames.title(in: text) == nil else { return note }
-        let retitled = NoteNames.settingTitle(title, in: text)
-        guard case .saved = try NoteWriter.write(retitled, to: note.url, expecting: text, ifChanged: .report, keepingDate: true) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        let vault = notes
-        var url = note.url
-        let name = NoteNames.renamed(note.name, to: title, text: text, typeProperty: kinds.property)
-        if name != note.name {
-            let available = NoteFiles.availableNamedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url, taken: takenNames)
-            // If it can't be renamed, the title's still set; links to its old name still work.
-            url = (try? NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent)) ?? note.url
-        }
-        let renamed = moved(note, to: url, title: title)
-        let newName = renamed.name, oldTitle = note.title
-        Task.detached(priority: .userInitiated) {
-            let result = LinkUpdater.updateLinks(to: note, newTitle: newName, notes: vault, retitling: (oldTitle, title))
-            if !result.updatedNotes.isEmpty { PhoneVault.log("updated links in \(result.updatedNotes.count) notes") }
-            await self.reload()
-        }
-        return renamed
-    }
 
     /// Moves a note into a folder ("" for the vault's top level), as on the Mac: its bookmarks
     /// follow, and links to it are updated behind it, by the time `links` is done. Throws if the
@@ -2250,8 +2212,7 @@ extension PhoneStore {
             let (title, text) = Clipping.note(for: clip, request: request, kind: kind, template: template,
                                               typeProperty: kinds.property, settings: settings)
             try? FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
-            // Named as its title alone, without the day: a clip is the page's, not the day's.
-            guard let id = createNote(in: folder, text: text, titled: title.isEmpty ? nil : title, dated: false) else {
+            guard let id = createNote(in: folder, text: text, titled: title.isEmpty ? nil : title) else {
                 show(ClipStatus(text: "Couldn’t make the note", symbol: "exclamationmark.triangle"))
                 return
             }

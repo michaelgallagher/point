@@ -4,8 +4,8 @@ import Foundation
 public struct LinkResolver: Sendable {
     private let notesByTitle: [String: [Note]]
     private let notesByPath: [String: Note]
-    /// Notes Point named (`2026-11-09-reviewing-my-job`), by their `title:`: a link to one by
-    /// its title (`[[Reviewing my job, 2026]]`, as typed by hand, or by another app) still
+    /// Notes whose `title:` isn't their file's name, by it: a link to one by
+    /// its title (`[[Reviewing my job: 2026]]`, as typed by hand, or by another app) still
     /// finds it, though only a link by its name works in Obsidian.
     private let namedNotesByTitle: [String: [Note]]
 
@@ -51,26 +51,27 @@ public struct LinkResolver: Sendable {
     }
 
     /// Whether a link that names `target` names `note` by its title rather than its name: a
-    /// link to a note Point named, written as its title.
+    /// link to a note whose file isn't named as its title.
     public static func linksByTitle(_ target: String, to note: Note) -> Bool {
         var name = stripSubpath(target).trimmingCharacters(in: .whitespaces)
         if name.lowercased().hasSuffix(".md") { name = String(name.dropLast(3)) }
         return isTitledApart(note) && !name.contains("/") && name.lowercased() == note.title.lowercased()
     }
 
-    /// What goes between `[[` and `]]` for a link to `note`: its name, and for a note Point
-    /// named (whose name isn't its title), the title as the link's label,
-    /// `2026-11-06-questions|Questions?`, which reads well in any app.
+    /// What goes between `[[` and `]]` for a link to `note`: its name, and if that isn't its
+    /// title, the title as the link's label, `Plan 2027|Plan: 2027`, which reads well in any app.
     public static func linkText(for note: Note) -> String {
-        guard isTitledApart(note) else { return note.name }
-        // A label can't hold `]]` or `|`.
-        let label = note.title.replacingOccurrences(of: "]]", with: "] ]").replacingOccurrences(of: "|", with: "-")
-        return note.name + "|" + label
+        note.title == note.name ? note.name : note.name + "|" + label(note.title)
     }
 
-    /// A note Point named, whose title (from `title:`) isn't its file name.
+    /// A title as a link's label, which can't hold `]]` or `|`.
+    static func label(_ title: String) -> String {
+        title.replacingOccurrences(of: "]]", with: "] ]").replacingOccurrences(of: "|", with: "-")
+    }
+
+    /// Whether a note's title (from its `title:`) isn't its file's name.
     static func isTitledApart(_ note: Note) -> Bool {
-        NoteNames.isPointNamed(note.name, title: note.title) && note.title.lowercased() != note.name.lowercased()
+        note.title.lowercased() != note.name.lowercased()
     }
 
     /// Whether a title is shared by more than one note, so links need a path to be clear.

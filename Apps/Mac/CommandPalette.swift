@@ -508,7 +508,7 @@ struct CommandPalette: View {
                 notes = found.filter { !shown.contains($0.noteID ?? "") }
                 // A name no note has yet: offer to make it, first if nothing else matched (so
                 // typing a new name and pressing Return makes the note).
-                let title = NoteFiles.sanitizedTitle(trimmed)
+                let title = NoteNames.cleaned(trimmed)
                 if !hasTags, !title.isEmpty, !model.notes.contains(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) {
                     notes.append(.create(title))
                 }

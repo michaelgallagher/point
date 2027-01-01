@@ -56,7 +56,7 @@ public enum VaultImages {
     // MARK: What they're called
 
     /// What an image named after the note `noteName` is called, with its number: `2026-11-06-meeting-1`
-    /// for a note Point named, `Meeting 1` for any other.
+    /// for a note whose name is all hyphens, `Meeting 1` for any other.
     public static func stem(forNote noteName: String, number: Int) -> String {
         noteName.isHyphenated ? "\(noteName)-\(number)" : "\(noteName) \(number)"
     }

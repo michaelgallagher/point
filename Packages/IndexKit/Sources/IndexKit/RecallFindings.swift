@@ -27,6 +27,16 @@ public struct RecallRules: Equatable, Sendable {
     }
 }
 
+extension Note {
+    /// The name recall knows a note by: its title, with the day its file's name starts with if the
+    /// title doesn't start with one. (By file name, meetings with one title would be told apart by the
+    /// numbers after it, `Design group 2`.)
+    public var datedTitle: String {
+        guard title != name, Recall.day(title) == nil, let day = Recall.day(name) else { return title }
+        return day + " " + title
+    }
+}
+
 /// Everything Point knows of beside a note, asked of the index and read from the notes' files:
 /// the Mac's margin, and the same on the iPhone. `gather` finds it, off the main thread;
 /// `RelatedNotes` then ranks and groups what's shared and what links here.
@@ -208,16 +218,25 @@ public struct RecallFindings: Equatable, Sendable {
             ids.compactMap { id in byID[id].flatMap(files.text).map { (id: id, text: $0) } }
         }
 
+        /// Notes with their titles, each with a day: if its title and name say none, its `date`.
+        func named(_ notes: [Note]) async -> [(note: Note, name: String)] {
+            let undated = notes.filter { Week.day(inName: $0.datedTitle) == nil }.map(\.id)
+            let dates = undated.isEmpty ? [:] : (try? await index.propertyValues(["date"], of: undated)) ?? [:]
+            return notes.map { note in
+                (note, (dates[note.id]?["date"]?.lazy.compactMap(Recall.day).first.map { $0 + " " } ?? "") + note.datedTitle)
+            }
+        }
+
         /// The earlier note most like this one (see `RecallLastTime`), and its useful lines.
         func lastTime(_ rule: RecallLastTime) async -> LastTime? {
             var ids: [Note.ID] = []
             if let query = rule.query { ids = Array(await self.ids(query).prefix(RecallLastTime.weighed)) }
             let found = Set(ids)
             // Those with the same title, sharing nothing it says.
-            ids += notes.filter { $0.id != note.id && !found.contains($0.id) && rule.mayHaveSameTitle($0.name) }.map(\.id)
+            ids += notes.filter { $0.id != note.id && !found.contains($0.id) && rule.mayHaveSameTitle($0.datedTitle) }.map(\.id)
             ids.removeAll { $0 == note.id }
             let values = (try? await index.propertyValues(rule.keys, of: ids)) ?? [:]
-            guard let (best, isSame) = rule.pick(among: ids, name: { byID[$0]?.name }, values: values),
+            guard let (best, isSame) = rule.pick(among: ids, name: { byID[$0]?.datedTitle }, values: values),
                   let bestNote = byID[best], let text = files.text(of: bestNote) else { return nil }
             let title = RecallLastTime.shownTitle(of: bestNote.title)
             return LastTime(id: best, day: values[best]?["date"]?.lazy.compactMap(Recall.day).first ?? Recall.day(bestNote.name),
@@ -227,8 +246,8 @@ public struct RecallFindings: Equatable, Sendable {
         /// What's still open in the weekly notes about its people or topics.
         func weeklyOpen(_ recall: Recall) async -> [WeeklyTodos.Found] {
             let typed = await ids(ofType: WeeklyTodos.type)
-            let weeks = WeeklyTodos.newestFirst(notes.filter { $0.id != note.id && (typed.contains($0.id) || WeeklyTodos.isWeekly(name: $0.name)) }
-                .map { (id: $0.id, name: $0.name, modified: $0.modified) })
+            let weeks = WeeklyTodos.newestFirst(await named(notes.filter { $0.id != note.id && (typed.contains($0.id) || WeeklyTodos.isWeekly(name: $0.datedTitle)) })
+                .map { (id: $0.note.id, name: $0.name, modified: $0.note.modified) })
             return WeeklyTodos.about(WeeklyTodos.open(in: texts(of: weeks.prefix(WeeklyTodos.weeksRead))),
                                      people: recall.basis == .people ? recall.names : [], topics: recall.basis == .topics ? recall.names : [])
         }
@@ -239,8 +258,8 @@ public struct RecallFindings: Equatable, Sendable {
             let weekly = await ids(ofType: WeeklyTodos.type)
             // Logs are of days and reviews too: only those named as a week's.
             let logs = await ids(ofType: WeeklyTodos.logType)
-            let before = recall.before(notes.filter { $0.id != note.id && (weekly.contains($0.id) || logs.contains($0.id) && WeeklyTodos.isWeekly(name: $0.name)) }
-                .map { (id: $0.id, name: $0.name) }).prefix(WeeklyTodos.weeksRead)
+            let before = recall.before(await named(notes.filter { $0.id != note.id && (weekly.contains($0.id) || logs.contains($0.id) && WeeklyTodos.isWeekly(name: $0.datedTitle)) })
+                .map { (id: $0.note.id, name: $0.name) }).prefix(WeeklyTodos.weeksRead)
             // By `date`, else the day the name starts with.
             let dated = await ids(NoteQuery([.property("date", .greaterOrEqual(week.monday)), .property("date", .less(week.next))]))
             let near = Set(dated).union(notes.lazy.filter { Recall.day($0.name).map(week.contains) ?? false }.map(\.id))

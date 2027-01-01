@@ -1,39 +1,29 @@
 import Foundation
 
-/// How notes made by Point are named: the name you see is their `title:` property, and the
-/// file is named from the title, `questions-about-my-vault.md`. A meeting, weekly note or daily
-/// note has its day first, `2026-11-06-design-group.md`, which sorts them in any app, unless its
-/// title says a day already. (Until 22 December 2026 every name had the day the note was made;
-/// those notes keep theirs.)
+/// How notes are named: a note's title is its `title:` property if it has one, whoever named
+/// it, and its file's name if it doesn't. Point names a file exactly as its note's title,
+/// `Books - 2027.md`, and gives the note a `title:` only when its file can't be named that: a
+/// title with a slash or a colon, say, or one another note has (`Books 2.md`, `title: Books`).
 ///
-/// Only notes named this way take their title from `title:`. Every other note's title is its
-/// file name, as before, even if it has a `title:` property (many notes clipped from the web
-/// do, and their names mustn't change).
+/// (From 6 November 2026 until 1 January 2027, Point named files with slugs of their titles,
+/// `books-2027.md`, some with a day first. They keep their names, and their `title:`.)
 public enum NoteNames {
-    /// A title as it goes in a file name: lowercase plain letters and digits joined by hyphens.
-    /// Accents and other scripts become plain letters (`Café` gives `cafe`, `東京` gives
-    /// `dong-jing`), emoji and punctuation go. Long titles stay long. Empty if nothing's left.
-    public static func slug(_ title: String) -> String {
-        // Other scripts to Latin letters, then to plain ones (é to e, ß to ss, Œ to OE).
-        let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
-        let plain = latin.applyingTransform(StringTransform("Latin-ASCII"), reverse: false)
-            ?? latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
-        var slug = ""
-        var pendingHyphen = false
-        for scalar in plain.lowercased().unicodeScalars {
-            // Plain letters and digits only; anything else (spaces, punctuation, emoji) parts words.
-            if scalar.isASCII, CharacterSet.alphanumerics.contains(scalar) {
-                if pendingHyphen, !slug.isEmpty { slug.append("-") }
-                pendingHyphen = false
-                slug.unicodeScalars.append(scalar)
-            } else if scalar == "'" || scalar == "’" {
-                continue // "Mike's" is "mikes", not "mike-s".
-            } else {
-                pendingHyphen = true
-            }
-        }
-        return slug
+    /// A title as typed, on one line, without spaces at its ends or doubled within it.
+    public static func cleaned(_ title: String) -> String {
+        title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
+
+    /// The name (without `.md`) a title gives its file: the title itself, or the nearest a file
+    /// can have. Empty if nothing's left of it, or it'd be taken for a note with no title yet.
+    public static func fileName(for title: String) -> String {
+        var name = NoteFiles.sanitizedTitle(title)
+        // `[[notes.md]]` is a link to `notes`.
+        while name.lowercased().hasSuffix(".md") { name = String(name.dropLast(3)).trimmingCharacters(in: .whitespaces) }
+        return isUntitled(name) ? "" : name
+    }
+
+    /// The title of a note with no `title:`: its file's name.
+    public static func title(ofFileNamed name: String) -> String { isUntitled(name) ? "Untitled" : name }
 
     /// The day part of a name: `2026-11-06`.
     public static func day(_ date: Date, calendar: Calendar = .current) -> String {
@@ -54,31 +44,18 @@ public enum NoteNames {
     /// The types whose names have their day first.
     public static let datedTypes: Set<String> = ["meeting", "log", "weekly note", "daily note"]
 
-    /// A new note's name (without `.md`) for its title and text: the title alone, or with a day
-    /// first for a type in `datedTypes` (the day its `date` says, else the day it was made).
-    public static func name(for title: String, text: String = "", typeProperty: String = "type", created: Date, calendar: Calendar = .current) -> String {
-        name(for: title, day: namingDay(of: text, typeProperty: typeProperty, made: day(created, calendar: calendar)), made: day(created, calendar: calendar))
-    }
-
-    /// The day to go first in a note's name, if its type has one.
-    private static func namingDay(of text: String, typeProperty: String, made: String) -> String? {
+    /// The day to put in the `date` of a note being given a title, so it's still known by its day:
+    /// for a type in `datedTypes` with no `date`, whose title says no day. `name` is the name it
+    /// has now, whose day it keeps; `made` is for one not named until now.
+    static func dayToKeep(for title: String, text: String, typeProperty: String, name: String?, made: Date) -> String? {
         let properties = Frontmatter.parse(text)?.properties ?? []
         func value(_ key: String) -> String? {
             properties.first { $0.key.lowercased() == key.lowercased() }?.values.first?.trimmingCharacters(in: .whitespaces)
         }
-        guard let type = value(typeProperty)?.lowercased(), datedTypes.contains(type) else { return nil }
-        guard let date = value("date"), let found = date.range(of: #"^\d{4}-\d{2}-\d{2}(?!\d)"#, options: .regularExpression) else { return made }
-        return String(date[found])
-    }
-
-    /// `day` first, unless the title says a day itself. A title that leaves nothing to know the
-    /// name by as one Point made (only emoji or numbers) has the day it was made.
-    private static func name(for title: String, day: String?, made: String) -> String {
-        let slug = slug(title)
-        if slug.isEmpty { return made + "-untitled" }
-        if slug.range(of: #"(^|-)\d{4}-\d{2}-\d{2}(-|$)"#, options: .regularExpression) != nil { return slug }
-        if let day { return day + "-" + slug }
-        return isSlug(slug) ? slug : made + "-" + slug
+        guard let type = value(typeProperty)?.lowercased(), datedTypes.contains(type), (value("date") ?? "").isEmpty,
+              title.range(of: #"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)"#, options: .regularExpression) == nil else { return nil }
+        if let name, let found = name.range(of: #"^\d{4}-\d{2}-\d{2}(?!\d)"#, options: .regularExpression) { return String(name[found]) }
+        return name.map(isUntitled) ?? true ? day(made) : nil
     }
 
     /// A new note's name until it has a title: the day and the time it was made
@@ -90,98 +67,62 @@ public enum NoteNames {
             + String(format: "%02d%02d%02d", time.hour ?? 0, time.minute ?? 0, time.second ?? 0)
     }
 
-    /// The name of a note Point named once it has another title: `2026-11-06-old` retitled
-    /// "New" becomes `2026-11-06-new`, and `old`, `new`. One untitled until now is named as a
-    /// new note is, by its `text`.
-    public static func renamed(_ name: String, to title: String, text: String = "", typeProperty: String = "type", now: Date = Date()) -> String {
-        let day = day(of: name), made = day ?? self.day(now)
-        guard isUntitled(name) else { return self.name(for: title, day: day, made: made) }
-        return self.name(for: title, day: namingDay(of: text, typeProperty: typeProperty, made: made), made: made)
-    }
-
     /// Whether a name is one for a note with no title yet, however it's numbered
     /// (`-untitled-213809`, `-untitled-3`: the number only keeps names apart).
-    static func isUntitled(_ name: String) -> Bool {
-        guard let day = day(of: name) else { return false }
-        return name.dropFirst(day.count + 1).range(of: #"^untitled(-\d+)?$"#, options: .regularExpression) != nil
+    public static func isUntitled(_ name: String) -> Bool {
+        name.range(of: #"^\d{4}-\d{2}-\d{2}-untitled(-\d+)?( \d+)?$"#, options: .regularExpression) != nil
     }
 
     private static let pattern = try! NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*$"#)
 
-    /// Whether a file name (without `.md`) is one Point gave a note: a day, then a slug.
+    /// Whether a file name (without `.md`) is a day, then a slug, as Point once named notes.
     public static func isDated(_ name: String) -> Bool { day(of: name) != nil }
 
     private static let slugPattern = try! NSRegularExpression(pattern: #"^(?=.*[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$"#)
 
-    /// Whether a name could be one Point made without a day: a slug, with a letter in it (so not
-    /// a daily note, `2026-11-06`). Whether it is depends on its title: see `says`.
+    /// Whether a name is a slug, with a letter in it (so not a daily note, `2026-11-06`).
     public static func isSlug(_ name: String) -> Bool {
         slugPattern.firstMatch(in: name, range: NSRange(location: 0, length: (name as NSString).length)) != nil
     }
 
-    /// Whether a name is one made from this title, with a day or a number to keep it apart or not.
-    public static func says(_ name: String, _ title: String) -> Bool {
-        let slug = slug(title)
-        guard !slug.isEmpty else { return false }
-        for name in [name, day(of: name).map { String(name.dropFirst($0.count + 1)) }].compactMap({ $0 }) {
-            if name == slug { return true }
-            if name.hasPrefix(slug + "-"), name.dropFirst(slug.count + 1).allSatisfy({ ("0"..."9").contains($0) }) { return true }
-        }
-        return false
-    }
-
-    /// Whether Point named a note, so its title is its `title:`, not its file name: a day and a
-    /// slug, or a slug made from its title.
-    public static func isPointNamed(_ name: String, title: String?) -> Bool {
-        isDated(name) || (isSlug(name) && title.map { says(name, $0) } == true)
-    }
-
-    /// Whether Point named a note, given its text.
-    public static func isPointNamed(_ name: String, text: String) -> Bool {
-        isDated(name) || (isSlug(name) && isPointNamed(name, title: title(in: text)))
-    }
-
-    /// The day a Point-named note was made, from its name.
+    /// The day in a name that's a day, then a slug.
     public static func day(of name: String) -> String? {
         let ns = name as NSString
         guard let match = pattern.firstMatch(in: name, range: NSRange(location: 0, length: ns.length)) else { return nil }
         return ns.substring(with: match.range(at: 1))
     }
 
-    /// The title to show for a Point-named note whose `title:` can't be read (not downloaded
-    /// yet, say): its name without the day, in words.
+    /// The title to show for a note whose text isn't here yet (iCloud hasn't brought it), so it
+    /// may have a `title:`: its name, or for a day and a slug, the slug in words.
     public static func fallbackTitle(for name: String) -> String {
-        guard let day = day(of: name) else { return name }
-        if isUntitled(name) { return "Untitled" }
+        guard !isUntitled(name), let day = day(of: name) else { return title(ofFileNamed: name) }
         let words = name.dropFirst(day.count + 1).replacingOccurrences(of: "-", with: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 
-    /// A note's `title:` property, if it has one that isn't empty.
-    public static func title(in text: String) -> String? {
-        guard let property = Frontmatter.parse(text)?.properties.first(where: { $0.key.lowercased() == "title" }),
-              let value = property.values.first?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
+    /// A note's `title:` property, if it has one that says something: not one left empty, nor a
+    /// template's, to be filled in (`{{title}}`).
+    public static func title(in text: String) -> String? { Frontmatter.parse(text).flatMap(title(in:)) }
+
+    public static func title(in frontmatter: Frontmatter) -> String? {
+        guard let property = frontmatter.properties.first(where: { $0.key.lowercased() == "title" }), !property.isList,
+              let value = property.values.first?.trimmingCharacters(in: .whitespaces), !value.isEmpty,
+              !value.contains("{{"), !value.contains("<%"),
+              // (Text on the lines after it, which isn't read.)
+              value.range(of: #"^[|>][+-]?\d?$"#, options: .regularExpression) == nil else { return nil }
         return value
     }
 
-    /// The title to show for the note named `name` at `url`: for a Point-named note, its
-    /// `title:` (read from the file's start), else its name.
+    /// The title to show for the note named `name` at `url`: its `title:` (read from the file's
+    /// start), else its name. A conflict copy, which has the note's own `title:` in it, is still
+    /// called one (see `NoteWriter.conflictCopyURL`).
     public static func shownTitle(name: String, url: URL, isDownloaded: Bool = true) -> String {
-        guard isDated(name) else {
-            // A name without a day is Point's only if its title says the same.
-            guard isSlug(name), isDownloaded, let text = readStart(of: url), let title = title(in: text), says(name, title) else { return name }
-            return title
+        switch isDownloaded ? NoteStart.title(of: url) : .unknown {
+        case .title(let title):
+            title + (name.range(of: #" \(conflict \d{4}-\d{2}-\d{2} \d{6}\)( \d+)?$"#, options: .regularExpression).map { String(name[$0]) } ?? "")
+        case .none: title(ofFileNamed: name)
+        case .unknown: fallbackTitle(for: name)
         }
-        guard isDownloaded, let text = readStart(of: url), let title = title(in: text) else { return fallbackTitle(for: name) }
-        return title
-    }
-
-    /// The start of a file, enough for its frontmatter.
-    private static func readStart(of url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        guard let data = try? handle.read(upToCount: 16_384) else { return nil }
-        return String(decoding: data, as: UTF8.self)
     }
 
     /// The edit that sets a note's `title:`: the value changed where it is, or the property
@@ -204,5 +145,45 @@ public enum NoteNames {
     public static func settingTitle(_ title: String, in text: String) -> String {
         let (range, replacement) = edit(settingTitle: title, in: text)
         return (text as NSString).replacingCharacters(in: range, with: replacement)
+    }
+
+    /// A note's text without its `title:`, nor its frontmatter if that's all there was in it.
+    public static func removingTitle(from text: String) -> String {
+        var text = text
+        while let frontmatter = Frontmatter.parse(text), let property = frontmatter.properties.first(where: { $0.key.lowercased() == "title" }) {
+            let ns = text as NSString
+            let rest = ns.replacingCharacters(in: property.range, with: "")
+            guard frontmatter.properties.count == 1, let left = Frontmatter.parse(rest),
+                  left.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                text = rest
+                continue
+            }
+            // The line its closing `---` is on goes whole.
+            return (rest as NSString).substring(from: NSMaxRange((rest as NSString).lineRange(for: NSRange(location: NSMaxRange(left.range) - 1, length: 0))))
+        }
+        return text
+    }
+
+    /// The one edit that makes `text` into `new`: what's between the ends they share.
+    public static func edit(from text: String, to new: String) -> (NSRange, String) {
+        let old = text as NSString, new = new as NSString
+        let most = min(old.length, new.length)
+        var start = 0, end = 0
+        while start < most, old.character(at: start) == new.character(at: start) { start += 1 }
+        while end < most - start, old.character(at: old.length - 1 - end) == new.character(at: new.length - 1 - end) { end += 1 }
+        // Never through the middle of a character (an emoji's two halves, or a letter and its accent).
+        if start > 0 {
+            if start < old.length { start = min(start, old.rangeOfComposedCharacterSequence(at: start).location) }
+            if start < new.length { start = min(start, new.rangeOfComposedCharacterSequence(at: start).location) }
+        }
+        func whole(_ text: NSString) -> Int {
+            let at = text.length - end
+            guard at > 0, at < text.length else { return end }
+            let character = text.rangeOfComposedCharacterSequence(at: at)
+            return character.location == at ? end : text.length - NSMaxRange(character)
+        }
+        end = min(whole(old), whole(new))
+        return (NSRange(location: start, length: old.length - start - end),
+                new.substring(with: NSRange(location: start, length: new.length - start - end)))
     }
 }

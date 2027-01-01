@@ -237,6 +237,7 @@ final class VaultStore: ObservableObject {
             hasScanned = true
             notesBeforeScan = [:]
             notes = listed
+            EditorSession.retitled(listed)
             for (gone, new) in moved { followMovedElsewhere(gone, to: new) }
             waitForMoves()
             // Once a vault's opened, every note checked for conflict versions iCloud kept
@@ -563,19 +564,17 @@ final class VaultStore: ObservableObject {
     }
 
     /// Creates a note in `folder` ("" is the vault root) and returns its ID: untitled (to be
-    /// named by its first line), unless given a title. Point names it from its title
-    /// (`a-title.md`, the title in its `title:`; see `NoteNames`), unless `dated` is false
-    /// (templates, named as their title). `fromFolderTemplate`: its text is only what its folder
+    /// named by its first line), unless given a title, which its file is named as (see
+    /// `NoteNames`). `fromFolderTemplate`: its text is only what its folder
     /// starts notes with, so left like that it's as good as empty.
-    func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, dated: Bool = true, fromFolderTemplate: Bool = false) -> Note.ID? {
+    func createNote(text: String = "", titled title: String? = nil, inFolder folder: String, fromFolderTemplate: Bool = false) -> Note.ID? {
         guard let root else { return nil }
         do {
             let directory = folder.isEmpty ? root : root.appendingPathComponent(folder)
-            let url = dated ? try NoteFiles.createNamed(title: title, text: text, in: directory, typeProperty: kinds.property, taken: takenNames)
-                : try NoteFiles.create(title: title ?? NoteFiles.untitledName(), text: text, in: directory)
+            let url = try NoteFiles.createNamed(title: title, text: text, in: directory, typeProperty: kinds.property, taken: takenNames)
             let id = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
             let name = url.deletingPathExtension().lastPathComponent
-            add(Note(id: id, url: url, title: dated ? (title ?? NoteNames.fallbackTitle(for: name)) : name,
+            add(Note(id: id, url: url, title: NoteNames.shownTitle(name: name, url: url),
                      modified: Date(), created: Date(), isDownloaded: true))
             if title == nil { untitled[id] = fromFolderTemplate ? text : "" }
             return id
@@ -619,29 +618,9 @@ final class VaultStore: ObservableObject {
             return
         }
         untitled[id] = nil
-        guard let line = PlainText.firstLine(of: text) else { return }
-        // Named by Point: its first line is its title, and its name follows.
-        if NoteNames.isPointNamed(note.name, text: text) {
-            retitle(note, to: line, text: text)
-            return
-        }
-        let title = NoteFiles.sanitizedTitle(line)
-        guard !title.isEmpty, title != note.title else { return }
-        let available = NoteFiles.availableURL(for: title, in: note.url.deletingLastPathComponent())
-        let url: URL
-        do {
-            url = try NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent)
-        } catch {
-            // Kept as it is, under its untitled name, and still saving.
-            PointLog.problem("couldn't name \(note.id) “\(title)”: \(error.localizedDescription)")
-            return
-        }
-        EditorSession.release(note.url)
-        renameImages(of: note, to: url)
-        // Windows (a tab still holding it, behind) follow it to its new name.
-        let folder = FolderTree.folder(of: note.id)
-        replace(note, with: folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent, url: url)
-        Task { await reload() }
+        // (A title given in its properties is its title already.)
+        guard let title = NoteNames.title(in: text) ?? PlainText.firstLine(of: text) else { return }
+        retitle(note, to: title, text: text)
     }
 
     /// Renames a note, updating links to it everywhere. Windows showing it follow along.
@@ -649,58 +628,45 @@ final class VaultStore: ObservableObject {
         // Saved first; only once it's renamed do its editors go on to its new name. (One that
         // fails, say to a name already taken, leaves them as they were, still saving.)
         guard saveBeforeMoving([note], "renamed") else { return }
-        if NoteNames.isDated(note.name) || NoteNames.isSlug(note.name) {
-            guard let text = try? NoteReader.read(contentsOf: note.url) else {
-                return Self.showProblem("Couldn’t rename “\(note.title)”", detail: "Point couldn’t read the note.")
-            }
-            if NoteNames.isPointNamed(note.name, text: text) { return retitle(note, to: title, text: text) }
+        guard let text = try? NoteReader.read(contentsOf: note.url) else {
+            return Self.showProblem("Couldn’t rename “\(note.title)”", detail: "Point couldn’t read the note.")
         }
-        do {
-            let vaultBeforeRename = notes
-            let url = try NoteFiles.rename(note.url, to: title)
-            untitled[note.id] = nil
-            renameImages(of: note, to: url)
-            updateOwnLinks(of: note, at: url)
-            let folders = note.id.split(separator: "/").dropLast().joined(separator: "/")
-            let newID = folders.isEmpty ? url.lastPathComponent : "\(folders)/\(url.lastPathComponent)"
-            replace(note, with: newID, url: url, editorsFollow: true)
-            updateLinks(to: note, newTitle: url.deletingPathExtension().lastPathComponent, vault: vaultBeforeRename)
-            Task { await reload() }
-        } catch {
-            Self.showProblem("Couldn’t rename “\(note.title)”", error)
-        }
+        retitle(note, to: title, text: text)
     }
 
-    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableNamedURL`).
+    /// Every note's file name, lowercase: a new one mustn't be the same (see `NoteFiles.availableURL`).
     private var takenNames: Set<String> { Set(notes.map { $0.name.lowercased() }) }
 
-    /// Gives a note Point named a new title: its `title:` set, and its name following, with any
-    /// day it had kept (`2026-11-06-new-title.md`). Links to it are updated, and their
-    /// labels too where they were its old title. `text` is the note as it is on disk.
+    /// Gives a note a new title: its file named as it, or, if it can't be, its `title:` set (see
+    /// `NoteFiles.naming`). Links to it are updated. `text` is the note as it is on disk.
     private func retitle(_ note: Note, to newTitle: String, text: String) {
-        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-        guard !title.isEmpty, title != note.title || NoteNames.title(in: text) == nil else { return }
-        let retitled = NoteNames.settingTitle(title, in: text)
-        do {
-            switch try NoteWriter.write(retitled, to: note.url, expecting: text, ifChanged: .report, keepingDate: true) {
-            case .saved: break
-            default: return Self.showProblem("Couldn’t rename “\(note.title)”", detail: "The note changed while Point was renaming it. Try again.")
+        guard let naming = NoteFiles.naming(newTitle, text: text, in: note.url.deletingLastPathComponent(), existing: note.url, made: note.created,
+                                            typeProperty: kinds.property, taken: takenNames, isTemplate: settings.isTemplate(note.id)) else { return }
+        guard naming.url != note.url || naming.text != text else {
+            untitled[note.id] = nil
+            return
+        }
+        let vaultBefore = notes
+        var url = note.url, title = naming.title
+        // The file first: if it can't be renamed, nothing's changed.
+        if naming.url != note.url {
+            do {
+                url = try NoteFiles.rename(note.url, to: naming.name)
+            } catch {
+                return Self.showProblem("Couldn’t rename “\(note.title)”", error)
             }
-        } catch {
-            return Self.showProblem("Couldn’t rename “\(note.title)”", error)
         }
         // It has its title now: no longer to be named by its first line when it's left.
         untitled[note.id] = nil
-        let vaultBefore = notes
-        var url = note.url
-        let name = NoteNames.renamed(note.name, to: title, text: text, typeProperty: kinds.property)
-        if name != note.name {
-            let available = NoteFiles.availableNamedURL(for: name, in: note.url.deletingLastPathComponent(), excluding: note.url, taken: takenNames)
+        if naming.text != text {
             do {
-                url = try NoteFiles.rename(note.url, to: available.deletingPathExtension().lastPathComponent)
+                guard case .saved = try NoteWriter.write(naming.text, to: url, expecting: text, ifChanged: .report, keepingDate: true) else {
+                    throw CocoaError(.fileWriteUnknown, userInfo: [NSLocalizedDescriptionKey: "The note changed while Point was renaming it. Try again."])
+                }
             } catch {
-                // The title's set; the file keeps its name, which is fine (links still work).
-                PointLog.problem("couldn't rename \(note.id) for its new title: \(error.localizedDescription)")
+                // (Its editors still follow its file, if that's been renamed.)
+                Self.showProblem("Couldn’t finish renaming “\(note.title)”", error)
+                title = NoteNames.shownTitle(name: url.deletingPathExtension().lastPathComponent, url: url)
             }
         }
         if url != note.url { renameImages(of: note, to: url) }
@@ -1316,17 +1282,16 @@ final class VaultStore: ObservableObject {
     func createLinkedNote(named target: String) -> Note.ID? {
         guard let root else { return nil }
         let name = target.split(separator: "#").first.map(String.init) ?? target
-        let title = NoteFiles.sanitizedTitle((name as NSString).lastPathComponent)
-        guard !title.isEmpty, let url = try? NoteFiles.create(title: title, in: root) else { return nil }
-        let note = Note(id: url.lastPathComponent, url: url, title: url.deletingPathExtension().lastPathComponent,
+        let title = NoteNames.cleaned((name as NSString).lastPathComponent)
+        guard !title.isEmpty, let url = try? NoteFiles.createNamed(title: title, in: root) else { return nil }
+        let note = Note(id: url.lastPathComponent, url: url, title: NoteNames.shownTitle(name: url.deletingPathExtension().lastPathComponent, url: url),
                         modified: Date(), created: Date(), isDownloaded: true)
         add(note)
         return note.id
     }
 
     /// What goes between `[[` and `]]` for a link to the note with this title: its name, and
-    /// for a note Point named (whose name isn't its title), the title as the link's label,
-    /// `2026-11-06-questions|Questions?`, which reads well in any app.
+    /// if that isn't its title, the title as the link's label (see `LinkResolver.linkText`).
     func linkText(forTitle title: String) -> String {
         guard let note = notes.first(where: { $0.title == title }) ?? notes.first(where: { $0.title.lowercased() == title.lowercased() }) else { return title }
         return LinkResolver.linkText(for: note)
@@ -1405,7 +1370,7 @@ final class VaultStore: ObservableObject {
 
     /// A new template, in the templates folder, opened in the window in front.
     func createTemplate() {
-        guard !settings.templatesFolder.isEmpty, let id = createNote(inFolder: settings.templatesFolder, dated: false) else { return NSSound.beep() }
+        guard !settings.templatesFolder.isEmpty, let id = createNote(inFolder: settings.templatesFolder) else { return NSSound.beep() }
         activeWindow?.selection = id
     }
 

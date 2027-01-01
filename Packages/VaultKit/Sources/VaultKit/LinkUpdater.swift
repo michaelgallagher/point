@@ -14,8 +14,8 @@ public enum LinkUpdater {
 
     /// Rewrites every link to `renamed` (identified by its old ID) so it points at `newTitle`.
     /// `notes` is the vault as it was before the rename.
-    /// `retitling`: for a note Point named, its title changing too: a link's `|label` that was
-    /// the old title becomes the new one.
+    /// `retitling`: its title, changing too. A link that read as the old title reads as the new one:
+    /// plain if that's the note's name now, else with the title as its `|label`.
     public static func updateLinks(to renamed: Note, newTitle: String, notes: [Note], retitling: (from: String, to: String)? = nil) -> Result {
         let resolver = LinkResolver(notes: notes)
         var result = Result()
@@ -44,7 +44,7 @@ public enum LinkUpdater {
     /// links are read.
     private static func needles(for renamed: Note) -> [String] {
         let encoded = renamed.name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? renamed.name
-        // A note Point named can be linked to by its title too.
+        // A note can be linked to by its title too.
         return [renamed.name.lowercased(), encoded.lowercased()] + (LinkResolver.isTitledApart(renamed) ? [renamed.title.lowercased()] : [])
     }
 
@@ -91,6 +91,8 @@ public enum LinkUpdater {
                                retitling: (from: String, to: String)? = nil) -> String? {
         let ns = text as NSString
         var replacements: [(NSRange, String)] = []
+        let frontmatter = Frontmatter.parse(text)?.range
+        func isInFrontmatter(_ location: Int) -> Bool { frontmatter.map { NSLocationInRange(location, $0) } ?? false }
         for link in wikiLinks(in: text) {
             let target = link.target
             guard resolver.resolve(wikiTarget: target, from: sourceID)?.id == renamed.id else { continue }
@@ -104,27 +106,33 @@ public enum LinkUpdater {
             var replacement = folder.isEmpty ? newTitle : folder + "/" + newTitle
             if hadExtension { replacement += ".md" }
             let nameRange = NSRange(location: targetRange.location, length: (subpath as NSString).length)
-            let labelStart = NSMaxRange(targetRange)
-            let hasLabel = labelStart < ns.length && ns.character(at: labelStart) == 124 // "|"
-            if !hasLabel, !hadExtension, LinkResolver.linksByTitle(target, to: renamed) {
-                // A link by the old title: by the name now, labelled with the title, so it reads
-                // the same and works in Obsidian.
-                let label = (retitling?.to ?? renamed.title).replacingOccurrences(of: "]]", with: "] ]").replacingOccurrences(of: "|", with: "-")
-                let heading = String(target.dropFirst(subpath.count))
-                replacements.append((targetRange, replacement + heading + "|" + label))
+            let shown = retitling?.to ?? renamed.title
+            // Labelled only where its name doesn't say its title. (In the properties, a label that
+            // would end the quotes the link's in is left out.)
+            var newLabel = shown == newTitle ? nil : LinkResolver.label(shown)
+            if let label = newLabel, isInFrontmatter(link.location), label.contains(where: { "\"'\\".contains($0) }) { newLabel = nil }
+            let heading = String(target.dropFirst(subpath.count))
+            let isPlain = folder.isEmpty && !hadExtension && heading.isEmpty
+            guard let label = label(after: NSMaxRange(targetRange), in: ns) else {
+                let isByTitle = !hadExtension && LinkResolver.linksByTitle(target, to: renamed)
+                // By the name now. If it was by the old title, or by a name that was the title, it
+                // still reads as the title, and works in Obsidian.
+                let readAsTitle = isByTitle || (retitling.map { $0.from.lowercased() == name.lowercased() } == true && isPlain && !isEmbed(link.location, in: ns))
+                if replacement != subpath { replacements.append((nameRange, replacement)) }
+                if readAsTitle, let newLabel {
+                    // (In a table, a bare `|` would end the cell.)
+                    let line = ns.substring(with: ns.lineRange(for: targetRange)).trimmingCharacters(in: .whitespaces)
+                    replacements.append((NSRange(location: NSMaxRange(targetRange), length: 0), (line.hasPrefix("|") ? "\\|" : "|") + newLabel))
+                }
                 continue
             }
             if replacement != subpath { replacements.append((nameRange, replacement)) }
-            // The label after `|`, if it was the old title, follows the new one.
-            if let retitling {
-                if hasLabel {
-                    let close = ns.range(of: "]]", range: NSRange(location: labelStart, length: ns.length - labelStart))
-                    if close.location != NSNotFound {
-                        let labelRange = NSRange(location: labelStart + 1, length: close.location - labelStart - 1)
-                        if ns.substring(with: labelRange).lowercased() == retitling.from.lowercased() {
-                            replacements.append((labelRange, retitling.to))
-                        }
-                    }
+            // A label that was the old title follows the new one, or goes if the name says it.
+            if let retitling, ns.substring(with: label.text).lowercased() == LinkResolver.label(retitling.from).lowercased() {
+                if newLabel == nil, isPlain {
+                    replacements.append((label.whole, ""))
+                } else {
+                    replacements.append((label.text, newLabel ?? newTitle))
                 }
             }
         }
@@ -146,6 +154,20 @@ public enum LinkUpdater {
             result.replaceCharacters(in: range, with: replacement)
         }
         return result as String
+    }
+
+    /// A link's label, just after its target: `|label`, or `\|label` in a table.
+    private static func label(after end: Int, in text: NSString) -> (whole: NSRange, text: NSRange)? {
+        let bar = end < text.length && text.character(at: end) == 92 ? end + 1 : end // "\"
+        guard bar < text.length, text.character(at: bar) == 124 else { return nil } // "|"
+        let close = text.range(of: "]]", range: NSRange(location: bar, length: text.length - bar))
+        guard close.location != NSNotFound else { return nil }
+        return (NSRange(location: end, length: close.location - end), NSRange(location: bar + 1, length: close.location - bar - 1))
+    }
+
+    /// Whether the link whose target starts at `location` is an embed, `![[…`.
+    private static func isEmbed(_ location: Int, in text: NSString) -> Bool {
+        location >= 3 && text.character(at: location - 3) == 33 // "!"
     }
 
     /// `folder/Old%20Name.md#part` becomes `folder/New%20Name.md#part`. Spaces are encoded as

@@ -19,7 +19,7 @@ struct PropertiesSheet: View {
     @State private var editingChoices: String?
     @State private var pickingNote: String?
 
-    /// The note's properties, less `title:` for a note Point named and a list's own keys.
+    /// The note's properties, less its `title:` and a list's own keys.
     private var properties: [Frontmatter.Property] { session.shownProperties }
 
     var body: some View {

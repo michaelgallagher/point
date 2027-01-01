@@ -30,6 +30,7 @@ public enum NoteFiles {
         let collapsed = cleaned.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         var result = String(collapsed.prefix(120)).trimmingCharacters(in: .whitespaces)
         while result.hasPrefix(".") { result.removeFirst() } // A leading dot would hide the file.
+        while result.utf8.count > 230 { result.removeLast() } // A disk takes 255 bytes, `.md` and a number included.
         return result.trimmingCharacters(in: .whitespaces)
     }
 
@@ -41,45 +42,73 @@ public enum NoteFiles {
         return formatter.string(from: date)
     }
 
-    /// `folder/title.md`, or `title 2.md` and so on if that name is taken.
-    /// Names are compared without regard to case, as on the Mac's file system.
-    public static func availableURL(for title: String, in folder: URL, excluding existing: URL? = nil) -> URL {
-        var candidate = folder.appendingPathComponent("\(title).md")
-        var number = 2
-        while FileManager.default.fileExists(atPath: candidate.path), candidate.standardizedFileURL != existing?.standardizedFileURL {
-            candidate = folder.appendingPathComponent("\(title) \(number).md")
-            number += 1
-        }
-        return candidate
-    }
-
-    /// `folder/a-name.md`, or `a-name-2.md` and so on if that's taken: numbered with a hyphen, so
-    /// it stays a name Point made. Compared without regard to case. `taken` are the names
-    /// (lowercase, without `.md`) of notes anywhere in the vault: a link names a note without its
-    /// folder, so `[[housing]]` mustn't mean two.
-    public static func availableNamedURL(for name: String, in folder: URL, excluding existing: URL? = nil, taken: Set<String> = []) -> URL {
+    /// `folder/title.md`, or `title 2.md` and so on if that name is taken. Names are compared
+    /// without regard to case, as on the Mac's file system. `existing` is the note being named,
+    /// whose own name isn't taken. `taken` are the names (lowercase, without `.md`) of notes
+    /// anywhere in the vault: a link names a note without its folder, so `[[Housing]]` mustn't
+    /// mean two.
+    public static func availableURL(for title: String, in folder: URL, excluding existing: URL? = nil, taken: Set<String> = []) -> URL {
         let own = existing?.deletingPathExtension().lastPathComponent.lowercased()
-        func isTaken(_ url: URL) -> Bool {
-            let name = url.deletingPathExtension().lastPathComponent.lowercased()
-            return name != own && taken.contains(name)
+        let ownPath = existing?.standardizedFileURL.path.lowercased()
+        func isTaken(_ name: String, _ url: URL) -> Bool {
+            if url.standardizedFileURL.path.lowercased() == ownPath { return false }
+            return FileManager.default.fileExists(atPath: url.path) || (name.lowercased() != own && taken.contains(name.lowercased()))
         }
+        var name = title
         var candidate = folder.appendingPathComponent("\(name).md")
         var number = 2
-        while isTaken(candidate) || (FileManager.default.fileExists(atPath: candidate.path) && candidate.standardizedFileURL != existing?.standardizedFileURL) {
-            candidate = folder.appendingPathComponent("\(name)-\(number).md")
+        while isTaken(name, candidate) {
+            // Within the length `sanitizedTitle` keeps to, its number and all.
+            name = title.prefix(119 - String(number).count) + " \(number)"
+            candidate = folder.appendingPathComponent("\(name).md")
             number += 1
         }
         return candidate
     }
 
-    /// Creates a note Point names, for `title` (nil: untitled, to be named later), with its
-    /// `title:` set in its text, and returns its URL. `taken`: see `availableNamedURL`.
+    /// What giving a note a title makes of it: where its file goes, and its text.
+    public struct Naming: Equatable, Sendable {
+        /// Its title, as shown.
+        public var title: String
+        public var url: URL
+        /// The note's text, with a `title:` only if its file can't be named as its title is, and,
+        /// for a meeting or a daily or weekly note whose title says no day, its `date`.
+        public var text: String
+        /// Its file's name, without `.md`.
+        public var name: String { url.deletingPathExtension().lastPathComponent }
+    }
+
+    /// What giving `title` to a note makes of it. Nothing's written. `existing` is its file, if it
+    /// has one; `made` when it was made. A template keeps its text, which is for the notes made
+    /// from it. Nil for a title with nothing in it.
+    public static func naming(_ title: String, text: String, in folder: URL, existing: URL? = nil, made: Date = Date(),
+                              typeProperty: String = "type", taken: Set<String> = [], isTemplate: Bool = false) -> Naming? {
+        let title = NoteNames.cleaned(title)
+        guard !title.isEmpty else { return nil }
+        let current = existing?.deletingPathExtension().lastPathComponent
+        var name = NoteNames.fileName(for: title)
+        // Nothing of it a file can be named (`???`): the name it has will do.
+        if name.isEmpty { name = current ?? NoteNames.untitledName(created: made) }
+        let url = existing.flatMap { name == current ? $0 : nil } ?? availableURL(for: name, in: folder, excluding: existing, taken: taken)
+        let plain = NoteNames.title(ofFileNamed: url.deletingPathExtension().lastPathComponent)
+        if isTemplate, NoteNames.title(in: text) == nil { return Naming(title: plain, url: url, text: text) }
+        var text = text
+        if !isTemplate, let day = NoteNames.dayToKeep(for: title, text: text, typeProperty: typeProperty, name: current, made: made),
+           let frontmatter = Frontmatter.parse(text) {
+            let key = frontmatter.properties.first { $0.key.lowercased() == "date" }?.key ?? "date"
+            let (range, replacement) = frontmatter.edit(setting: key, to: [day], isList: false)
+            text = (text as NSString).replacingCharacters(in: range, with: replacement)
+        }
+        text = plain == title ? NoteNames.removingTitle(from: text) : NoteNames.settingTitle(title, in: text)
+        return Naming(title: title, url: url, text: text)
+    }
+
+    /// Creates a note called `title` (nil: untitled, to be named later), and returns its URL.
     public static func createNamed(title: String?, text: String = "", in folder: URL, created: Date = Date(),
                                    typeProperty: String = "type", taken: Set<String> = []) throws -> URL {
-        let name = title.map { NoteNames.name(for: $0, text: text, typeProperty: typeProperty, created: created) } ?? NoteNames.untitledName(created: created)
-        let url = availableNamedURL(for: name, in: folder, taken: taken)
-        let body = title.map { NoteNames.settingTitle($0, in: text) } ?? text
-        try FileIDs.create(Data(body.utf8), at: url)
+        let naming = title.flatMap { self.naming($0, text: text, in: folder, made: created, typeProperty: typeProperty, taken: taken) }
+        let url = naming?.url ?? availableURL(for: NoteNames.untitledName(created: created), in: folder, taken: taken)
+        try FileIDs.create(Data((naming?.text ?? text).utf8), at: url)
         return url
     }
 

@@ -198,11 +198,12 @@ struct TitleLinkTests {
         #expect(resolver.resolve(wikiTarget: "Reviewing my job and role, 2026", from: "Inbox.md")?.id == clash.id)
     }
 
-    @Test func onlyPointNamedNotesAreFoundByTitle() {
-        // A clipped note with a `title:` is still found only by its file name.
-        let clipped = Note(id: "Clipped.md", url: URL(fileURLWithPath: "/vault/Clipped.md"), title: "Clipped",
+    @Test func anyNoteIsFoundByItsTitle() {
+        let clipped = Note(id: "Clipped.md", url: URL(fileURLWithPath: "/vault/Clipped.md"), title: "Some page: its title",
                            modified: .distantPast, created: .distantPast, isDownloaded: true)
-        #expect(LinkResolver(notes: [clipped]).resolve(wikiTarget: "Some page title", from: "Inbox.md") == nil)
+        let resolver = LinkResolver(notes: [clipped])
+        #expect(resolver.resolve(wikiTarget: "Some page: its title", from: "Inbox.md")?.id == clipped.id)
+        #expect(resolver.resolve(wikiTarget: "Clipped", from: "Inbox.md")?.id == clipped.id)
     }
 
     @Test func linkTextNamesTheFileAndShowsTheTitle() {

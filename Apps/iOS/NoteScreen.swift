@@ -719,7 +719,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             return follow(moved)
         }
         if let known = store.note(note.id), known.title != note.title, known.isDownloaded {
-            // Retitled on another device (a note Point named keeps its title in the text).
+            // Retitled on another device (its `title:` is in the text).
             note = known
             if titleField?.isFirstResponder != true, !store.isUntitled(known.id) { titleField?.text = known.title }
         }
@@ -1817,7 +1817,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             .values.first?.trimmingCharacters(in: .whitespaces)
         let typeChanged = (type?.isEmpty == false ? type : nil) != ownType
         ownType = type?.isEmpty == false ? type : nil
-        let changed = store.recallRules(of: parsed, name: note.name)
+        let changed = store.recallRules(of: parsed, name: note.datedTitle)
         if changed != recallRules {
             recallRules = changed
             // While it's typed (as the note opens, its loading asks at once, after this).
@@ -1880,15 +1880,14 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         showPropertyCount()
     }
 
-    /// The properties to show, as on the Mac: all but the `title:` of a note Point named (that's
-    /// its title, above them), and a list's own keys (shown as the list, under them) but its picked notes.
+    /// The properties to show, as on the Mac: all but its `title:` (that's
+    /// the title above them), and a list's own keys (shown as the list, under them) but its picked notes.
     var shownProperties: [Frontmatter.Property] {
         guard let frontmatter else { return [] }
-        let title = frontmatter.properties.first { $0.key.lowercased() == "title" }?.values.first
-        let isPointNamed = title != nil && NoteNames.isPointNamed(note.name, title: title)
+        let isTitled = NoteNames.title(in: frontmatter) != nil
         let isList = ListDefinition(frontmatter: frontmatter) != nil
         return frontmatter.properties.filter { property in
-            !(isPointNamed && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
+            !(isTitled && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
         }
     }
 
@@ -1956,38 +1955,32 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             field.text = note.title
             return
         }
-        // A note Point named keeps its title as typed (it's in `title:`, not the file name).
-        let raw = field.text ?? ""
-        // Known before its new title is set, which its file's name doesn't say yet.
-        let isPointNamed = NoteNames.isPointNamed(note.name, text: textView?.text ?? "")
-        let typed = isPointNamed
-            ? raw.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-            : NoteFiles.sanitizedTitle(raw)
+        let typed = NoteNames.cleaned(field.text ?? "")
         let untitled = store.isUntitled(note.id)
         guard !typed.isEmpty else {
             if !untitled { field.text = note.title }
             return
         }
         guard typed != note.title || untitled else { return }
-        // A note Point named: its `title:` is set in the text here first, then saved with the
-        // rest. Set only on disk, the editor's next save found the file changed and put the
-        // note's text in a conflict copy, apart from its title.
-        if isPointNamed, let textView {
-            let text = textView.text ?? ""
-            let (range, replacement) = NoteNames.edit(settingTitle: typed, in: text)
-            if (text as NSString).substring(with: range) != replacement { textView.applyAboveBody(range, with: replacement) }
-        }
         // Saved first: a rename never leaves edits behind.
-        guard save() else {
+        guard save(), let textView, let naming = store.naming(typed, of: note, text: textView.text ?? "") else {
             field.text = untitled ? "" : note.title
             return
         }
         do {
-            note = try store.rename(note.id, to: typed, isPointNamed: isPointNamed)
+            try store.rename(note, as: naming) { renamed in
+                note = renamed
+                // Its `title:`, set or taken out, goes in the text here and is saved with the rest.
+                // Changed only on disk, the editor's next save found the file changed, and put
+                // the note's text in a conflict copy.
+                let text = textView.text ?? ""
+                if naming.text != text {
+                    let (range, replacement) = NoteNames.edit(from: text, to: naming.text)
+                    textView.applyAboveBody(range, with: replacement)
+                    save()
+                }
+            }
             field.text = note.title
-        } catch NoteFiles.FileError.titleTaken(_) {
-            titleProblem = "There’s already a note called “\(typed)”."
-            field.text = untitled ? "" : note.title
         } catch {
             titleProblem = "Point couldn’t rename this note (\(error.localizedDescription))."
             field.text = untitled ? "" : note.title
