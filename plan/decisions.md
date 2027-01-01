@@ -82,7 +82,7 @@ Part of [the plan](../PLAN.md).
 - **Inbox** is the notes that aren't in a folder. New notes start there, unless a folder is open.
 - **Filters** find things inside a folder, and can be saved in the sidebar.
 - **Tags** are in a tree that's arranged in Point. (Tags nested with slashes, as in other vaults, are read as nested.) Each has a page.
-- **What's kept where:** saved filters, icons, folder templates and the order are in the vault (`.point/sidebar.json`). Pins are in Point's own settings, for each vault.
+- **What's kept where:** saved filters, icons, folder templates and the order are in the vault (`.point/sidebar.json`). Pins are in Point's own settings, for each vault. The iPhone has its own (1 January 2027).
 - **Moving notes:** drag a note onto a folder, or use "Move to Folder…". Links that spell out a path are updated, and so are the moved note's own relative links.
 - **Renaming and moving folders** (renaming built 29 December 2026, for Mike to try): Rename Folder… is in a folder's right-click menu and the palette on the Mac, and in the folder page's menu on the iPhone. Whatever names the folder by path follows, for a move too (which left links and settings as they were before): links, lists, saved filters, pins, bookmarks, kinds, the People folder, where trashed notes go back to, and Obsidian's daily notes, templates and attachments folders. Links by name alone are left. A name that's taken is refused, never merged (`FolderMove`, `NoteFiles.renameFolder`).
 

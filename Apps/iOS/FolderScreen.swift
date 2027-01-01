@@ -5,7 +5,8 @@ import VaultKit
 /// A folder: the folders inside it, then its notes. Every note, and Inbox, are just notes.
 /// Under the title, a button to filter them. Filtered, it's the notes that fit, for a folder with
 /// those inside it, and the button becomes a panel that says so and is hard to miss: a filter
-/// stays on until it's cleared, so it may be days old.
+/// stays on until it's cleared, so it may be days old. A filter saved on the Mac is a page of its
+/// own: what it finds, and in grey, what it looks for.
 struct FolderScreen: View {
     @EnvironmentObject private var store: PhoneStore
     let place: PhoneStore.FilterPlace
@@ -32,6 +33,8 @@ struct FolderScreen: View {
 
     var body: some View {
         let set = store.filter(in: place)
+        let saved: SidebarSettings.SavedFilter? = if case .saved(let id) = place { store.savedFilter(id) } else { nil }
+        let isSaved = if case .saved = place { true } else { false }
         // (Cleared, there's nothing to wait for.)
         let terms = set.isEmpty ? [] : shown ?? set, isFiltered = !terms.isEmpty
         // (At the top level, home has the folders.)
@@ -41,7 +44,11 @@ struct FolderScreen: View {
         let notes = (isFiltered ? all.filter { found?.contains($0.id) ?? false } : all).sorted(by: store.sort)
         let count = isFiltered && found != nil ? "\(notes.count.formatted()) of \(all.count.formatted())" : nil
         List {
-            if isFiltered {
+            if let saved {
+                Section { description(of: saved, count: found == nil ? nil : notes.count) }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+            } else if isFiltered {
                 Section { panel(terms, count: count.map { $0 + " notes" }) }
                     .listRowBackground(Color.accentColor)
                     .listRowInsets(EdgeInsets())
@@ -60,23 +67,31 @@ struct FolderScreen: View {
                 Section {
                     ForEach(folders, id: \.self) { folder in
                         NavigationLink(value: Route.folder(folder)) { FolderRow(folder: folder) }
-                            .homePlaceMenu(.folder(folder))
+                            .pinMenu(.folder(folder))
                     }
                 }
                 }
             }
             if isFiltered, hasFailed {
                 Section {
-                    Text("These notes couldn’t be filtered. Clear the filter to see them all.")
+                    Text(isSaved ? "These notes couldn’t be filtered." : "These notes couldn’t be filtered. Clear the filter to see them all.")
                         .foregroundStyle(.secondary)
                 }
             }
             // (Filtered, some may be from the folders inside it, so each says where it is.)
             NoteSections(notes: notes, inFolder: place != .all && (!isFiltered || folders.isEmpty))
-            if isFiltered, found != nil, notes.count < all.count { hidden(all.count - notes.count) }
+            if isFiltered, !isSaved, found != nil, notes.count < all.count { hidden(all.count - notes.count) }
         }
-        .pageTitle(folder.map(FolderTree.name(of:)) ?? (place == .all ? "All notes" : "Inbox"), note: count.map { "Filtered: " + $0 })
-        .overlay { if !isFiltered, folders.isEmpty, notes.isEmpty { ContentUnavailableView("No notes", systemImage: place == .all ? "doc.text" : "folder") } }
+        .pageTitle(isSaved ? saved?.name ?? "Filter" : folder.map(FolderTree.name(of:)) ?? (place == .all ? "All notes" : "Inbox"),
+                   note: isSaved ? nil : count.map { "Filtered: " + $0 })
+        .overlay {
+            if isSaved, saved == nil {
+                ContentUnavailableView("No filter", systemImage: "text.page.badge.magnifyingglass", description: Text("It’s been removed on the Mac."))
+            } else if isSaved, found?.isEmpty == true {
+                ContentUnavailableView("No notes", systemImage: "text.page.badge.magnifyingglass", description: Text("Nothing fits this filter now."))
+            }
+        }
+        .overlay { if !isSaved, !isFiltered, folders.isEmpty, notes.isEmpty { ContentUnavailableView("No notes", systemImage: place == .all ? "doc.text" : "folder") } }
         .task(id: Key(terms: set, update: store.indexUpdates, isReady: store.canFilter, properties: store.propertyNames.count,
                       tree: store.tagTree, looks: !set.isEmpty ? store.listLooks : [:])) {
             guard !set.isEmpty else { return (shown, found, hasFailed) = ([], nil, false) }
@@ -111,6 +126,18 @@ struct FolderScreen: View {
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// What a saved filter looks for, and where, and how many it finds.
+    private func description(of saved: SidebarSettings.SavedFilter, count: Int?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(FilterText.readout(of: saved.terms) + (saved.folder.map { " · in \(FolderTree.name(of: $0))" } ?? ""))
+            Text(count.map { $0 == 1 ? "1 note" : "\($0.formatted()) notes" } ?? " ").monospacedDigit()
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 
     /// What's filtered, in words, and how much that leaves: a tap opens the filter. Under it, a

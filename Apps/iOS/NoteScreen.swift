@@ -40,17 +40,14 @@ struct NoteScreen: View {
             // the system's bars do (the text view keeps clear of them while still).
             .ignoresSafeArea(.container, edges: [.top, .bottom])
             .safeAreaInset(edge: .top, spacing: 0) { banners }
-            // The reader's type and page, from the menu: pointing up at it, at the top right.
-            .overlay(alignment: .topTrailing) {
+            // The reader's type and page: pointing down at its button, the first of the bar's three.
+            .overlay(alignment: .bottom) {
                 Color.clear
                     .frame(width: 44, height: 1)
-                    .padding(.trailing, 16)
-                    .safeAreaPadding(.top)
-                    // Up to the button's foot (the inset runs to the bar's).
-                    .padding(.top, -28)
-                    .popover(isPresented: $showsReaderControls, arrowEdge: .top) {
+                    .popover(isPresented: $showsReaderControls, arrowEdge: .bottom) {
                         ReaderControls(settings: $store.reader)
                     }
+                    .offset(x: -SearchCapsulePlace.ReadingTools.width)
                     .allowsHitTesting(false)
             }
             // At the end of a clip not yet read (or waiting in Clippings): marking it read,
@@ -87,16 +84,22 @@ struct NoteScreen: View {
                     }
                 }
             }
-            .pageBar(.note(notes: session.isReading ? { session.openNotes() } : nil,
+            .pageBar(.note(reading: session.isReading ? readingTools : nil,
                            new: { newNote(FolderTree.folder(of: session.note.id)) },
                            filter: session.isList ? { session.editList(block: nil) } : nil)) {
-                // First, in a row: reading, finding in the note, Edit and the typography; writing, undo and redo
+                // First, in a row: reading, finding in the note and marking it complete (the rest
+                // are in the bar, and the highlights in Your notes: a third left no room for
+                // "Mark complete"); writing, undo and redo
                 // (also by shaking, three fingers, or the keyboard's own) and finding in the note.
                 ControlGroup {
                     if session.isReading {
                         Button("Find in note", systemImage: "text.page.badge.magnifyingglass") { session.find("") }
-                        Button("Edit", systemImage: "pencil") { session.edit() }
-                        Button("Typography", systemImage: "textformat.size") { showsReaderControls = true }
+                        if let label = session.markReadLabel {
+                            // (Short, to fit in the row, if it's to be moved to Sources too.)
+                            Button(label.hasPrefix("Mark") ? "Mark complete" : label, systemImage: "checkmark.circle") { session.markReadAndFile() }
+                        } else if session.canMarkIncomplete {
+                            Button("Mark incomplete", systemImage: "circle") { session.markIncomplete() }
+                        }
                     } else {
                         Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                             .disabled(!session.canUndo)
@@ -110,7 +113,8 @@ struct NoteScreen: View {
                     .disabled(store.showsMarkdown)
                 Button("Move note", systemImage: "folder") { showsMove = true }
                 Button("Earlier versions", systemImage: "clock.arrow.circlepath") { showsVersions = true }
-                if let label = session.markReadLabel {
+                // (Reading, it's in the row above.)
+                if !session.isReading, let label = session.markReadLabel {
                     Button(label, systemImage: "checkmark.circle") { session.markReadAndFile() }
                 }
                 TemplateMenu(session: session)
@@ -182,6 +186,45 @@ struct NoteScreen: View {
             .sheet(isPresented: $session.showsNotes, onDismiss: { session.finishNotes() }) {
                 NotesSheet(session: session).environmentObject(store)
             }
+            #if DEBUG
+            // `-PhoneShowTypography YES` opens an article's typography.
+            .task {
+                try? await Task.sleep(for: .seconds(2))
+                guard session.isReading else { return }
+                // `-PhoneOpenMenu YES` opens the note's menu, as a tap does.
+                if UserDefaults.standard.bool(forKey: "PhoneOpenMenu"), let window = session.textView?.window {
+                    func controls(in view: UIView) -> [UIControl] { ((view as? UIControl).map { [$0] } ?? []) + view.subviews.flatMap(controls) }
+                    let place = { (control: UIControl) in control.convert(control.bounds, to: nil) }
+                    // The one at the top right.
+                    controls(in: window).filter { place($0).midY < 100 && place($0).minX > window.bounds.midX }
+                        .max { place($0).midX < place($1).midX }?.performPrimaryAction()
+                }
+                if UserDefaults.standard.bool(forKey: "PhoneShowTypography") { showsReaderControls = true }
+                // `-PhoneMarkRead YES` marks it complete, and `-PhoneUndoMark YES` undoes that 3 seconds
+                // later, as a shake would.
+                // (`-PhoneScrollTo 900` scrolls that far down first.)
+                if case let y = UserDefaults.standard.double(forKey: "PhoneScrollTo"), y > 0 {
+                    session.textView?.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                    try? await Task.sleep(for: .seconds(1))
+                }
+                guard UserDefaults.standard.bool(forKey: "PhoneMarkRead") else { return }
+                session.markReadAndFile()
+                // `-PhoneMarkIncomplete YES` marks it incomplete again 2 seconds later.
+                if UserDefaults.standard.bool(forKey: "PhoneMarkIncomplete") {
+                    try? await Task.sleep(for: .seconds(2))
+                    session.markIncomplete()
+                }
+                // `-PhoneClearRead YES` empties its read date, as the cross in its properties does.
+                if UserDefaults.standard.bool(forKey: "PhoneClearRead") {
+                    try? await Task.sleep(for: .seconds(1))
+                    session.setProperty(Clipping.readProperty, to: [], isList: false)
+                    session.save()
+                }
+                guard UserDefaults.standard.bool(forKey: "PhoneUndoMark") else { return }
+                try? await Task.sleep(for: .seconds(3))
+                store.marks.undo()
+            }
+            #endif
             .sheet(isPresented: $session.showsRelated) {
                 RelatedSheet(session: session).environmentObject(store)
             }
@@ -203,6 +246,7 @@ struct NoteScreen: View {
             .quickLookPreview($embeds.shownImage)
             .onAppear {
                 session.observeUndo()
+                store.openSession = session
                 store.noteOpened(session.note.id)
                 store.search.noteShowing = session.note.id
             }
@@ -233,6 +277,11 @@ struct NoteScreen: View {
                 guard session.save(leaving: true) else { return }
                 store.finishUntitled(session.note.id)
             }
+    }
+
+    /// What the bar has while reading, besides Search.
+    private var readingTools: SearchCapsulePlace.ReadingTools {
+        .init(typography: { showsReaderControls = true }, notes: { session.openNotes() }, edit: { session.edit() })
     }
 
     @ViewBuilder private var banners: some View {
@@ -1260,15 +1309,18 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
 
     // MARK: Marking read
 
-    /// What marking this clip read is called, if it can be: "Mark read", or from the clippings
-    /// folder, "Mark read and move to Sources". Nil for other notes, or a clip read and filed.
+    /// What marking this clip read is called, if it can be: "Mark complete", or from the clippings
+    /// folder, "Mark complete and move to Sources". Nil for other notes, or a clip read and filed.
     var markReadLabel: String? {
         guard canRead else { return nil }
         let waiting = Clipping.isWaiting(in: FolderTree.folder(of: note.id), clippings: store.clippingsFolder)
         let read = hasReadDate
-        if waiting { return read ? "Move to \(Clipping.readFolder)" : "Mark read and move to \(Clipping.readFolder)" }
-        return read ? nil : "Mark read"
+        if waiting { return read ? "Move to \(Clipping.readFolder)" : "Mark complete and move to \(Clipping.readFolder)" }
+        return read ? nil : "Mark complete"
     }
+
+    /// Whether it's an article that's been marked complete.
+    var canMarkIncomplete: Bool { canRead && hasReadDate }
 
     /// Whether the note says when it was read (`read:`, filled in).
     private var hasReadDate: Bool {
@@ -1290,41 +1342,116 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     }
 
     /// Sets `read` to today, if it isn't set, and files the clip in Sources if it's waiting in
-    /// the clippings folder. Written to the file as it is, then shown, as your notes are.
+    /// the clippings folder (not if it's in Sources already). A shake undoes it.
     func markReadAndFile() {
         commitTitle()
-        guard save(), let textView, let onDisk else { return }
+        guard save(), let onDisk else { return }
         let marked = Clipping.markingRead(onDisk)
-        if marked != onDisk {
-            do {
-                let outcome = try NoteWriter.write(marked, to: note.url, expecting: onDisk, ifChanged: .saveCopy)
-                if case .savedAsConflictCopy(let copy) = outcome { continueInCopy(copy) }
-                if isReading {
-                    showWhileReading(marked)
-                } else {
-                    let selection = textView.selectedRange
-                    textView.load(marked)
-                    self.onDisk = marked
-                    noteFrontmatter(of: marked)
-                    textView.selectedRange = NSRange(location: min(selection.location + (marked as NSString).length - (onDisk as NSString).length,
-                                                                    (marked as NSString).length), length: 0)
-                }
-                store.noteMarkedRead(note.id)
-                store.noteEdited(note.id)
-            } catch {
-                saveProblem = "Point couldn’t mark this read (\(error.localizedDescription))."
-                return
-            }
-        }
-        let filed = FolderTree.folder(of: note.id) == store.clippingsFolder
-        if filed {
+        let stay = staysPut()
+        guard write(marked, marking: true) else { return }
+        var mark = CompletedMark(id: note.id, property: Clipping.readProperty, before: onDisk, after: marked, session: self)
+        let folder = FolderTree.folder(of: note.id)
+        let files = Clipping.isWaiting(in: folder, clippings: store.clippingsFolder)
+        if files {
             try? FileManager.default.createDirectory(at: store.root.appendingPathComponent(Clipping.readFolder), withIntermediateDirectories: true)
             move(to: Clipping.readFolder)
+            if FolderTree.folder(of: note.id) != folder { mark.filedFrom = folder }
+            mark.id = note.id
         }
-        store.show(ClipStatus(text: filed ? "Read, and moved to \(Clipping.readFolder)" : "Marked read", symbol: "checkmark.circle"))
+        if marked != onDisk || mark.filedFrom != nil { store.keepToUndo(mark) }
+        store.show(.complete(filed: mark.filedFrom != nil))
         startsOverNextTime = true
-        store.places.forget(note.id)
         applyReading()
+        stay()
+        pendingPlace?.cancel()
+        store.places.forget(note.id)
+    }
+
+    /// Empties `read`, leaving the article where it is. A shake undoes it.
+    func markIncomplete() {
+        commitTitle()
+        guard save(), let onDisk else { return }
+        let text = NoteKinds.markingUnread(onDisk, property: Clipping.readProperty), stay = staysPut()
+        guard text != onDisk, write(text, marking: false) else { return }
+        store.keepToUndo(incomplete: CompletedMark(id: note.id, property: Clipping.readProperty, before: onDisk, after: text, session: self))
+        store.show(.incomplete)
+        startsOverNextTime = false
+        applyReading()
+        stay()
+        keepPlace()
+    }
+
+    /// Gives back the date it had before it was marked incomplete. False if it couldn't be.
+    func undo(incomplete mark: CompletedMark) -> Bool {
+        commitTitle()
+        let stay = staysPut()
+        guard save(), let onDisk, write(mark.completed(onDisk), marking: true) else { return false }
+        applyReading()
+        stay()
+        return true
+    }
+
+    /// Keeps what's on the screen just where it is while the properties change, to the point: a
+    /// paragraph brought to the top, as your notes do, jumped, and took the title away.
+    private func staysPut() -> () -> Void {
+        guard isReading, let textView, textView.window != nil else { return {} }
+        let atTop = textView.contentOffset.y <= -textView.adjustedContentInset.top + 1
+        let length = textView.textStorage.length, top = max(textView.topVisibleLocation, textView.bodyStart)
+        let past = textView.scrolledPast(top)
+        return { [weak self, weak textView] in
+            guard let self, let textView else { return }
+            textView.layoutIfNeeded()
+            if atTop {
+                textView.setContentOffset(CGPoint(x: textView.contentOffset.x, y: -textView.adjustedContentInset.top), animated: false)
+            } else {
+                // Only what's above it has changed in length.
+                textView.scroll(toTop: top + textView.textStorage.length - length, past: past)
+            }
+            updateProgress()
+        }
+    }
+
+    /// Whether it's on the screen, for undoing what was done to it here.
+    var isShowing: Bool { textView?.window != nil }
+
+    /// Puts the note back as it was before it was marked complete. Gives where it is then, or nil
+    /// if it couldn't be.
+    func undo(_ mark: CompletedMark) -> Note.ID? {
+        commitTitle()
+        let stay = staysPut()
+        guard save(), let onDisk, write(mark.undone(onDisk), marking: false) else { return nil }
+        if let folder = mark.filedFrom, FolderTree.folder(of: note.id) != folder { move(to: folder) }
+        startsOverNextTime = false
+        applyReading()
+        stay()
+        keepPlace()
+        return note.id
+    }
+
+    /// Writes the note, marked complete or not, to the file as it is, then shows it, as your notes
+    /// are. False if it couldn't be.
+    private func write(_ text: String, marking: Bool) -> Bool {
+        guard let textView, let onDisk else { return false }
+        guard text != onDisk else { return true }
+        do {
+            let outcome = try NoteWriter.write(text, to: note.url, expecting: onDisk, ifChanged: .saveCopy)
+            if case .savedAsConflictCopy(let copy) = outcome { continueInCopy(copy) }
+            if isReading {
+                showWhileReading(text)
+            } else {
+                let selection = textView.selectedRange, length = (text as NSString).length
+                textView.load(text)
+                self.onDisk = text
+                noteFrontmatter(of: text)
+                textView.selectedRange = NSRange(location: max(0, min(selection.location + length - (onDisk as NSString).length, length)), length: 0)
+            }
+            store.noteMarked(note.id, read: marking)
+            store.noteEdited(note.id)
+            return true
+        } catch {
+            saveProblem = "Point couldn’t mark this \(marking ? "complete" : "incomplete") (\(error.localizedDescription))."
+            return false
+        }
     }
 
     // MARK: Your notes
@@ -1910,10 +2037,17 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     // MARK: The title
 
     /// Puts the cursor in the title once it's on screen: opened from a menu, the note's still
-    /// arriving when it's loaded, and the cursor ended up in the text instead.
+    /// arriving when it's loaded, and the cursor ended up in the text instead. Not while its page
+    /// is sliding in: the keyboard came in from the side with it, a flat dark grey until the page
+    /// stopped, and carried the bar's search field up the screen.
     private func focusTitle(tries: Int = 20) {
         guard let field = titleField else { return }
-        if field.window != nil, field.becomeFirstResponder() { return }
+        if field.window != nil {
+            let controller = sequence(first: field as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first
+            if let sliding = controller?.transitionCoordinator,
+               sliding.animate(alongsideTransition: nil, completion: { [weak self] in if !$0.isCancelled { self?.focusTitle(tries: 0) } }) { return }
+            if field.becomeFirstResponder() { return }
+        }
         guard tries > 0 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.focusTitle(tries: tries - 1) }
     }

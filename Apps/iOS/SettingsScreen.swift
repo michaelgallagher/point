@@ -16,7 +16,7 @@ struct SettingsScreen: View {
             Form {
                 VaultSettings()
                 Section {
-                    NavigationLink("Places on home") { HomePlacesEditor() }
+                    NavigationLink("Pinned on home") { PinsEditor() }
                 }
                 TypographySettings(typography: $store.typography)
                 ReaderFormatsSettings()

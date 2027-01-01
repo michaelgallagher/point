@@ -385,6 +385,8 @@ From a conversation with Mike about keeping Point clear and focused. The phone i
 
 ## Home, tags and people (built 27–29 December 2026, branch `iphone-home-2`)
 
+*(Home and the reader's menus changed on 1 January 2027: see step 7 of [the iPhone plan](iphone-catch-up.md).)*
+
 **Home:** recent notes, then Places: a plain list with counts, in the order of the Mac's sidebar, with the icons chosen there. Each place can be turned off; Bookmarks, Lists and Types are off until turned on. The folders for templates and attachments, and any holding nothing else, are hidden, as on the Mac (`SpecialFolders`). Tiles are optional, on a page of their own; Mike has removed his.
 
 **Tags:** the list is a tree, and can be sorted (`TagSort`). A tag's page has the path above its title, each level a link, then its description, and the tags under it as chips, apart from its notes.
@@ -397,8 +399,6 @@ From a conversation with Mike about keeping Point clear and focused. The phone i
 
 **Left for later:**
 
-- Home: Mike isn't convinced by it yet.
-- Reader mode's menus aren't quite right. One idea: an Aa button in the top bar, with the reading actions together at the top of the menu.
 - The Mac could use `SpecialFolders` too.
 - A field to find a tag.
 

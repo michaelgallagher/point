@@ -54,7 +54,7 @@ struct PeopleScreen: View {
                 }
             }
         }
-        .homePlaceMenu(.person(name))
+        .pinMenu(.person(name))
     }
 
     /// Sorted by it, their surname stands out.

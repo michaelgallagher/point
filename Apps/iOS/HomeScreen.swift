@@ -7,6 +7,10 @@ import VaultKit
 enum Route: Hashable {
     case note(Note.ID)
     case notes, bookmarks, recent, tags, types
+    /// Every place, a folder unfolding to what's in it.
+    case places
+    /// A filter saved on the Mac, by its ID.
+    case filter(String)
     /// Everyone the notes name, and one of them.
     case people
     case person(String)
@@ -19,8 +23,8 @@ enum Route: Hashable {
     case deleted
 }
 
-/// Home: tiles of the places chosen for it, the notes last opened on this phone, then every
-/// place, in the order of the Mac's sidebar. Settings at the top right. Along the bottom: the
+/// Home: the places pinned to it, then every place, a page of their own, then the notes last
+/// opened on this phone. Settings at the top right. Along the bottom: the
 /// search field, and New note. Every other list has Sort (where it can be sorted) at the top.
 struct HomeScreen: View {
     @EnvironmentObject private var store: PhoneStore
@@ -29,9 +33,13 @@ struct HomeScreen: View {
     /// The note just made with New Note, which opens with the cursor in its title.
     @State private var newNote: Note.ID?
     @State private var showsSettings = false
+    @State private var editsPins = false
     @State private var editsPlaces = false
     /// Whether the note being worked on has had its chance to reopen, once, at launch.
     @State private var hasResumed = false
+    #if DEBUG
+    @State private var hasMadeNote = false
+    #endif
     /// New Folder: where it goes ("" for the top level), and the name being typed.
     @State private var newFolderParent: String?
     @State private var newFolderName = ""
@@ -131,7 +139,7 @@ struct HomeScreen: View {
             Text("“\(question.title)” may be in your notes already:\n"
                  + question.matches.map { "“\($0.title)”: \($0.why.lowercased())" }.joined(separator: "\n"))
         }
-        .alert("Couldn’t mark it read", isPresented: Binding(get: { store.listProblem != nil }, set: { if !$0 { store.listProblem = nil } })) {
+        .alert("Couldn’t mark the note", isPresented: Binding(get: { store.listProblem != nil }, set: { if !$0 { store.listProblem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(store.listProblem ?? "")
@@ -147,9 +155,17 @@ struct HomeScreen: View {
             Button("OK", role: .cancel) {}
         }
         .sheet(isPresented: $showsSettings) { SettingsScreen().environmentObject(store) }
+        .sheet(isPresented: $editsPins) {
+            NavigationStack {
+                PinsEditor().toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { editsPins = false } }
+                }
+            }
+            .environmentObject(store)
+        }
         .sheet(isPresented: $editsPlaces) {
             NavigationStack {
-                HomePlacesEditor().toolbar {
+                PlacesEditor().toolbar {
                     ToolbarItem(placement: .confirmationAction) { Button("Done", systemImage: "checkmark") { editsPlaces = false } }
                 }
             }
@@ -191,11 +207,42 @@ struct HomeScreen: View {
             // place of the note being worked on.
             // `-PhoneOpenTag design`, that tag's page; `-PhoneOpenTag ""`, the list of them.
             if let tag = UserDefaults.standard.string(forKey: "PhoneOpenTag"), path.isEmpty, !notes.isEmpty { path = tag.isEmpty ? [.tags] : [.tags, .tag(tag)] }
+            // `-PhoneMarkInList "Folder/Note.md"` marks that note complete, as from a list; then, 2 seconds
+            // apart, undoes that, and does it again.
+            if let id = UserDefaults.standard.string(forKey: "PhoneMarkInList"), !notes.isEmpty, !hasMadeNote {
+                hasMadeNote = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { path = [] }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    // (One that's complete already is marked incomplete.)
+                    if store.note(id).map(store.isRead) == true { store.markUnread(id) } else { store.markReadAndFile(id) }
+                }
+                // (`-PhoneThenOpen "Sources/Note.md"` opens it there in between.)
+                if let id = UserDefaults.standard.string(forKey: "PhoneThenOpen") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { path = [.note(id)] }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { store.marks.undo() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { store.marks.redo() }
+            }
+            // `-PhoneMakeNote 3` makes a new note, as New note does, that many seconds after launch.
+            if case let wait = UserDefaults.standard.double(forKey: "PhoneMakeNote"), wait > 0, !notes.isEmpty, !hasMadeNote {
+                hasMadeNote = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
+                    // (With `-PhoneThenOpen "Folder/Note.md"`, opens that note instead.)
+                    if let id = UserDefaults.standard.string(forKey: "PhoneThenOpen") { path.append(.note(id)) } else { createNote() }
+                }
+                // (And `-PhoneThenBack 2` goes back that many seconds later.)
+                let back = UserDefaults.standard.double(forKey: "PhoneThenBack")
+                if back > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + wait + back) { if !path.isEmpty { path.removeLast() } } }
+            }
+            // `-PhoneOpenPlaces YES`, all places; `-PhoneOpenFilter "With Sam"`, that saved filter.
+            if UserDefaults.standard.bool(forKey: "PhoneOpenPlaces"), path.isEmpty, !notes.isEmpty { path = [.places] }
+            if let name = UserDefaults.standard.string(forKey: "PhoneOpenFilter"), path.isEmpty, !notes.isEmpty,
+               let filter = store.savedFilters.first(where: { $0.name == name }) { path = [.filter(filter.id)] }
             // `-PhoneOpenFolder Work`, that folder's page; `/`, all notes.
             if let folder = UserDefaults.standard.string(forKey: "PhoneOpenFolder"), path.isEmpty, !notes.isEmpty { path = [folder == "/" ? .notes : .folder(folder)] }
             // `-PhoneOpenPerson "Sam Lee"`, that person's page; `-PhoneOpenPerson ""`, the list of them.
             if let person = UserDefaults.standard.string(forKey: "PhoneOpenPerson"), path.isEmpty, !notes.isEmpty { path = person.isEmpty ? [.people] : [.people, .person(person)] }
-            if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path != [.note(id)], notes.contains(where: { $0.id == id }) {
+            if let id = UserDefaults.standard.string(forKey: "PhoneOpenNote"), path.count < 2, path != [.note(id)], notes.contains(where: { $0.id == id }) {
                 path = [.note(id)]
             }
             // (`-PhoneShowRelated YES` then opens its related notes: see `NoteSession`.)
@@ -218,13 +265,30 @@ struct HomeScreen: View {
 
     private var home: some View {
         List {
-            let places = store.homePlaces
-            if !places.isEmpty {
-                Section {
-                    HomeTiles(places: places, open: { path.append($0.route) }, edit: { editsPlaces = true })
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+            if store.hasScanned {
+                let pins = store.pins
+                if !pins.isEmpty {
+                    Section {
+                        ForEach(pins, id: \.self) { place in
+                            PlaceLink(place: place).contextMenu {
+                                PinButton(place: place)
+                                Button("Edit pinned", systemImage: "arrow.up.arrow.down") { editsPins = true }
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Text("Pinned")
+                            Spacer()
+                            Button("Edit") { editsPins = true }
+                                .font(.body)
+                                .accessibilityLabel("Edit pinned")
+                        }
+                    }
                 }
+                Section {
+                    NavigationLink(value: Route.places) { PlaceRow(title: "All places", symbol: "list.bullet", count: nil) }
+                }
+                .listSectionSpacing(12)
             }
             let recent = store.recentlyOpened(limit: Self.recentOnHome, excluding: nil)
             if !recent.isEmpty {
@@ -235,27 +299,9 @@ struct HomeScreen: View {
                     }
                 }
             }
-            if store.hasScanned {
-                Section {
-                    ForEach(store.allPlaces.filter(store.isListed), id: \.self) { place in
-                        let (title, symbol) = store.look(of: place)
-                        NavigationLink(value: place.route) { PlaceRow(title: title, symbol: symbol, count: store.count(in: place)) }
-                            .contextMenu {
-                                HomePlaceButton(place: place)
-                                Button("Hide from this list", systemImage: "eye.slash") { withAnimation { store.setListed(place, false) } }
-                                Button("Edit places on home", systemImage: "slider.horizontal.3") { editsPlaces = true }
-                            }
-                    }
-                    NavigationLink(value: Route.deleted) { PlaceRow(title: "Deleted notes", symbol: "trash", count: store.deletedNotes.count, tint: .red) }
-                } header: {
-                    HStack {
-                        Text("Places")
-                        Spacer()
-                        newFolderButton(in: "").labelStyle(.iconOnly)
-                    }
-                }
-            }
         }
+        .countsFilters()
+        .task(id: [store.isReady ? 1 : 0, store.indexUpdates]) { store.keepPins() }
         // Which notes are lists, for Lists and to mark them: again as the index changes.
         .task(id: store.indexUpdates) { await store.loadLists() }
         // Not until the vault's been read: at launch, it showed for a moment before the notes.
@@ -271,13 +317,20 @@ struct HomeScreen: View {
             if let note = store.note(store.currentID(id)) {
                 NoteScreen(note: note, store: store, isNew: id == newNote) { folder in createNote(in: folder) }
             }
+        case .places:
+            AllPlacesScreen { editsPlaces = true }.pageBar(add { createNote() }) {
+                newFolderButton(in: "")
+                Button("Choose places", systemImage: "checklist") { editsPlaces = true }
+            }
+        case .filter(let id):
+            FolderScreen(place: .saved(id)).pageBar(add { store.createNote(inFilter: id) }, sorts: true) { PinButton(place: .filter(id)) }
         case .notes: FolderScreen(place: .all).pageBar(add { createNote() }, sorts: true) { newFolderButton(in: "") }.filterButton(.all)
         case .bookmarks: BookmarksScreen().pageBar(add { createNote() })
         case .recent: RecentScreen().pageBar(add { createNote() })
         case .people: PeopleScreen().pageBar(add { createNote() }) { PeopleMenu() }
         case .person(let name):
             PersonScreen(name: name).pageBar(add { createNote(text: Frontmatter.edit(adding: "people", values: [PropertyLinks.linked(name)], isList: true).1) }, sorts: true) {
-                HomePlaceButton(place: .person(name))
+                PinButton(place: .person(name))
             }
         case .tags: TagsScreen().pageBar(add { createNote() }) { TagsMenu() }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { TagsOpenButton() } }
@@ -290,12 +343,12 @@ struct HomeScreen: View {
             }, sorts: !store.tracksReading(kind: name))
         case .tag(let tag):
             TagScreen(tag: tag).pageBar(add { createNote(text: Frontmatter.edit(adding: "tags", values: [tag], isList: true).1) }, sorts: true) {
-                HomePlaceButton(place: .tag(tag))
+                PinButton(place: .tag(tag))
             }
         case .folder(""):
             FolderScreen(place: .inbox).pageBar(add { createNote() }, sorts: true) {
                 newFolderButton(in: "")
-                HomePlaceButton(place: .folder(""))
+                PinButton(place: .folder(""))
             }
             .filterButton(.inbox)
         case .folder(let folder):
@@ -306,7 +359,7 @@ struct HomeScreen: View {
                     renamingFolder = folder
                 }
                 Button("Move folder", systemImage: "folder") { movingFolder = folder }
-                HomePlaceButton(place: .folder(folder))
+                PinButton(place: .folder(folder))
             }
             .filterButton(.folder(folder))
         case .deleted: DeletedNotesScreen()
@@ -467,7 +520,7 @@ struct TypesScreen: View {
                 NavigationLink(value: Route.kind(kind.name)) {
                     PlaceRow(title: NoteKinds.plural(kind.name), symbol: kind.shownSymbol, count: counts[kind.name.lowercased()] ?? 0)
                 }
-                .homePlaceMenu(.kind(kind.name))
+                .pinMenu(.kind(kind.name))
             }
         }
         .pageTitle("Types")
@@ -730,10 +783,9 @@ struct DeletedNotesScreen: View {
 /// What a page's bottom bar has besides search: in a note, finding in it; on a list, New note.
 enum PageTool {
     case none
-    /// A note: Search, and at the right, while reading, `notes` (your notes), and `new`, New
-    /// note, in one glass. The menu, which is about this note, is at the top right.
+    /// A note: Search, and at the right, `new`, New note; while reading, the tools for that between them. The menu, which is about this note, is at the top right.
     /// `filter`, for a list note, is a button left of the menu that opens its filters.
-    case note(notes: (() -> Void)? = nil, new: (() -> Void)? = nil, filter: (() -> Void)? = nil)
+    case note(reading: SearchCapsulePlace.ReadingTools? = nil, new: (() -> Void)? = nil, filter: (() -> Void)? = nil)
     /// New note, at the bar's right, in the same place and glass as a note's. `more`, if
     /// given, is what a long press offers (new notes of each kind).
     case add(() -> Void, more: AnyView? = nil)
@@ -753,7 +805,7 @@ private struct PageBar<Actions: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         switch tool {
-        case .note(let notes, let new, let filter):
+        case .note(let reading, let new, let filter):
             // A note: a search button, as on the lists.
             content
                 .toolbar {
@@ -761,11 +813,11 @@ private struct PageBar<Actions: View>: ViewModifier {
                         ToolbarItem(placement: .topBarTrailing) { Button("Filters", systemImage: "line.3.horizontal.decrease", action: filter) }
                     }
                     ToolbarItem(placement: .topBarTrailing) { menu }
-                    // Room for search's round button, and New note (with Your notes, reading), all
+                    // Room for search's round button, and New note (and the tools for reading), all
                     // drawn over the bars (`SearchCapsule`): the lists' field shrinks into the
                     // button, and New note stays as it is.
                     ToolbarItem(placement: .bottomBar) {
-                        SearchCapsuleRoom(kind: .button, newNote: new.map { .init(add: $0, notes: notes) })
+                        SearchCapsuleRoom(kind: .button, newNote: new.map { .init(add: $0, reading: reading) })
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -1072,9 +1124,9 @@ struct NoteLink: View {
         .contextMenu {
             if canRead {
                 if isRead {
-                    Button("Mark as unread", systemImage: "circle") { store.markUnread(note.id) }
+                    Button("Mark incomplete", systemImage: "circle") { store.markUnread(note.id) }
                 } else {
-                    Button("Mark as read", systemImage: "checkmark.circle") { store.markReadAndFile(note.id) }
+                    Button("Mark complete", systemImage: "checkmark.circle") { store.markReadAndFile(note.id) }
                 }
             }
             let bookmarked = store.isBookmarked(note.id)
@@ -1084,12 +1136,12 @@ struct NoteLink: View {
         }
         .swipeActions(edge: .leading) {
             if canRead, !isRead || store.isWaiting(note) {
-                Button(store.isWaiting(note) ? "Read, to Sources" : "Read", systemImage: "checkmark") {
+                Button(store.isWaiting(note) ? "Complete, to Sources" : "Complete", systemImage: "checkmark") {
                     store.markReadAndFile(note.id)
                 }
                 .tint(.green)
             } else if canRead {
-                Button("Unread", systemImage: "circle") { store.markUnread(note.id) }
+                Button("Incomplete", systemImage: "circle") { store.markUnread(note.id) }
                     .tint(.blue)
             }
         }
@@ -1167,7 +1219,7 @@ struct NoteRow: View {
                 Spacer(minLength: 0)
                 Image(systemName: read ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(read ? AnyShapeStyle(Color.green) : AnyShapeStyle(.tertiary))
-                    .accessibilityLabel(read ? "Read" : "Not read")
+                    .accessibilityLabel(read ? "Complete" : "Not complete")
             }
         }
     }
