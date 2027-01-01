@@ -4,7 +4,7 @@ A simple, fast, native Markdown notes app for Mac and iPhone that feels like App
 
 The plan is in several documents, in [`plan/`](plan/). This page says where things stand and what's in each.
 
-## Where things stand (30 December 2026)
+## Where things stand (1 January 2027)
 
 **Point is the daily notes app on both devices:** the Mac on the real vault since 29 October, the iPhone since 11 November. Everything in use is on `main`; what isn't merged is experiments ([below](#branches-not-merged)).
 
@@ -23,6 +23,7 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
   - **Log,** one type for any record of a stretch of time (a day, a week, a review). Point tells a weekly one by its name ([Folders and filters](plan/folders-and-filters.md)). Built, for Mike to try.
   - **⇧⌘C** copies a wiki link to the note (tried by Mike), and "Link copied" shows for a moment (for Mike to try).
   - **Filters and bookmarks:** searching the notes list finds notes first, each filter is one chip, and a note's bookmark is a ribbon beside its title.
+- **File names, 1 January:** on both devices, a note's file is named exactly as its title, and a `title:` property always wins ([File names](plan/file-names.md)). Tried by Mike on the Mac, on a test vault; the iPhone is for him to try.
 
 **In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: nested tags in a filter, and VoiceOver below a note's text.
 
@@ -48,6 +49,7 @@ Meanwhile, try what's waiting in [Refining Point](plan/refining.md), and fix wha
 - The formatting commands may write `**` or `*` where Markdown doesn't read it (a selection's edge inside a word, or against punctuation), as highlighting did.
 - Comparing how Point reads every note with a standard parser (cmark-gfm); links whose text runs over lines are known to differ.
 - Removing the code kept for systems before macOS 26: about 20 `#available` checks.
+- VaultKit's tests quit once, just after starting (1 January 2027, in a full `scripts/check.sh`): no test had finished or failed, and there was no crash report. Cause not found. They passed about 250 times after, including many at once and once with the thread sanitizer. If it happens again, keep `build/check/logs/VaultKit.log` before running the checks again.
 
 **The developer account** stays a free one for now (30 December). On it, the iPhone build of 30 December stops opening on 6 January, at about 4:25pm. Installing again only moves the date with a new signing profile: move Point's own out of `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, then do a clean build with `-allowProvisioningUpdates`. The paid one would end the 7-day builds and bring Siri; [quick capture](plan/quick-capture.md) may be the reason to pay.
 
@@ -66,7 +68,7 @@ Design experiments, kept to look back at: `animating-the-cursor`, `capsules`, `f
 - [Milestones](plan/milestones.md): M0 to M6.
 
 **Work, newest first**
-- [File names that match titles](plan/file-names.md) (1 January 2027, built on the Mac and iPhone, for Mike to try): the rule, and renaming the notes already named as slugs, as a later job.
+- [File names that match titles](plan/file-names.md) (1 January 2027, built on the Mac and iPhone; tried by Mike on the Mac, not yet on the iPhone): the rule, and renaming the notes already named as slugs, as a later job.
 - [Bringing the iPhone up to date](plan/iphone-catch-up.md) (30 December, in progress): what the phone is for, and the steps: small gaps, recall, filters, lists.
 - [Refining Point](plan/refining.md) (24 December, in progress): six pieces in order: finish tags, change over the real vault, nothing lost, one column (shelved), search and small fixes, tags on the iPhone.
 - [Doing more with metadata](plan/metadata.md) (24 December, step 1 built): what to take from Datasette, the rule for what Point may write by itself, and five steps.
