@@ -728,6 +728,21 @@ final class PhoneStore: ObservableObject {
         }
     }
 
+    // MARK: Suggestions turned down
+
+    private static let turnedDownKey = PhoneVault.defaultsKey("suggestionsTurnedDown")
+    private var turnedDownSuggestions: [Note.ID: [String]] {
+        get { UserDefaults.standard.dictionary(forKey: Self.turnedDownKey) as? [Note.ID: [String]] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: Self.turnedDownKey) }
+    }
+
+    /// The tags and people not to suggest for a note again: kept on this phone.
+    func suggestionsTurnedDown(for id: Note.ID) -> Set<String> { Set(turnedDownSuggestions[id] ?? []) }
+
+    func turnDownSuggestion(_ suggestion: String, for id: Note.ID) {
+        turnedDownSuggestions[id] = suggestionsTurnedDown(for: id).union([suggestion]).sorted()
+    }
+
     /// The properties to filter a folder's notes by: those chosen for it on the Mac, else Point's
     /// choice, which is kept so they don't change as notes come and go.
     func offeredFilters(in place: FilterPlace, facets: FilterFacets, noteCount: Int, withUnread: Bool) -> [String] {

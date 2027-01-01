@@ -1,4 +1,5 @@
 import EditorKit
+import IndexKit
 import SwiftUI
 import VaultKit
 
@@ -22,8 +23,23 @@ struct PropertiesSheet: View {
     private var properties: [Frontmatter.Property] { session.shownProperties }
 
     var body: some View {
+        let suggested = session.suggestedProperties
         NavigationStack {
             List {
+                if !suggested.isEmpty {
+                    Section {
+                        ForEach(suggested) { offer in
+                            SuggestedRow(offer: offer) { withAnimation { session.add(offer) } }
+                                .swipeActions {
+                                    Button("Don’t suggest", systemImage: "hand.thumbsdown") { withAnimation { session.turnDown(offer) } }
+                                }
+                        }
+                    } header: {
+                        Label { Text("Suggested") } icon: { Image(systemName: "sparkle").foregroundStyle(.tint) }
+                            .labelIconToTitleSpacing(4)
+                    }
+                    .fullWidthSeparators()
+                }
                 Section {
                     if let key = session.frontmatter?.repeatedKeys.first {
                         Label("“\(key)” is here more than once, so Obsidian can’t read these properties. Remove one in either app.",
@@ -40,6 +56,8 @@ struct PropertiesSheet: View {
                             Button("Delete", systemImage: "trash", role: .destructive) { session.removeProperty(property.key) }
                         }
                     }
+                } header: {
+                    if !suggested.isEmpty, !properties.isEmpty { Text("On this note") }
                 }
                 .fullWidthSeparators()
                 Section {
@@ -93,6 +111,30 @@ struct PropertiesSheet: View {
         guard !newKey.isEmpty, !properties.contains(where: { $0.key == newKey }) else { return }
         store.renamePropertyType(key, to: newKey)
         session.renameProperty(key, to: newKey)
+    }
+}
+
+/// A tag or a person suggested for the note, and what it would be added to: a tap adds it.
+private struct SuggestedRow: View {
+    let offer: PropertySuggestions.Offer
+    let add: () -> Void
+
+    var body: some View {
+        Button(action: add) {
+            HStack(spacing: 12) {
+                // (A tag can be a link to a note, as topics were: that has no #.)
+                Text(offer.property == PropertySuggestions.tags && !offer.value.hasPrefix("[[") ? "#" + offer.name : offer.name)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(offer.property)
+                    .foregroundStyle(.secondary)
+                Image(systemName: "plus")
+                    .fontWeight(.medium)
+                    .foregroundStyle(.tint)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add \(offer.name) to \(offer.property)")
     }
 }
 

@@ -69,6 +69,7 @@ Part of [the plan](../PLAN.md).
 - **What tags mean** (24 December 2026; the two were one set before): a tag in the `tags` property says what the note is about; one in the text says that it comes up. A tag's page lists them apart. Tags added with a command go in the property.
 - **Pasting links:** pasting a URL over selected text makes that text a link.
 - **Completing wikilinks:** typing after `[[` lists matching note titles, but none is chosen until you pick one (arrow keys then Return or Tab, or a click). Typing on keeps what you typed. Before, the first title went into the text as you typed and a space kept it, so links to notes named by date came out wrong (28 October 2026).
+- **Nested list items** are drawn a level in from the item they're nested in, whether the file uses two spaces, four or a tab, and outdenting goes up one level (31 December 2026; four spaces were taken for a level, so the third level of a two-space list looked like the second). Indenting still adds a tab.
 - **List item colours:** ⌘-click a bullet or a checkbox for the colour menu. A plain click ticks a checkbox and just places the cursor on a bullet. Before, a plain click on a bullet opened the menu, and checkboxes had no way in (28 October 2026).
 - **Scroll position:** each tab keeps its place in a note (and the cursor) when you switch to another tab and back, and through back and forward, for as long as the app is open. When the window or the sidebar changes the note's width, the line at the top stays at the top (28 October 2026).
 

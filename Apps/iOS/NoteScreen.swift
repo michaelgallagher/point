@@ -214,7 +214,14 @@ struct NoteScreen: View {
             .onReceive(store.$bookmarks) { _ in DispatchQueue.main.async { session.updateMarks() } }
             .onReceive(session.$note) { _ in DispatchQueue.main.async { session.updateMarks() } }
             // The index has taken in changed notes: what links here may have changed.
-            .onChange(of: store.indexUpdates) { _, _ in session.refreshRelated() }
+            .onChange(of: store.indexUpdates) { _, _ in
+                session.refreshRelated()
+                session.refreshSuggestions()
+            }
+            // (As the app starts, a note can be open before it's known who anyone is.)
+            .onChange(of: store.vaultPeople.people.count) { _, _ in session.refreshSuggestions() }
+            // Opening its properties: by what's been written since.
+            .onChange(of: session.showsProperties) { _, shows in if shows { session.refreshSuggestions(whileWriting: true) } }
             .onDisappear {
                 session.stopObservingUndo()
                 if store.search.noteShowing == session.note.id { store.search.noteShowing = nil }
@@ -906,6 +913,16 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                 }
             }
         }
+        // `-PhoneShowProperties YES` opens its properties.
+        if firstOpen, UserDefaults.standard.bool(forKey: "PhoneShowProperties") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.showsProperties = true }
+        }
+        // `-PhoneAddSuggested 2` adds that many of what's suggested for it, one straight after another.
+        if firstOpen, case let number = UserDefaults.standard.integer(forKey: "PhoneAddSuggested"), number > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                self?.suggestedProperties.prefix(number).forEach { self?.add($0) }
+            }
+        }
         // `-PhoneShowRelated YES` opens its related notes; `-PhoneOpenRecall YES`, last time at its first line.
         if firstOpen, UserDefaults.standard.bool(forKey: "PhoneShowRelated") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.showsRelated = true }
@@ -955,6 +972,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
             textView.becomeFirstResponder()
         }
         refreshRelated()
+        refreshSuggestions()
         openedTimings = "Read \(Int(read)) ms, shown \(Int(load)) ms (\(text.count / 1000)k characters)"
         if showsTimings {
             timings = openedTimings
@@ -1787,7 +1805,7 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         let parsed = text.hasPrefix("---") ? Frontmatter.parse(text) : nil
         guard parsed != frontmatter || frontmatter == nil else { return }
         frontmatter = parsed
-        header?.showProperties(count: shownProperties.count)
+        showPropertyCount()
         if isReading {
             header?.showReading(Reading.byline(of: parsed, minutes: minutesToRead))
             updateEndRoom()
@@ -1807,6 +1825,59 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         } else if typeChanged {
             rebuildRelated()
         }
+    }
+
+    // MARK: Suggested properties
+
+    /// Tags and people to offer in the properties sheet (see `PropertySuggestions`).
+    @Published private var suggestions = PropertySuggestions()
+    private var suggestionsTask: Task<Void, Never>?
+
+    /// Those to offer now.
+    var suggestedProperties: [PropertySuggestions.Offer] {
+        isShowingCopy || couldntRead ? [] : suggestions.remaining(in: frontmatter)
+    }
+
+    private func showPropertyCount() {
+        header?.showProperties(count: shownProperties.count, suggested: suggestedProperties.count)
+    }
+
+    /// Works out what to suggest, in the background. Not while the note's being written, unless
+    /// asked to: the sparkle on the properties button could move the text.
+    func refreshSuggestions(whileWriting: Bool = false) {
+        guard let textView, !couldntRead, !isShowingCopy, whileWriting || !textView.isFirstResponder, let index = store.searchIndex else { return }
+        let templates = store.settings.templatesFolder
+        guard templates.isEmpty || !note.id.lowercased().hasPrefix(templates.lowercased() + "/") else { return }
+        suggestionsTask?.cancel()
+        let note = note, text: String = textView.text, before = suggestions, typeProperty = store.kinds.property
+        let people = store.vaultPeople.people.filter(\.isMet).map { (name: $0.name, others: Array($0.names.dropFirst())) }
+        let turnedDown = store.suggestionsTurnedDown(for: note.id)
+        suggestionsTask = Task { [weak self] in
+            let found = await Task.detached(priority: .utility) {
+                try? await PropertySuggestions.gather(for: text, of: note, typeProperty: typeProperty, people: people,
+                                                      turnedDown: turnedDown, keeping: before, in: index)
+            }.value
+            guard let self, !Task.isCancelled, let found, self.note.id == note.id, found != self.suggestions else { return }
+            self.suggestions = found
+            self.showPropertyCount()
+            self.textView?.setNeedsLayout()
+        }
+    }
+
+    /// Adds one to the note, after what its property has. (From the text as it is now, so two
+    /// added one straight after the other are both kept.)
+    func add(_ offer: PropertySuggestions.Offer) {
+        guard let textView else { return }
+        let value = offer.property == PropertySuggestions.people ? "[[\(store.linkText(forPerson: offer.name))]]" : offer.value
+        let edit = PropertySuggestions.edit(adding: value, to: offer.property, in: textView.text)
+        textView.applyAboveBody(edit.0, with: edit.1)
+    }
+
+    /// Never suggests it for this note again.
+    func turnDown(_ offer: PropertySuggestions.Offer) {
+        store.turnDownSuggestion(offer.id, for: note.id)
+        suggestions.offers.removeAll { $0.id == offer.id }
+        showPropertyCount()
     }
 
     /// The properties to show, as on the Mac: all but the `title:` of a note Point named (that's
@@ -2072,8 +2143,19 @@ final class NoteHeader: UIView {
         return button
     }
 
-    func showProperties(count: Int) {
-        properties.configuration?.title = count == 0 ? "Add properties" : "\(count) \(count == 1 ? "property" : "properties")"
+    /// With a sparkle at its end if there are some to suggest, which are in the sheet it opens.
+    func showProperties(count: Int, suggested: Int = 0) {
+        let title = count == 0 ? "Add properties" : "\(count) \(count == 1 ? "property" : "properties")"
+        var configuration = properties.configuration
+        configuration?.title = title
+        configuration?.image = suggested == 0 ? nil
+            : UIImage(systemName: "sparkle", withConfiguration: UIImage.SymbolConfiguration(textStyle: .caption2))
+        configuration?.imagePlacement = .trailing
+        configuration?.imagePadding = 4
+        configuration?.imageColorTransformer = UIConfigurationColorTransformer { _ in .tintColor }
+        configuration?.contentInsets.trailing = suggested == 0 ? 12 : 9
+        properties.configuration = configuration
+        properties.accessibilityLabel = suggested == 0 ? title : "\(title), \(suggested) suggested"
         setNeedsLayout()
     }
 
