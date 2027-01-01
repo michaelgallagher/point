@@ -393,7 +393,6 @@ final class EditorSession: NSObject, ObservableObject {
     }()
 
     private func textDidChange() {
-        if let textView, textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
         keepAsItWas()
         refreshFrontmatter()
         stampUpdated()
@@ -568,6 +567,7 @@ final class EditorSession: NSObject, ObservableObject {
         onDisk = text
         textView?.reload(text)
         frontmatter = Frontmatter.parse(text)
+        refreshFrontmatter()
     }
 
     /// The file at `url` was renamed or moved outside Point (on the iPhone, say), and is now
@@ -766,8 +766,11 @@ final class EditorSession: NSObject, ObservableObject {
 
     // MARK: Properties
 
+    /// The properties as the text has them now, and whether there's any text: a new note isn't
+    /// empty once it's named, so the templates it offered go.
     private func refreshFrontmatter() {
         guard let textView else { return }
+        if textView.string.isEmpty != isEmpty { isEmpty = textView.string.isEmpty }
         let parsed = Frontmatter.parse(textView.string)
         if parsed != frontmatter { frontmatter = parsed }
     }
