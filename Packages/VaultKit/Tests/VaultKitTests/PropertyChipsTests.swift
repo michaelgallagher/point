@@ -57,9 +57,34 @@ struct PropertyChipsTests {
     @Test func theCardHasEveryPropertyFromWhatItIsToWhenItWasMade() throws {
         let note = try #require(Frontmatter.parse("---\ncreated: 2026-12-01\ntype: Media\ntitle: small repairs\ndescription: Short\nauthor:\nupdated:\naliases: [SR]\n---\n"))
         let card = PropertyChips.Card(note, title: "Small repairs")
-        #expect(card.rows.map(\.key) == ["type", "author", "aliases"])
-        #expect(card.dates.map(\.key) == ["created", "updated"])
-        #expect(PropertyChips.Card(note, title: "Repairs").rows.map(\.key).prefix(2) == ["type", "title"])
+        #expect(card.rows.map(\.key) == ["type", "created", "author", "updated", "aliases"])
+        #expect(PropertyChips.Card(note, title: "Repairs").rows.map(\.key).prefix(3) == ["type", "created", "title"])
+    }
+
+    @Test func theCardHasDatesInTheOrderTheyHappen() throws {
+        func rows(_ yaml: String) throws -> [String] {
+            PropertyChips.Card(try #require(Frontmatter.parse("---\n\(yaml)\n---\n")), title: "").rows.map(\.key)
+        }
+        #expect(try rows("author: Ann\ncreated: 2026-12-01\nread: 2026-12-10\ntype: Media") == ["type", "author", "created", "read"])
+        #expect(try rows("updated: 2026-12-12\nread: 2026-12-10\nauthor: Ann\ncreated: 2026-12-01") == ["created", "read", "author", "updated"])
+    }
+
+    @Test func aDateAddedGoesAmongTheOthersInTheOrderTheyHappen() throws {
+        func adding(_ key: String, to yaml: String) throws -> [String] {
+            let text = "---\n\(yaml)\n---\nText\n"
+            let (range, new) = try #require(Frontmatter.parse(text)).edit(setting: key, to: ["2026-12-10"], isList: false)
+            let after = (text as NSString).replacingCharacters(in: range, with: new)
+            #expect(after.hasSuffix("\n---\nText\n"))
+            return try #require(Frontmatter.parse(after)).properties.map(\.key)
+        }
+        #expect(try adding("read", to: "created: 2026-12-01\nupdated: 2026-12-02") == ["created", "read", "updated"])
+        #expect(try adding("read", to: "created: 2026-12-01\nauthor: Ann") == ["created", "author", "read"])
+        #expect(try adding("created", to: "author: Ann\nread:\ntags:\n  - a") == ["author", "created", "read", "tags"])
+        #expect(try adding("status", to: "created: 2026-12-01\nupdated: 2026-12-02") == ["created", "updated", "status"])
+        // Whatever the template's order.
+        let note = try #require(Frontmatter.parse("---\ncreated: 2026-12-01\nupdated: 2026-12-02\n---\n"))
+        #expect(PropertyChips.place(for: "read", in: note, order: ["created", "updated", "read"]) == 1)
+        #expect(PropertyChips.place(for: "read", in: note, order: ["read", "created", "updated"]) == 1)
     }
 
     @Test func aDescriptionOrElseAShortVersionIsTheLineUnderTheTitle() throws {

@@ -358,7 +358,8 @@ struct MarkdownStyler {
 
     /// Makes room above a line of nothing but image embeds (in a quote or list item too) for
     /// the images, drawn there by views (see `ImageEmbedView`), side by side at one height, and
-    /// shows the embeds' Markdown small and quiet, as captions. Nothing changes for a line with
+    /// shows the embeds' Markdown small and quiet, as captions (with none, no room's left for
+    /// one). Nothing changes for a line with
     /// text on it, or with an image that can't be shown (not in the vault, or not loaded yet).
     private func layOutImages(_ tokens: [MarkdownToken], storage: NSTextStorage, text: NSString) {
         guard let first = tokens.first else { return }
@@ -416,6 +417,23 @@ struct MarkdownStyler {
                 while last > range.location, storage.attribute(.pointHidden, at: last, effectiveRange: nil) != nil { last -= 1 }
                 storage.addAttribute(.kern, value: 12, range: NSRange(location: last, length: 1))
             }
+        }
+        // Nothing to say under them (`![](a.png)`): the line goes over the foot of the images, not
+        // below them, where it would look like a second empty line. It keeps the height of a
+        // caption, so the cursor can still be seen on it. (A point over the images' height: a
+        // line no taller than its image is taken for one folded away.)
+        let hasCaption = (start..<contentsEnd).contains { k in
+            let c = text.character(at: k)
+            return c != 32 && c != 9 && storage.attribute(.pointHidden, at: k, effectiveRange: nil) == nil
+        }
+        if !hasCaption {
+            let line = (theme.bodySize * 0.75 * 1.4).rounded()
+            let bare = style.mutableCopy() as! NSMutableParagraphStyle
+            bare.minimumLineHeight = line
+            bare.maximumLineHeight = line
+            bare.lineHeightMultiple = 1
+            bare.paragraphSpacingBefore = above + max(height + 1 - line, 0)
+            storage.addAttribute(.paragraphStyle, value: bare, range: NSRange(location: start, length: end - start))
         }
     }
 

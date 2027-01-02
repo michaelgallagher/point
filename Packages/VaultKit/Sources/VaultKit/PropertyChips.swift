@@ -101,28 +101,60 @@ public struct PropertyChips: Equatable, Sendable {
     }
 
     /// All of a note's properties, as the card under its title has them, a row each: what the
-    /// note is, then its own in its order, then when it was made and changed.
+    /// note is, then its own in the file's order, its dates in the order they happen.
     public struct Card: Equatable, Sendable {
         public var rows: [Frontmatter.Property] = []
-        /// The last of them: `created`, `updated`.
-        public var dates: [Frontmatter.Property] = []
-
         /// (Its description has a line of its own, under the title, and a `title` that's the
         /// note's own name says nothing new.)
         public init(_ frontmatter: Frontmatter, title: String, typeKey: String = "type") {
             let descriptionID = PropertyChips.description(in: frontmatter)?.id
-            let kept: Set<String> = ["created", "updated", "modified"]
-            for property in frontmatter.properties where property.id != descriptionID {
+            for property in PropertyChips.inOrder(frontmatter.properties, typeKey: typeKey) where property.id != descriptionID {
                 let key = property.key.lowercased()
                 if key == "title", property.values.first?.caseInsensitiveCompare(title) == .orderedSame { continue }
-                if kept.contains(key) { dates.append(property) } else if key == typeKey.lowercased(), property.occurrence == 1 { rows.insert(property, at: 0) } else { rows.append(property) }
+                rows.append(property)
             }
         }
     }
 
+    /// The dates kept about a note, in the order they happen: made (`saved`, for some clips),
+    /// read, then changed.
+    static let dateOrder = ["created": 0, "saved": 0, "read": 1, "updated": 2, "modified": 2]
+
+    /// Properties as they're listed: the type first, then the file's order, with the dates among them in the order they happen
+    /// (`created`, `read`, `updated`), in the places the dates have.
+    public static func inOrder(_ properties: [Frontmatter.Property], typeKey: String = "type") -> [Frontmatter.Property] {
+        let places = properties.indices.filter { dateOrder[properties[$0].key.lowercased()] != nil }
+        let sorted = places.sorted { a, b in
+            (dateOrder[properties[a].key.lowercased()]!, a) < (dateOrder[properties[b].key.lowercased()]!, b)
+        }
+        var result = properties
+        for (place, source) in zip(places, sorted) { result[place] = properties[source] }
+        if let type = result.firstIndex(where: { $0.key.lowercased() == typeKey.lowercased() && $0.occurrence == 1 }) {
+            result.insert(result.remove(at: type), at: 0)
+        }
+        return result
+    }
+
+    /// Where a date being added goes: as near to `wanted` as it can, after those that happen
+    /// before it and before those that happen after. Nil for what isn't one of these dates.
+    static func datePlace(for key: String, in frontmatter: Frontmatter, wanted: Int) -> Int? {
+        guard let own = dateOrder[key.lowercased()] else { return nil }
+        let ranks = frontmatter.properties.map { dateOrder[$0.key.lowercased()] }
+        let first = ranks.lastIndex { $0.map { $0 < own } ?? false }.map { $0 + 1 } ?? 0
+        let last = ranks.firstIndex { $0.map { $0 > own } ?? false } ?? ranks.count
+        return max(first, min(wanted, last))
+    }
+
     /// Where a property being added goes among a note's own, to keep the template's order: just
-    /// after the nearest one the template has before it. Nil to leave it last.
+    /// after the nearest one the template has before it. Nil to leave it last. A date goes where
+    /// it comes among the note's others, whatever the template's order.
     public static func place(for key: String, in frontmatter: Frontmatter, order: [String]) -> Int? {
+        let wanted = templatePlace(for: key, in: frontmatter, order: order), count = frontmatter.properties.count
+        guard let place = datePlace(for: key, in: frontmatter, wanted: wanted ?? count) else { return wanted }
+        return place < count ? place : nil
+    }
+
+    private static func templatePlace(for key: String, in frontmatter: Frontmatter, order: [String]) -> Int? {
         let order = order.map { $0.lowercased() }
         guard let own = order.firstIndex(of: key.lowercased()) else { return nil }
         let keys = frontmatter.properties.map { $0.key.lowercased() }

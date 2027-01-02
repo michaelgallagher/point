@@ -23,7 +23,7 @@ public enum Clipping {
     public static func today(_ date: Date = Date()) -> String { NoteKinds.day(date) }
 
     /// The note with `read` set to `date` (today), unless it has a read date already: added at
-    /// the end of its properties, or filled in where the template left it empty, the rest of the
+    /// the end of its properties (but before `updated`), or filled in where the template left it empty, the rest of the
     /// file exactly as it was.
     public static func markingRead(_ text: String, on date: String = today()) -> String {
         NoteKinds.markingRead(text, property: readProperty, on: date)

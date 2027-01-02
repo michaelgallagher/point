@@ -184,8 +184,10 @@ public struct Frontmatter: Equatable, Sendable {
             if values == existing.values, isList == existing.isList { return (existing.range, existing.written) }
             return (existing.range, Self.yaml(key: key, values: values, isList: isList, like: existing))
         }
-        let closingFence = closingFenceLocation
-        return (NSRange(location: closingFence, length: 0), Self.yaml(key: key, values: values, isList: isList ?? (values.count > 1)))
+        // Last, or for a date, where it comes among the note's others.
+        let place = PropertyChips.datePlace(for: key, in: self, wanted: properties.count) ?? properties.count
+        let location = place < properties.count ? properties[place].range.location : closingFenceLocation
+        return (NSRange(location: location, length: 0), Self.yaml(key: key, values: values, isList: isList ?? (values.count > 1)))
     }
 
     /// The edit that removes a property.
