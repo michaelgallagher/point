@@ -514,12 +514,13 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
     func makeEmbedView(_ target: String) -> UIView {
         guard let (id, list) = store.embeds.embeddedList(target, from: note.id) else { return UIView() }
         let store = store
-        let view = PhoneListView(embeds: store.embeds, list: list, limit: PhoneListView.embedLimit, open: { opened in
+        var view = PhoneListView(embeds: store.embeds, list: list, limit: PhoneListView.embedLimit, open: { opened in
             store.linkedRoute = .note(opened ?? id)
         }, onWidth: { [weak self] drawn in
             guard let width = self?.textView?.blockEmbedWidth else { return }
             store.embeds.drew(list, isBlock: false, width: width, drawn: drawn)
         })
+        view.name = store.note(id)?.title
         return host(view)
     }
 
@@ -552,6 +553,10 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
                                   open: { store.linkedRoute = .note($0) },
                                   unfold: { [weak self] rows in self?.showRows(rows, ofListBlock: index) },
                                   edit: { [weak self] in self?.editList(block: index) },
+                                  newNote: (ListNewNote(list: list, kinds: store.kinds).buttonTitle, { [weak self] in
+                                      self?.commitTitle()
+                                      store.createNote(for: list)
+                                  }),
                                   onWidth: { [weak self] drawn in
                                       guard let width = self?.textView?.blockEmbedWidth else { return }
                                       store.embeds.drew(list, isBlock: true, width: width, drawn: drawn)

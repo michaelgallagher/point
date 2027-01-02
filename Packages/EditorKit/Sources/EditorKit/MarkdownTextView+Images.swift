@@ -90,17 +90,28 @@ extension MarkdownTextView {
         syncBlockEmbedViews()
     }
 
+    /// The block embeds there's room for on the page, in order, with the line each is drawn over.
+    /// (One folded away has none.)
+    func drawnBlockEmbeds() -> [(decoration: BlockEmbedDecoration, range: NSRange, line: CGRect)] {
+        guard let storage = textStorage, let layoutManager else { return [] }
+        var drawn: [(decoration: BlockEmbedDecoration, range: NSRange, line: CGRect)] = []
+        storage.enumerateAttribute(.pointBlockEmbed, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard let decoration = value as? BlockEmbedDecoration, range.length > 0 else { return }
+            let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            guard line.height > decoration.height else { return }
+            drawn.append((decoration, range, line))
+        }
+        return drawn
+    }
+
     /// Puts the app's view over the room above each block embed (see `blockEmbedHeight`).
     private func syncBlockEmbedViews() {
-        guard let storage = textStorage, let layoutManager, let container = textContainer else { return }
+        guard let storage = textStorage, layoutManager != nil, let container = textContainer else { return }
         var count = 0
         let origin = textContainerOrigin
         if styler.theme.rendersImages, !styler.showsMarkdown, let make = makeBlockEmbedView {
-            storage.enumerateAttribute(.pointBlockEmbed, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-                guard let decoration = value as? BlockEmbedDecoration, range.length > 0 else { return }
-                let glyph = layoutManager.glyphIndexForCharacter(at: range.location)
-                let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-                guard line.height > decoration.height else { return }
+            for (decoration, range, line) in drawnBlockEmbeds() {
                 let style = storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
                 let indent = style?.firstLineHeadIndent ?? 0
                 let view = blockEmbedView(&blockEmbedViews, at: count, for: decoration.target, make: {

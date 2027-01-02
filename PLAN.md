@@ -31,6 +31,7 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
   - **Settings:** Reader and Clipper have pages, Templates is in rows as the others are, and Shortcuts has a search.
   - **The sidebar** leaves room for arrows only when a place has one.
   - **Dark mode** is darker and slightly blue (Ink, chosen by Mike from sketches on 2 January), in place of the system's grey. Settings' symbols stay as they are, in one colour.
+- **Lists inside notes look and work as list notes do,** on both devices: a slim bar, the note's text size, text that wraps, and New ([Lists written in a note](plan/inline-lists.md#as-list-notes-are)). Built 2 January; tried by Mike on the Mac, and on the iPhone for Mike to try.
 
 **In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: nested tags in a filter, and VoiceOver below a note's text.
 

@@ -2375,24 +2375,25 @@ final class VaultStore: ObservableObject {
 
     /// How tall the block drawn for `![[target]]` in a note is, if the target is a list: nil
     /// until it's known to be one and what it finds is known.
-    func listEmbedHeight(_ target: String, from sourceID: Note.ID) -> CGFloat? {
+    /// `extra` is how much taller a list's rows are than a line each, as last drawn in the note.
+    func listEmbedHeight(_ target: String, from sourceID: Note.ID, metrics: ListTable.Metrics, extra: (Note.ID) -> CGFloat) -> CGFloat? {
         guard let note = linkResolver.resolve(wikiTarget: target, from: sourceID), note.id != sourceID,
               let list = listDefinition(of: note.id) else { return nil }
         embeddedQueries[list.query] = max(embeddedQueries[list.query] ?? 0, ListEmbed.rows)
         guard let ids = noteIDs(matching: list.query) else { return nil }
-        return ListEmbed.height(count: ids.count, hasColumns: !list.columns.isEmpty)
+        return ListEmbed.height(count: ids.count, extra: extra(note.id), metrics: metrics)
     }
 
     /// How tall the block drawn for a `list` block in a note is, showing `rows` of what it
-    /// finds under its filters, `filters` tall, and how many it finds (nil until that's known):
+    /// finds, `extra` taller than a line each, and how many it finds (nil until that's known):
     /// nil if the block doesn't read as a list, so it shows as code. Until what it finds is
     /// known, the room for `lastCount`, what the block found before it changed, or for none,
     /// so its lines don't show for a moment first.
-    func listBlockHeight(_ body: String, rows: Int, filters: CGFloat, lastCount: Int?) -> (height: CGFloat, count: Int?)? {
+    func listBlockHeight(_ body: String, rows: Int, extra: CGFloat, metrics: ListTable.Metrics, lastCount: Int?) -> (height: CGFloat, count: Int?)? {
         guard let list = ListDefinition(block: body) else { return nil }
         embeddedQueries[list.query] = max(embeddedQueries[list.query] ?? 0, rows)
         let count = noteIDs(matching: list.query)?.count
-        return (ListBlockEmbed.height(count: count ?? lastCount ?? 0, rows: rows, filters: filters), count)
+        return (ListBlockEmbed.height(count: count ?? lastCount ?? 0, rows: rows, extra: extra, metrics: metrics), count)
     }
 
     /// The note an embed names, if it's a list.

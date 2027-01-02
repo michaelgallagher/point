@@ -33,6 +33,33 @@ extension MarkdownTextView {
         return true
     }
 
+    /// Takes the note's `index`th `list` block out of it, fences and all, with a blank line it
+    /// leaves over, as one undoable edit. False if there's no such block.
+    @discardableResult
+    public func removeListBlock(at index: Int) -> Bool {
+        guard let range = ListBlocks.block(at: index, tokens: tokens, text: string as NSString) else { return false }
+        return removeList(range, isFenced: true)
+    }
+
+    /// Takes the embed `view` draws (see `makeBlockEmbedView`) out of the note, as
+    /// `removeListBlock` does a block: that one, where the same list is embedded twice. The list's
+    /// own note isn't touched. False if it's no longer drawn.
+    @discardableResult
+    public func removeBlockEmbed(drawnBy view: NSView) -> Bool {
+        guard let index = blockEmbedViews.firstIndex(where: { $0.view === view }) else { return false }
+        let drawn = drawnBlockEmbeds()
+        guard drawn.indices.contains(index), drawn[index].decoration.target == blockEmbedViews[index].target,
+              case .note = drawn[index].decoration.target else { return false }
+        return removeList(drawn[index].range, isFenced: false)
+    }
+
+    private func removeList(_ lines: NSRange, isFenced: Bool) -> Bool {
+        let range = ListBlocks.removal(of: lines, isFenced: isFenced, text: string as NSString)
+        guard replace(range, with: "", select: NSRange(location: range.location, length: 0)) else { return false }
+        undoManager?.setActionName("Remove List")
+        return true
+    }
+
     /// Puts in an empty `list` block (a list of every note) on lines of its own, with a blank
     /// line before and after it, and the cursor after it; then tells `onListBlockInserted`
     /// which block of the note it is, for the app to open its filters.

@@ -39,33 +39,52 @@ And still more notes.
 
 ## How it looks
 
-- **With Markdown hidden,** the block's lines are replaced by the list's table, drawn over the text with the same views as `![[…]]` embeds and images. No caption.
+- **With Markdown hidden,** the block's lines are replaced by the list's table, drawn over the text with the same views as `![[…]]` embeds and images. An embedded list's `![[…]]` line is hidden too, over the list's foot: its name is at its top (2 January 2027; it was a small caption underneath).
 - **With Markdown showing,** the block's lines show as written, and are typed like any other text. With it hidden, the cursor skips the block, as it skips a code fence. Still to decide: whether moving the cursor into the block should show its lines, with the table coming back once they're left.
 - **A block not yet closed** (its closing fence not typed yet) shows as code, its opening fence as typed (```` ```list ````), so what's typed on it can be seen. Fences are hidden only once a block is closed; this is so for every code block, not only lists (before, typing ```` ``` ```` squeezed the line to a grey sliver at once).
-- **Set apart by an outline:** a rounded line around the list, its filters and its table, 12 points in at the sides and 10 at the top and bottom.
-- **First 10 rows,** one line each, as embeds are. Under them, **Show all 23** unfolds the block in place to show the rest. Show fewer folds it back. Folding is remembered while the note is open, not written in the file.
+- **Set apart by an outline:** a rounded line around the list, its bar and its table, for both kinds of list.
+- **First 10 rows,** as tall as their text needs (a line each until 2 January 2027). Under them, **Show all 23** unfolds the block in place to show the rest. Show fewer folds it back. Folding is remembered while the note is open, not written in the file.
 - **A very long list,** unfolded, shows 50 rows, then more on request, as a list note does.
-- **The room is known before it's drawn,** as with embeds: rows are one height, and the query's results are cached, so typing never waits on the index. The first time a list is asked for, before the index answers, the room is for none of its notes, so its lines don't show for a moment, and it grows when the answer comes.
+- **The room is known before it's drawn,** but for rows that wrap: it's made for a line a row, plus however much taller the list was when last drawn, and put right once it's drawn. The query's results are cached, so typing never waits on the index. The first time a list is asked for, before the index answers, the room is for none of its notes, so its lines don't show for a moment, and it grows when the answer comes.
 - **A block that doesn't read as a list** shows as an ordinary code block, so a mistake shows as the text, not as a different list: a key that isn't one of the six, a key written twice, a line that isn't `key: value` or an item under one, or a condition or sort that doesn't read. Blank lines and `#` comments are fine.
 - **An empty block is a list** of every note: the fence already says it's a list.
 
 ## How it's edited
 
-- **On the Mac,** the list's filters show above its table, as tokens, as in a list note. Add filter, or a click on a filter, opens the same filters window. Heading clicks sort, and dragging a heading reorders the columns.
+- **On the Mac,** a slim bar at the top of the list has its count, its filters in a few words (a click opens the filters window), a … menu, and New. The … menu has its order, Columns, Convert to table and Remove from note. Heading clicks sort, and dragging a heading reorders the columns. See [As list notes are](#as-list-notes-are).
 - **Every change rewrites only the block's lines,** as one undoable edit in the note's own undo, the same way a list note writes only the properties that changed.
 - **Column widths** are remembered on this Mac for the note and the block's place in it, as they are for each list note.
 - **Insert List** (palette, and the Format menu, under Insert Table; no shortcut until one's set): puts an empty `list` block on lines of its own after the cursor's line, with a blank line before and after, the cursor after it, and opens its filters window. The list starts as all notes, as New List does with nothing being browsed. (Planned as "New list in this note"; named to sit beside Insert Table.)
-- **On the iPhone,** the block shows its list, read only, as embeds are. Show all unfolds it in place there too. Typing in the block's lines, with Markdown showing, still works.
+- **On the iPhone,** the block shows its list, with a line at its top that opens its filters ([Editing lists on the iPhone](iphone-list-editing.md)) and, at its foot, New book. Show all unfolds it in place there too. Typing in the block's lines, with Markdown showing, still works.
 
 ## Made into a table
 
 22 November 2026. Branch `list-to-table`.
 
-- **Convert to table,** beside Sorted by and Columns on a `list` block, on the Mac: the block, fences and all, becomes a Markdown table of the notes it finds now, all of them, not only those shown. One undoable edit ("Convert to Table"), the cursor after the table.
+- **Convert to table,** in the … menu of a `list` block's bar, on the Mac: the block, fences and all, becomes a Markdown table of the notes it finds now, all of them, not only those shown. One undoable edit ("Convert to Table"), the cursor after the table.
 - **The table** is headed Title, then the block's columns, named as its headings are. Each note is a link (`[[Apples]]`, or `[[2026-11-06-questions|Questions?]]` for a note Point named), so the table still leads to its notes. Values are as the list shows them, dates as the Mac writes them (4 Mar 2019), except that links stay links. Pipes are escaped (`\|`) and line breaks made spaces, so nothing splits a cell; padded to line up when it fits in 80 columns, as Point writes tables.
 - **It's a copy,** not a list: it doesn't change as the notes do. Undo brings the list back.
 - **Not for list notes** or `![[…]]` embeds of them for now; a list note is a list on purpose. Not on the iPhone, which can't change lists yet.
 - **Tried:** an EditorKit test for replacing a whole block and undoing it; the debug build on a test vault (`-PointEditListBlock table`): the file after, with a link value, a value with a pipe, dates, and a note the conditions leave out.
+
+## As list notes are
+
+2 January 2027. Branch `embedded-lists`. Built, and tried by Mike on the Mac; on the iPhone, for Mike to try.
+
+List notes were much improved in December, and lists inside notes weren't. Mike chose B, the slim bar, from three sketches (the others: a list note's whole header, and controls that show only when pointed at).
+
+- **The slim bar,** on a `list` block: "5 notes", "In Reading · format is Book" (cut short when it's long; a click changes the filters), then … and New book. Where there's no room, New is its symbol alone. Before, the filters were tokens, with the order, Columns and Convert to table on a line under them.
+- **The order and Columns are in the … menu** (Mike, 2 January, after trying them in the bar): these lists are mostly for reading, and headings sort, so the filters get the room.
+- **Remove from note,** in the … menu of both kinds (Mike, 2 January: removing a list was awkward): takes out the block, or the `![[…]]` line, and a blank line it leaves over, as one undoable edit. The notes in it, and an embedded list's own note, stay.
+- **A list embedded from its own note** (`![[Books to read]]`) has the same outline, with its name at the top, which opens it, and its count. Its filters, order and columns are changed only in its own note, so a list used in several places isn't changed by accident. Its columns' widths here are kept apart from those in its own note.
+- **The note's text size,** rows and lines as a list note's, following ⌘+ and ⌘−. Its columns always share the width of the text, rather than scrolling sideways.
+- **Long values wrap.**
+- **New** makes a note to be in the list, as in a list note, on the Mac and the iPhone.
+- **On the iPhone,** an embedded list has its name at its top too.
+- **The same room after every list,** however many lines its block has.
+- **Fixed on the way, in list notes too:** a row could be measured with a line to spare, and a cell could be made a line too short, which cut its text. Both came from the 2 points a label's frame has past each side.
+- **Tried:** EditorKit tests for the embed's hidden line the room after a list, and removing lists; the iPhone in the Simulator; the debug Mac build on a made-up vault of 5,000 notes, light and dark, wide and 560 points narrow, and the file after a list was changed. Each letter typed in a note with four lists held the app for 30 to 54 ms, in a debug build with the display asleep; what it was before wasn't measured.
+- **To try by hand, on the iPhone:** New in a list written in a note, and the name at the top of an embedded one.
 
 ## Not now
 

@@ -35,6 +35,31 @@ enum ListBlocks {
         return nil
     }
 
+    /// What to take out of the note to remove a list whose lines are `lines` (the last one's
+    /// break or not): them, and one of the blank lines around them, so those before and after it
+    /// are as far apart as they'd have been without it. A fenced block (`isFenced`) right between
+    /// two lines of text leaves a blank line, or they'd become one paragraph.
+    static func removal(of lines: NSRange, isFenced: Bool, text: NSString) -> NSRange {
+        func isBlank(_ range: NSRange) -> Bool {
+            text.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        var start = 0, end = 0, contentsEnd = 0
+        text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: lines)
+        let before = start > 0 ? text.lineRange(for: NSRange(location: start - 1, length: 0)) : nil
+        let isBlankBefore = before.map(isBlank) ?? true
+        if end == text.length {
+            if let before, isBlankBefore { start = before.location }
+        } else {
+            let after = text.lineRange(for: NSRange(location: end, length: 0))
+            if isBlank(after) {
+                if isBlankBefore { end = NSMaxRange(after) }
+            } else if !isBlankBefore, isFenced {
+                end = contentsEnd
+            }
+        }
+        return NSRange(location: start, length: end - start)
+    }
+
     /// Which of the note's `list` blocks (from 0) starts at `location`, nil if none does.
     static func index(ofBlockAt location: Int, tokens: [MarkdownToken]) -> Int? {
         var count = 0
