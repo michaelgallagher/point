@@ -137,6 +137,7 @@ Part of [the plan](../PLAN.md).
 | ⇧⌘F | The note list's search field (was ⌘F) |
 | ⌘B / ⌘I / ⌘U | Bold / italic / highlight |
 | ⌘1 … ⌘6 | Heading level |
+| ⌥⌘0 | Body Text (2 January 2027; was ⌘0) |
 | ⌘K | Link selected text |
 | ⌘L | List |
 | ⌥⌘→ / ⌥⌘← | Indent / outdent. (⌘→ / ⌘← are back to the system default: end and start of line.) |
@@ -145,6 +146,7 @@ Part of [the plan](../PLAN.md).
 | ⌘↑ | Up to the enclosing folder or parent tag |
 | ⌥⌘↑ / ⌥⌘↓ | Move the line up / down (was previous / next note in the list) |
 | ⌘+ / ⌘− | Bigger / smaller note text |
+| ⌘0 | Actual Size: note text back to its usual size, as in most apps (2 January 2027; was Body Text) |
 | ⌘S | Hide or show the sidebar |
 | ⌘T | New tab |
 | ⇧⌘C | Copy Link to Note: a wiki link to the note, to paste in another (30 December 2026, tried by Mike). "Link copied" shows at the bottom of the window for a moment (built, not yet tried by Mike) |

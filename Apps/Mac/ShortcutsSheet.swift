@@ -53,7 +53,7 @@ struct ShortcutsSheet: View {
             (.commands([.showMarkdown]), "Show Markdown"),
             (.commands([.showInvisibles]), "Show invisible characters"),
             (.commands([.readerMode]), "Read a clip, or edit it"),
-            (.commands([.biggerText, .smallerText]), "Bigger, smaller text"),
+            (.commands([.biggerText, .smallerText, .actualSize]), "Bigger, smaller, actual size text"),
             (.commands([.reloadNotes]), "Reload notes"),
             (.commands([.keyboardShortcuts]), "This list"),
         ]),
@@ -98,8 +98,8 @@ struct ShortcutsSheet: View {
         case .commands(let actions):
             let labels = actions.compactMap { shortcuts.label(for: $0) }
             guard !labels.isEmpty else { return nil }
-            // Body text, then headings 1 to 6: "⌘0 … ⌘6".
-            if actions == [.bodyText, .heading1, .heading6], labels.count == 3 { return "\(labels[0]) … \(labels[2])" }
+            // Body text, then headings 1 to 6: "⌥⌘0  ⌘1 … ⌘6".
+            if actions == [.bodyText, .heading1, .heading6], labels.count == 3 { return "\(labels[0])  \(labels[1]) … \(labels[2])" }
             // Tabs 1 to 8, then the last: "⌥⌘1 … ⌥⌘8  ⌥⌘9".
             if actions == [.tab1, .tab8, .lastTab], labels.count == 3 { return "\(labels[0]) … \(labels[1])  \(labels[2])" }
             return labels.joined(separator: "  ")
