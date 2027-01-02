@@ -110,6 +110,18 @@ final class VaultModel: ObservableObject {
     var bookmarkedNotes: [Note] { store.bookmarkedNotes }
     func isBookmarked(_ id: Note.ID) -> Bool { store.isBookmarked(id) }
     func toggleBookmark(_ id: Note.ID) { store.toggleBookmark(id) }
+    /// From the palette, saying so when a bookmark's removed, or added to a note that isn't the
+    /// open one (whose ribbon appears by its title).
+    func toggleBookmarkInPalette(_ id: Note.ID) {
+        let was = isBookmarked(id)
+        toggleBookmark(id)
+        guard isBookmarked(id) != was else { return } // It couldn't be changed, which has been said.
+        if was {
+            store.say("Bookmark removed", symbol: "bookmark.slash")
+        } else if id != selection {
+            store.say("Bookmark added", symbol: "bookmark")
+        }
+    }
     func canMarkRead(_ id: Note.ID) -> Bool { store.canMarkRead(id) }
     func isUnread(_ id: Note.ID) -> Bool { store.isUnread(id) }
     /// Marks a note read if it's unread, and unread if it's read.
@@ -372,8 +384,7 @@ final class VaultModel: ObservableObject {
     func copyLink(to note: Note) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString("[[\(LinkResolver.linkText(for: note))]]", forType: .string)
-        guard store.vaultChangeNotice?.isWarning != true else { return }
-        store.vaultChangeNotice = .init(text: "Link copied", canUndo: false, symbol: "link")
+        store.say("Link copied", symbol: "link")
     }
 
     func showInFinder(_ note: Note) {
@@ -1357,7 +1368,7 @@ final class VaultModel: ObservableObject {
         if EditorSession.editing(id) != nil {
             NotificationCenter.default.post(name: .pointApplyTemplate, object: self, userInfo: ["text": text, "noteID": id])
         } else {
-            store.applyTemplate(text, toClosed: note)
+            if store.applyTemplate(text, toClosed: note) { store.say("Template applied to “\(note.title)”", symbol: "doc.on.doc") }
         }
     }
 

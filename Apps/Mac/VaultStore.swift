@@ -2593,25 +2593,30 @@ final class VaultStore: ObservableObject {
         filesChanged([note.url])
     }
 
-    /// A filled-in template applied to a note that isn't open in an editor, in its file.
-    func applyTemplate(_ rendered: String, toClosed note: Note) {
+    /// A filled-in template applied to a note that isn't open in an editor, in its file. Whether
+    /// it was.
+    func applyTemplate(_ rendered: String, toClosed note: Note) -> Bool {
         guard EditorSession.save(note.url) else {
-            return Self.showProblem("Couldn’t apply the template to “\(note.title)”", detail: "Point couldn’t save the note first.")
+            Self.showProblem("Couldn’t apply the template to “\(note.title)”", detail: "Point couldn’t save the note first.")
+            return false
         }
         do {
             let text = try NoteReader.read(contentsOf: note.url)
             let applied = Templates.applied(rendered, to: text)
-            guard applied != text else { return }
+            guard applied != text else { return false }
             switch try NoteWriter.write(applied, to: note.url, expecting: text, ifChanged: .report) {
             case .saved: break
             default:
-                return Self.showProblem("Couldn’t apply the template to “\(note.title)”",
-                                        detail: "The note changed while Point was writing it. Try again.")
+                Self.showProblem("Couldn’t apply the template to “\(note.title)”",
+                                 detail: "The note changed while Point was writing it. Try again.")
+                return false
             }
         } catch {
-            return Self.showProblem("Couldn’t apply the template to “\(note.title)”", error)
+            Self.showProblem("Couldn’t apply the template to “\(note.title)”", error)
+            return false
         }
         filesChanged([note.url])
+        return true
     }
 
     /// A kind's templates in the templates folder, each with a short label.

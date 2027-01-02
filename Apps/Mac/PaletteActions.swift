@@ -79,11 +79,17 @@ struct PaletteAction {
         actions += [
             PaletteAction(name: "Add Tag…", symbol: "tag", perform: .run { model.tagging = note }),
             PaletteAction(name: model.isBookmarked(id) ? "Remove Bookmark" : "Add Bookmark",
-                          symbol: model.isBookmarked(id) ? "bookmark.slash" : "bookmark", perform: .run { model.toggleBookmark(id) }),
+                          symbol: model.isBookmarked(id) ? "bookmark.slash" : "bookmark", perform: .run { model.toggleBookmarkInPalette(id) }),
         ]
         if model.canMarkRead(id) {
             actions.append(PaletteAction(name: model.isUnread(id) ? "Mark as Read" : "Mark as Unread",
-                                         symbol: model.isUnread(id) ? "circle" : "circle.fill", perform: .run { model.toggleRead(id) }))
+                                         symbol: model.isUnread(id) ? "circle" : "circle.fill", perform: .run {
+                                             let was = model.isUnread(id)
+                                             model.toggleRead(id)
+                                             if id != model.selection, model.isUnread(id) != was {
+                                                 model.store.say(was ? "Marked as read" : "Marked as unread", symbol: was ? "circle" : "circle.fill")
+                                             }
+                                         }))
         }
         actions += [
             PaletteAction(name: "Rename…", symbol: "pencil", perform: .run { model.renaming = note }),
