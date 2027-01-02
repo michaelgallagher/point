@@ -765,6 +765,8 @@ final class VaultStore: ObservableObject {
     /// Undoes the last move to the trash, for the notice's Undo (set by the window that moved
     /// the notes, which puts them back in their tabs).
     var undoTrash: (() -> Void)?
+    /// Puts the last notes moved back in their folders, while the notice of it shows.
+    var undoMove: (() -> Void)?
 
     // MARK: Trash
 
@@ -876,27 +878,47 @@ final class VaultStore: ObservableObject {
         }
     }
 
-    /// Moves a note into a folder ("" is the vault root), keeping links to it working.
-    func move(noteID: Note.ID, toFolder folder: String) {
-        guard let root, let note = notes.first(where: { $0.id == noteID }),
-              FolderTree.folder(of: note.id) != folder, saveBeforeMoving([note], "moved") else { return }
-        let vaultBeforeMove = notes
-        do {
-            let url = try NoteFiles.move(note.url, toFolder: folder.isEmpty ? root : root.appendingPathComponent(folder))
-            EditorSession.release(note.url)
-            let newID = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
-            replace(note, with: newID, url: url)
-            NotificationCenter.default.post(name: .pointSaveNow, object: self)
-            Task.detached(priority: .userInitiated) {
-                let result = LinkUpdater.updateLinks(afterMoving: note, to: newID, notes: vaultBeforeMove, root: root)
-                await Self.report(result, for: note.title)
-                await self.announce(result.updatedNotes.filter { $0 != newID }, to: note.title)
+    /// Moves notes, each into a folder ("" is the vault root), keeping links to them working.
+    /// Returns what moved, by its old ID and its new one.
+    @discardableResult
+    func move(_ moves: [(id: Note.ID, folder: String)]) -> [(old: Note.ID, new: Note.ID)] {
+        guard let root else { return [] }
+        var done: [LinkUpdater.Move] = []
+        for (id, folder) in moves {
+            guard let note = notes.first(where: { $0.id == id }), FolderTree.folder(of: note.id) != folder,
+                  saveBeforeMoving([note], "moved") else { continue }
+            let vaultBeforeMove = notes
+            do {
+                let url = try NoteFiles.move(note.url, toFolder: folder.isEmpty ? root : root.appendingPathComponent(folder))
+                EditorSession.release(note.url)
+                let newID = folder.isEmpty ? url.lastPathComponent : folder + "/" + url.lastPathComponent
+                replace(note, with: newID, url: url)
+                done.append(.init(note: note, newID: newID, before: vaultBeforeMove))
+            } catch {
+                Self.showProblem("Couldn’t move “\(note.title)”", error)
             }
-            Task { await reload() }
-        } catch {
-            Self.showProblem("Couldn’t move “\(note.title)”", error)
         }
+        guard !done.isEmpty else { return [] }
+        NotificationCenter.default.post(name: .pointSaveNow, object: self)
+        let title = done.count == 1 ? done[0].note.title : "\(done.count) notes", moved = Set(done.map(\.newID)), all = done
+        // After any move's before it: a move put back while its links were still being changed
+        // could otherwise be left with some leading to where it had been.
+        let earlier = linkUpdates
+        linkUpdates = Task.detached(priority: .userInitiated) {
+            await earlier?.value
+            let result = LinkUpdater.updateLinks(afterMoving: all, root: root)
+            // (Not waited for: it's an alert, and another move's links needn't wait for its answer.)
+            Task { @MainActor in
+                self.announce(result.updatedNotes.filter { !moved.contains($0) }, to: title)
+                Self.report(result, for: title)
+            }
+        }
+        Task { await reload() }
+        return done.map { ($0.note.id, $0.newID) }
     }
+
+    /// The links being updated after the last move.
+    private var linkUpdates: Task<Void, Never>?
 
     /// Whether `url`, its links followed, is inside `root` (or is `root`, if allowed).
     static func isInside(_ url: URL, _ root: URL, allowingRoot: Bool) -> Bool {
@@ -1072,10 +1094,19 @@ final class VaultStore: ObservableObject {
         var undoesTrash = false
         /// Its Undo puts back the topic tree (`undoTopicChange`).
         var undoesTopics = false
+        /// Its Undo puts back notes moved to a folder (`undoMove`).
+        var undoesMove = false
         /// Still under way (clipping a page): shown with a spinner until replaced.
         var isWorking = false
         /// Shown longer, to be read (a note changed on two devices).
         var isWarning = false
+    }
+
+    /// Says something was done that can't be seen where it was done from, for a moment (but not
+    /// over a warning, which is there to be read).
+    func say(_ text: String, symbol: String) {
+        guard vaultChangeNotice?.isWarning != true else { return }
+        vaultChangeNotice = .init(text: text, canUndo: false, symbol: symbol)
     }
 
     /// Renames a property, a value or a tag in every note that has it, as one change that can

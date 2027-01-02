@@ -113,7 +113,8 @@ struct ContentView: View {
             if let notice = store.vaultChangeNotice {
                 VaultChangeNoticeView(notice: notice)
                     .id(notice.id)
-                    .padding(.bottom, 20)
+                    // Above the links updated, if a move changed some.
+                    .padding(.bottom, store.linkUpdate == nil ? 20 : 62)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -1242,6 +1243,11 @@ private struct VaultChangeNoticeView: View {
                     .buttonStyle(.link)
             } else if notice.undoesTopics, notice.canUndo {
                 Button("Undo") { store.undoTopicChange() }
+            } else if notice.undoesMove, notice.canUndo {
+                if let undo = store.undoMove {
+                    Button("Undo") { undo() }
+                        .buttonStyle(.link)
+                }
                     .buttonStyle(.link)
             } else if !notice.undoesTrash, notice.canUndo, store.lastVaultChange != nil {
                 Button("Undo") { store.undoLastVaultChange() }

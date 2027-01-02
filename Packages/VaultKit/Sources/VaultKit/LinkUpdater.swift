@@ -183,10 +183,45 @@ public enum LinkUpdater {
 
     // MARK: Moving notes
 
+    /// A note moved to another folder: the note as it was, its new ID, and the vault as it was
+    /// just before.
+    public struct Move: Sendable {
+        public let note: Note
+        public let newID: String
+        public let before: [Note]
+
+        public init(note: Note, newID: String, before: [Note]) {
+            (self.note, self.newID, self.before) = (note, newID, before)
+        }
+    }
+
+    /// Updates links after several notes moved, one after another. By the time links to the
+    /// first are updated the others have moved too, so they're read where they are now: read
+    /// where they were, they couldn't be, and their links were left as they were.
+    public static func updateLinks(afterMoving moves: [Move], root: URL) -> Result {
+        var result = Result()
+        for (index, move) in moves.enumerated() {
+            var urls: [String: URL] = [:]
+            for later in moves[(index + 1)...] { urls[later.note.id] = root.appendingPathComponent(later.newID) }
+            let notes = urls.isEmpty ? move.before : move.before.map { note in
+                guard let url = urls[note.id] else { return note }
+                return Note(id: note.id, url: url, title: note.title, modified: note.modified, created: note.created, isDownloaded: note.isDownloaded)
+            }
+            // A note changed before its own move is known by its new ID.
+            let renamed = Dictionary(moves[(index + 1)...].map { ($0.note.id, $0.newID) }, uniquingKeysWith: { _, last in last })
+            func now(_ ids: [String]) -> [String] { ids.map { renamed[$0] ?? $0 } }
+            let one = updateLinks(afterMoving: move.note, to: move.newID, notes: notes, root: root, movingNext: Set(urls.keys))
+            for id in now(one.updatedNotes) where !result.updatedNotes.contains(id) { result.updatedNotes.append(id) }
+            for id in now(one.skippedNotes) where !result.skippedNotes.contains(id) { result.skippedNotes.append(id) }
+            for id in now(one.unreadNotes) where !result.unreadNotes.contains(id) { result.unreadNotes.append(id) }
+        }
+        return result
+    }
+
     /// Updates links after `moved` (identified by its old ID) moves to `newID`: links in other
     /// notes that spell out a path, and the moved note's own relative links. `notes` is the
     /// vault as it was before the move; `root` is the vault folder.
-    public static func updateLinks(afterMoving moved: Note, to newID: String, notes: [Note], root: URL) -> Result {
+    public static func updateLinks(afterMoving moved: Note, to newID: String, notes: [Note], root: URL, movingNext: Set<String> = []) -> Result {
         let resolver = LinkResolver(notes: notes)
         var result = Result()
         let needle = moved.name.lowercased()
@@ -203,7 +238,7 @@ public enum LinkUpdater {
         }
         let movedURL = root.appendingPathComponent(newID)
         if let text = try? NoteReader.read(contentsOf: movedURL),
-           let rewritten = rewriteOwnLinks(text, from: moved.id, to: newID, root: root) {
+           let rewritten = rewriteOwnLinks(text, from: moved.id, to: newID, root: root, movingNext: movingNext) {
             switch try? NoteWriter.write(rewritten, to: movedURL, expecting: text, ifChanged: .report, keepingDate: true) {
             case .saved?: result.updatedNotes.append(newID)
             default: result.skippedNotes.append(newID)
@@ -249,7 +284,9 @@ public enum LinkUpdater {
 
     /// The moved note's own relative links (to images, or other files by path), recalculated
     /// from its new folder. Only links that pointed at a file that exists are changed.
-    public static func rewriteOwnLinks(_ text: String, from oldID: String, to newID: String, root: URL) -> String? {
+    /// (`movingNext`: notes that have moved since, whose own turn is next. They count as where
+    /// they were, so a link to one is right when its turn comes.)
+    public static func rewriteOwnLinks(_ text: String, from oldID: String, to newID: String, root: URL, movingNext: Set<String> = []) -> String? {
         let ns = text as NSString
         let oldFolder = LinkResolver.folder(of: oldID), newFolder = LinkResolver.folder(of: newID)
         guard oldFolder != newFolder else { return nil }
@@ -268,7 +305,7 @@ public enum LinkUpdater {
             let fragment = fragmentIndex.map { String(decoded[$0...]) } ?? ""
             let target = LinkResolver.normalise(oldFolder.isEmpty ? path : oldFolder + "/" + path)
             // Leave links that didn't point at a real file this way (Obsidian may resolve them by name).
-            guard FileManager.default.fileExists(atPath: root.appendingPathComponent(target).path) else { continue }
+            guard movingNext.contains(target) || FileManager.default.fileExists(atPath: root.appendingPathComponent(target).path) else { continue }
             let range = ns.range(of: destination, options: [], range: token.range)
             guard range.location != NSNotFound else { continue }
             let bracketed = range.location > 0 && ns.character(at: range.location - 1) == 60 // "<"

@@ -64,6 +64,65 @@ struct MoveFileTests {
                 == "![photo](../../Assets/photo.png) [web](https://a.com) [missing](nowhere.md) [[Other]]")
     }
 
+    /// Moved together, then put back: links between them, and to them, work in the new folder,
+    /// and every note is as it was once they're back.
+    @Test func severalNotesMovedTogetherKeepTheirLinksAndGoBack() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Move-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = [
+            "X/Apple.md": "[[Y/Pear]] and [pear](../Y/Pear.md)",
+            "Y/Pear.md": "[[X/Apple]] and [apple](../X/Apple.md)",
+            "Index.md": "[[X/Apple]], [[Y/Pear|the pear]], [apple](X/Apple.md) and [[Apple]]",
+        ]
+        for (path, text) in files {
+            let url = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+        func text(_ path: String) throws -> String { try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8) }
+        /// Every file is moved before any link is updated, as in the app.
+        func move(_ moves: [(id: String, folder: String)]) throws -> LinkUpdater.Result {
+            var done: [LinkUpdater.Move] = []
+            for (id, folder) in moves {
+                let before = try VaultScanner.scan(root)
+                let note = try #require(before.first { $0.id == id })
+                let url = try NoteFiles.move(note.url, toFolder: root.appendingPathComponent(folder))
+                done.append(.init(note: note, newID: folder + "/" + url.lastPathComponent, before: before))
+            }
+            return LinkUpdater.updateLinks(afterMoving: done, root: root)
+        }
+
+        let result = try move([("X/Apple.md", "Z"), ("Y/Pear.md", "Z")])
+        #expect(result.unreadNotes.isEmpty)
+        #expect(result.skippedNotes.isEmpty)
+        #expect(try text("Z/Apple.md") == "[[Z/Pear]] and [pear](Pear.md)")
+        #expect(try text("Z/Pear.md") == "[[Z/Apple]] and [apple](Apple.md)")
+        #expect(try text("Index.md") == "[[Z/Apple]], [[Z/Pear|the pear]], [apple](Z/Apple.md) and [[Apple]]")
+
+        #expect(try move([("Z/Apple.md", "X"), ("Z/Pear.md", "Y")]).unreadNotes.isEmpty)
+        for (path, was) in files { #expect(try text(path) == was) }
+    }
+
+    /// Updated one note at a time once both have moved, as the app did, the second couldn't be
+    /// read where it was.
+    @Test func aNoteMovedSinceIsReadWhereItIsNow() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Move-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("X"), withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: root.appendingPathComponent("X/A.md"))
+        try Data("[[X/A]]".utf8).write(to: root.appendingPathComponent("X/B.md"))
+        let before = try VaultScanner.scan(root)
+        let a = try #require(before.first { $0.id == "X/A.md" }), b = try #require(before.first { $0.id == "X/B.md" })
+        _ = try NoteFiles.move(a.url, toFolder: root.appendingPathComponent("Z"))
+        let between = try VaultScanner.scan(root)
+        _ = try NoteFiles.move(b.url, toFolder: root.appendingPathComponent("Z"))
+        #expect(LinkUpdater.updateLinks(afterMoving: a, to: "Z/A.md", notes: before, root: root).unreadNotes == ["X/B.md"])
+        let result = LinkUpdater.updateLinks(afterMoving: [.init(note: a, newID: "Z/A.md", before: before), .init(note: b, newID: "Z/B.md", before: between)], root: root)
+        #expect(result.updatedNotes == ["Z/B.md"])
+        #expect(result.unreadNotes.isEmpty)
+        #expect(try String(contentsOf: root.appendingPathComponent("Z/B.md"), encoding: .utf8) == "[[Z/A]]")
+    }
+
     @Test func moveNeverOverwrites() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Move-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

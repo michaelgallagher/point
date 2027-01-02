@@ -120,7 +120,37 @@ final class VaultModel: ObservableObject {
     func rename(_ note: Note, to title: String) {
         if store.unwrittenPage(of: note.id) != nil { rename(unwritten: note, to: title) } else { store.rename(note, to: title) }
     }
-    func move(noteID: Note.ID, toFolder folder: String) { store.move(noteID: noteID, toFolder: folder) }
+    func move(noteID: Note.ID, toFolder folder: String) { move([noteID], toFolder: folder) }
+
+    /// Moves notes to a folder, and says so with Undo for a moment: they leave the list, and
+    /// where they went may not be in view.
+    private func move(_ ids: [Note.ID], toFolder folder: String) {
+        let moved = store.move(ids.map { ($0, folder) })
+        guard !moved.isEmpty else { return }
+        store.undoMove = { [weak self] in self?.putBack(moved) }
+        guard store.vaultChangeNotice?.isWarning != true else { return }
+        let place = folder.isEmpty ? "Inbox" : (folder as NSString).lastPathComponent
+        // A note that had to take another name there, as its own was taken, wouldn't be as it
+        // was if it only went back.
+        let keptNames = moved.allSatisfy { ($0.old as NSString).lastPathComponent == ($0.new as NSString).lastPathComponent }
+        store.vaultChangeNotice = .init(text: moved.count == 1 ? "Moved to \(place)" : "Moved \(moved.count) notes to \(place)",
+                                        canUndo: keptNames, symbol: "folder", undoesMove: true)
+    }
+
+    /// Puts moved notes back in the folders they came from, unless a note there has taken one's
+    /// name since: then none go.
+    private func putBack(_ moved: [(old: Note.ID, new: Note.ID)]) {
+        store.undoMove = nil
+        if store.vaultChangeNotice?.undoesMove == true { store.vaultChangeNotice = nil }
+        guard let root = store.root, moved.allSatisfy({ note($0.new) != nil }) else {
+            return store.say("Not moved back: the notes have changed since", symbol: "folder")
+        }
+        guard !moved.contains(where: { FileManager.default.fileExists(atPath: root.appendingPathComponent($0.old).path) }) else {
+            return store.say("Not moved back: another note has its name there now", symbol: "folder")
+        }
+        let back = store.move(moved.map { ($0.new, FolderTree.folder(of: $0.old)) })
+        if back.count == moved.count { store.say("Moved back", symbol: "folder") }
+    }
     func moveFolder(_ path: String, into parent: String) { store.moveFolder(path, into: parent) }
     func renameFolder(_ path: String, to name: String) { store.renameFolder(path, to: name) }
     var trashedNotes: [VaultTrash.Item] { store.trashedNotes }
@@ -306,7 +336,7 @@ final class VaultModel: ObservableObject {
     }
 
     func move(_ notes: [Note], toFolder folder: String) {
-        for note in notes { move(noteID: note.id, toFolder: folder) }
+        move(notes.map(\.id), toFolder: folder)
         listSelection = []
     }
 
