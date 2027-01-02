@@ -84,7 +84,7 @@ async function pack(html) {
   }
 }
 
-// The key Point gave the clipper (Point › Settings › Notes, pasted into the clipper's options),
+// The key Point gave the clipper (Point › Settings › Clipper, pasted into the clipper's options),
 // sent with each clip to show it's from the clipper: Point asks about a clip without it, as any
 // page or app could have sent it, and reads the page itself.
 async function clipperKey() {
