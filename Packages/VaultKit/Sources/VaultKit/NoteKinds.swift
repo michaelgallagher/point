@@ -192,7 +192,7 @@ public struct NoteKinds: Sendable, Equatable {
 
     /// The note with `property` set to `date` (`2026-11-19`), as read that day, unless it says
     /// it's read already: filled in where it's empty or `false` (as a template leaves it), or
-    /// added at the end of the properties. The rest of the file stays exactly as it was.
+    /// added at the end of the properties (but before `updated`). The rest of the file stays exactly as it was.
     public static func markingRead(_ text: String, property: String, on date: String) -> String {
         let edit: (NSRange, String)
         if let frontmatter = Frontmatter.parse(text) {

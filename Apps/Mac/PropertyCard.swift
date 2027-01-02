@@ -52,6 +52,21 @@ struct PropertyCard: View {
         return Row(id: key.lowercased(), property: .missing(key, isList: type.isList), type: type, kind: model.store.pointTypes.definition(forKey: key))
     }
 
+    /// The card's rows, with one for each property the note lacks where it'll be written.
+    private func rows(_ card: PropertyChips.Card, adding extra: [String], to frontmatter: Frontmatter, order: [String],
+                      isType: (String) -> Bool) -> [Row] {
+        var rows = card.rows.map(row)
+        // Last first, so those that go in the same place keep their order.
+        for key in extra.reversed() where !isType(key) {
+            let place = PropertyChips.place(for: key, in: frontmatter, order: order) ?? frontmatter.properties.count
+            // After the nearest before it that has a row; the type is always first.
+            let before = frontmatter.properties[..<place].reversed().lazy
+                .compactMap { property in rows.firstIndex { $0.id == Self.id(of: property) } }.first
+            rows.insert(missing(key), at: before.map { $0 + 1 } ?? (rows.first.map { isType($0.property.key) } == true ? 1 : 0))
+        }
+        return extra.filter(isType).map(missing) + rows
+    }
+
     var body: some View {
         let store = model.store
         let card = PropertyChips.Card(frontmatter, title: session.note.title, typeKey: store.kinds.property)
@@ -66,7 +81,7 @@ struct PropertyCard: View {
                 if !present.contains(key.lowercased()), !keys.contains(where: { $0.lowercased() == key.lowercased() }) { keys.append(key) }
             }
         let isType = { (key: String) in key.lowercased() == store.kinds.property.lowercased() }
-        let rows = extra.filter(isType).map(missing) + card.rows.map(row) + extra.filter { !isType($0) }.map(missing) + card.dates.map(row)
+        let rows = rows(card, adding: extra, to: frontmatter, order: order, isType: isType)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 rowView(row, among: rows, order: order, isRead: row.id == readKey, offered: row.id == PropertyChips.tagsKey ? offered : [],

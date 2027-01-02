@@ -2057,13 +2057,13 @@ final class NoteSession: NSObject, ObservableObject, UITextViewDelegate {
         showPropertyCount()
     }
 
-    /// The properties to show, as on the Mac: all but its `title:` (that's
+    /// The properties to show, as on the Mac and in its order: all but its `title:` (that's
     /// the title above them), and a list's own keys (shown as the list, under them) but its picked notes.
     var shownProperties: [Frontmatter.Property] {
         guard let frontmatter else { return [] }
         let isTitled = NoteNames.title(in: frontmatter) != nil
         let isList = ListDefinition(frontmatter: frontmatter) != nil
-        return frontmatter.properties.filter { property in
+        return PropertyChips.inOrder(frontmatter.properties, typeKey: store.kinds.property).filter { property in
             !(isTitled && property.key.lowercased() == "title") && !(isList && ListDefinition.isShownAsList(property.key))
         }
     }
