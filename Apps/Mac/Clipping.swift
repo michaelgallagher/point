@@ -31,7 +31,7 @@ final class ClipInbox {
 /// The key the Chrome clipper sends with each request (`key=` in `point://clip`), to show it's
 /// the clipper's: any page or app can open a `point://clip` address, and one without the key
 /// is asked about, and read from its address alone. Made at random the first time it's
-/// needed, and shown in Settings › Notes to give to the clipper.
+/// needed, and shown in Settings › Clipper to give to the clipper.
 enum ClipperKey {
     private static let defaultsKey = "clipperKey"
 
@@ -147,7 +147,7 @@ extension VaultStore {
         alert.messageText = "Clip a page from \(host)?"
         alert.informativeText = "A link asked Point to clip \(request.url.absoluteString). "
             + "It didn’t come from the Point clipper in Chrome, so Point will read the page itself, without your sign-ins.\n\n"
-            + "To clip from Chrome without this question, give the clipper its key, from Settings › Notes."
+            + "To clip from Chrome without this question, give the clipper its key, from Settings › Clipper."
         alert.addButton(withTitle: "Clip")
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn

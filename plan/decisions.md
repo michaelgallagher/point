@@ -65,6 +65,7 @@ Part of [the plan](../PLAN.md).
   - **Links in properties:** typing `[[` in a text or list property suggests notes by title, as chips under the field, as tags are suggested. Click one, or Tab for the first, to finish the link (29 October 2026).
 - **Headings:** H1 26pt bold. H2 18pt semibold. H3 body size, bold. H4 body size, italic, not bold. H5 and H6 match H4.
 - **Links:** wikilinks look as they do now. Web links get a small `arrow.up.right.circle` symbol after them, so the two are easy to tell apart. The symbol takes up space in the line, which slightly changes how text flows.
+- **Dark mode on the Mac** is darker than the system's grey and slightly blue (2 January 2027, chosen by Mike from sketches): the page `#14171C`, the sidebar `#1B1F26`, and what floats over the page `#1E232B` (`Surfaces.swift`). Light mode, Settings and the iPhone keep the system's colours.
 - **Tags:** shown as pills in a warm grey, in the text and the properties, as blue is for links and filters in use (27 December 2026; they were tinted with the highlight colour). A tag in the text can come straight after an opening parenthesis, `(#garden)`, as well as after a space, and on the Mac tags have no spelling marks (31 December 2026).
 - **What tags mean** (24 December 2026; the two were one set before): a tag in the `tags` property says what the note is about; one in the text says that it comes up. A tag's page lists them apart. Tags added with a command go in the property.
 - **Pasting links:** pasting a URL over selected text makes that text a link.
@@ -86,6 +87,8 @@ Part of [the plan](../PLAN.md).
 - **Moving notes:** drag a note onto a folder, or use "Move to Folder…". Links that spell out a path are updated, and so are the moved note's own relative links.
 - **Renaming and moving folders** (renaming built 29 December 2026, for Mike to try): Rename Folder… is in a folder's right-click menu and the palette on the Mac, and in the folder page's menu on the iPhone. Whatever names the folder by path follows, for a move too (which left links and settings as they were before): links, lists, saved filters, pins, bookmarks, kinds, the People folder, where trashed notes go back to, and Obsidian's daily notes, templates and attachments folders. Links by name alone are left. A name that's taken is refused, never merged (`FolderMove`, `NoteFiles.renameFolder`).
 
+- **Room for arrows** (1 January 2027; built, for Mike to try): places leave room for an unfolding arrow only if one of them has one. When the first appears, or the last goes, the rows slide over.
+
 ## Note list
 
 - **Rows:** the filename is the main thing. No preview line.
@@ -105,7 +108,9 @@ Part of [the plan](../PLAN.md).
 - **Search:** handles typos and partial words, word forms (run, running, ran), filters by tag, date and links without a query language, and, later, meaning (semantic search, in M5).
 - **Connections:** backlinks, unlinked mentions (one click to link), a related-notes panel, and tag suggestions. No graph view.
 
-## AI (on-device only)
+## AI (on-device, unless asked for)
+
+*Changed 1 January 2027: it was on-device only. Point may use Claude when Mike asks it to, for one task at a time (running the weekly review, say). Anything Point does by itself stays on the device. Nothing that uses Claude is built yet. To work out first: how the released app, which is sandboxed, starts it. A snapshot of the vault is taken before it runs, and it only adds notes unless an edit is approved.*
 
 *Built so far: summaries of an earlier note, on the Mac, for "Last time". Related notes and tag suggestions work too, but by shared words, tags and people, not embeddings. The rest is for [M5](milestones.md).*
 

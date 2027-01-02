@@ -1,4 +1,5 @@
 import Combine
+import EditorKit
 import IndexKit
 import SwiftUI
 import VaultKit
@@ -465,7 +466,7 @@ private struct MarginBox: View {
         .scrollDisabled(contentHeight <= room)
         .scrollIndicators(contentHeight <= room ? .never : .automatic)
         .frame(width: width, height: min(max(contentHeight.rounded(.up), 1), room))
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(nsColor: .pointPanel)))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1), lineWidth: 0.5))
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(alignment: .topTrailing) {

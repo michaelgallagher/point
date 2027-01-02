@@ -351,7 +351,7 @@ final class TableDragGhostView: NSView {
             shadow.shadowBlurRadius = 8
             shadow.shadowOffset = NSSize(width: 0, height: -2)
             shadow.set()
-            NSColor.textBackgroundColor.setFill()
+            NSColor.pointPage.setFill()
             NSBezierPath(roundedRect: frame, xRadius: 4, yRadius: 4).fill()
         }
         image.draw(in: frame, from: .zero, operation: .sourceOver, fraction: 0.9, respectFlipped: true, hints: nil)

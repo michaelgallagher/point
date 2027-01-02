@@ -172,6 +172,7 @@ extension VaultModel {
         items.append(BlockMenuItem("Copy All Tags as Markdown") {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(self.store.topicTree.markdown, forType: .string)
+            self.store.say("Tags copied", symbol: "tag")
         })
         return items
     }

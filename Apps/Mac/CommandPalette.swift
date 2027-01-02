@@ -812,7 +812,7 @@ private struct PaletteChrome: ViewModifier {
             // As wide as it may be, within a narrow window or side.
             content
                 .frame(maxWidth: maxWidth)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
+                .background(Color(nsColor: .pointPanel), in: RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous).strokeBorder(Color.primary.opacity(0.1)) }
                 // One shadow for the whole panel, not one per row.
@@ -1100,7 +1100,7 @@ struct PaletteCommand {
                 PaletteCommand(name: "Add Property…", shortcut: nil) { NotificationCenter.default.post(name: .pointAddProperty, object: model) },
                 PaletteCommand(name: "Rename Note…", shortcut: nil) { model.renaming = note },
                 PaletteCommand(name: "Add Tag…", shortcut: nil) { model.tagging = note },
-                PaletteCommand(name: model.isBookmarked(note.id) ? "Remove Bookmark" : "Add Bookmark", shortcut: nil, learnedAs: "bookmark") { model.toggleBookmark(note.id) },
+                PaletteCommand(name: model.isBookmarked(note.id) ? "Remove Bookmark" : "Add Bookmark", shortcut: nil, learnedAs: "bookmark") { model.toggleBookmarkInPalette(note.id) },
                 PaletteCommand(name: "Earlier Versions…", shortcut: nil, symbol: "clock.arrow.circlepath") { model.showVersions(of: note) },
                 PaletteCommand(name: "Copy Link to Note", shortcut: ShortcutStore.shared.label(for: .copyLink), symbol: "link") { model.copyLink(to: note) },
                 PaletteCommand(name: "Show in Finder", shortcut: ShortcutStore.shared.label(for: .showInFinder)) { model.showInFinder(note) },

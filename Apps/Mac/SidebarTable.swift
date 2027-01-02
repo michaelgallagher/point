@@ -568,7 +568,7 @@ struct SidebarTable: NSViewRepresentable {
         // and the lists with a filter field down beneath that, softly blurred.
         let scrollView = BarEdgeScrollView()
         // On the sidebar's material, the blur alone; on the page's colour, washed with it.
-        scrollView.footWash = content == .notes ? .textBackgroundColor : nil
+        scrollView.footWash = content == .notes ? .pointPage : nil
         // The tree scrolls up under the window buttons too, softly blurred.
         scrollView.softTop = content == .places
         scrollView.automaticallyAdjustsContentInsets = false
@@ -736,7 +736,7 @@ struct SidebarTable: NSViewRepresentable {
             let width = table.bounds.width - SidebarTableView.rowInset * 2, inputs = shownCellInputs ?? CellInputs(collapsed: [], expanded: [])
             let view = VStack(spacing: 0) {
                 ForEach(0..<min(count, rows.count), id: \.self) { row in
-                    SidebarRowView(row: self.rows[row], model: self.model, collapsed: inputs.collapsed, expanded: inputs.expanded, wrapsTitles: self.wrapsTitles,
+                    SidebarRowView(row: self.rows[row], model: self.model, collapsed: inputs.collapsed, expanded: inputs.expanded, hasArrows: inputs.hasArrows, wrapsTitles: self.wrapsTitles,
                                    rowWidth: width, dividesAbove: self.dividesAbove(row), showsDays: self.showsDays,
                                    showsLetters: self.showsLetters, isMarkedBookmarked: self.isMarkedBookmarked(row), isAfterBand: self.isAfterBand(row))
                         .frame(width: width, height: table.rect(ofRow: row).height)
@@ -744,7 +744,7 @@ struct SidebarTable: NSViewRepresentable {
                 }
             }
             .padding(12)
-            .background(isDark ? Color(white: 0.12) : .white)
+            .background(Color(nsColor: .pointPage))
             .environment(\.colorScheme, isDark ? .dark : .light)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2
@@ -766,12 +766,17 @@ struct SidebarTable: NSViewRepresentable {
             watchFocus(in: table.window)
             today = Calendar.current.startOfDay(for: Date())
             // Read once (each is worked out from a saved string), for the rows and their cells.
-            let cellInputs = CellInputs(collapsed: parent.collapsed, expanded: parent.expanded, showsLetters: parent.content != .places && model.showsPeopleLetters)
+            var cellInputs = CellInputs(collapsed: parent.collapsed, expanded: parent.expanded, showsLetters: parent.content != .places && model.showsPeopleLetters)
+            let newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
+            cellInputs.hasArrows = newRows.contains {
+                guard case .place(let place, let depth, let inTree) = $0 else { return false }
+                return depth > 0 || hasArrow(place, inTree: inTree)
+            }
+            let arrowsChanged = shownCellInputs != nil && cellInputs.hasArrows != shownCellInputs?.hasArrows
             let cellsChanged = cellInputs != shownCellInputs, lettersChanged = cellInputs.showsLetters != showsLetters
             // The letters down the side of People are in the scroll bar's place.
             if lettersChanged { table.enclosingScrollView?.hasVerticalScroller = !cellInputs.showsLetters }
             shownCellInputs = cellInputs
-            let newRows = model.sidebarRows(collapsed: cellInputs.collapsed, expanded: cellInputs.expanded, content: parent.content)
             // How many notes show is in the column's top bar, under its name.
             if parent.content == .notes {
                 let count = newRows.count { if case .note = $0 { true } else if case .trashed = $0 { true } else { false } }
@@ -791,9 +796,19 @@ struct SidebarTable: NSViewRepresentable {
             // The tree doesn't move with the place it shows.
             let place = parent.content == .places ? SidebarPlace.allNotes : model.place
             let placeChanged = shownPlace != nil && shownPlace != place
+            // The first folder in a folder, or the last one gone: the rows make room for arrows,
+            // or close it up. Each row in view is shown again in the cell it has, so it slides;
+            // made again, as below, it might get another's cell, and would jump.
+            let slides = arrowsChanged && animated && !placeChanged && parent.content == .places
             // What the rows' heights come from: if none of it has changed, nor have they.
             let heightInputs = heightInputs(for: table)
             defer { shownHeightInputs = heightInputs }
+            if slides, newRows == rows {
+                shownPlace = place
+                syncSelection()
+                reshow(in: table)
+                return
+            }
             if !placeChanged, newRows == rows, heightInputs == shownHeightInputs {
                 // Same rows, made from the same notes: only the selection, or how sections and
                 // folders are folded, can have changed. Each row watches the model, so it
@@ -812,7 +827,7 @@ struct SidebarTable: NSViewRepresentable {
                 }
                 return
             }
-            if !placeChanged, cellsChanged, !lettersChanged, heightInputs == shownHeightInputs,
+            if !placeChanged, cellsChanged, !lettersChanged, heightInputs == shownHeightInputs || slides,
                let folding = Self.foldingChange(from: rows, to: newRows) {
                 // A section or folder folded or unfolded: its rows slide in or out below it,
                 // rather than the whole list being made again at once.
@@ -832,7 +847,11 @@ struct SidebarTable: NSViewRepresentable {
                 }
                 // The row folded or unfolded, for its arrow.
                 let above = (folding.range.lowerBound - 1)
-                if rows.indices.contains(above) { table.reloadData(forRowIndexes: [above], columnIndexes: [0]) }
+                if slides {
+                    reshow(in: table)
+                } else if rows.indices.contains(above) {
+                    table.reloadData(forRowIndexes: [above], columnIndexes: [0])
+                }
                 shownPlace = place
                 syncSelection()
                 return
@@ -1209,6 +1228,8 @@ struct SidebarTable: NSViewRepresentable {
             let collapsed: Set<SidebarSection>
             let expanded: Set<String>
             var showsLetters = false
+            /// Whether the places leave room for arrows (`SidebarRowView.hasArrows`).
+            var hasArrows = false
         }
         private var shownCellInputs: CellInputs?
         /// The start of today, looked up once an update rather than for every row.
@@ -1304,12 +1325,24 @@ struct SidebarTable: NSViewRepresentable {
             let cell = tableView.makeView(withIdentifier: identifier, owner: nil) as? HostingCell ?? HostingCell()
             cell.identifier = identifier
             cell.alphaValue = 1 // Hidden, if it was a heading held at the top.
-            let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
-            cell.show(SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded,
-                                     wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
-                                     dividesAbove: dividesAbove(row), showsDays: showsDays, showsLetters: showsLetters,
-                                     isMarkedBookmarked: isMarkedBookmarked(row), isAfterBand: isAfterBand(row)))
+            cell.show(rowView(row, in: tableView))
             return cell
+        }
+
+        private func rowView(_ row: Int, in tableView: NSTableView) -> SidebarRowView {
+            let inputs = shownCellInputs ?? CellInputs(collapsed: parent.collapsed, expanded: parent.expanded)
+            return SidebarRowView(row: rows[row], model: model, collapsed: inputs.collapsed, expanded: inputs.expanded, hasArrows: inputs.hasArrows,
+                                  wrapsTitles: wrapsTitles, rowWidth: tableView.bounds.width - SidebarTableView.rowInset * 2,
+                                  dividesAbove: dividesAbove(row), showsDays: showsDays, showsLetters: showsLetters,
+                                  isMarkedBookmarked: isMarkedBookmarked(row), isAfterBand: isAfterBand(row))
+        }
+
+        /// Shows every row there's a cell for again, in that cell, so what moves in it can slide.
+        private func reshow(in table: NSTableView) {
+            table.enumerateAvailableRowViews { rowView, row in
+                guard self.rows.indices.contains(row), let cell = rowView.view(atColumn: 0) as? HostingCell else { return }
+                cell.show(self.rowView(row, in: table), sliding: true)
+            }
         }
 
         /// Whether a date's label has a line above it, to part its notes from the group before:
@@ -1485,7 +1518,7 @@ struct SidebarTable: NSViewRepresentable {
             guard let location = location ?? (table as? SidebarTableView)?.pressLocation ?? NSApp.currentEvent?.locationInWindow,
                   let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) else { return false }
             let x = cell.convert(location, from: nil).x
-            return x >= SidebarRowView.arrowStart(depth: depth) - 6 && x < SidebarRowView.placeStart(depth: depth)
+            return shownCellInputs?.hasArrows == true && x >= SidebarRowView.arrowStart(depth: depth) - 6 && x < SidebarRowView.placeStart(depth: depth)
         }
 
         /// The same for a tag's arrow, before its name.
@@ -2023,13 +2056,17 @@ final class HostingCell: NSTableCellView {
         show(view)
     }
 
-    func show(_ view: SidebarRowView) {
+    func show(_ view: SidebarRowView, sliding: Bool = false) {
         self.view = view
         var view = view
         view.isEmphasized = isEmphasized
         shownEmphasized = view.isEmphasized
         if let hosting {
-            hosting.rootView = view
+            if sliding, !Motion.isReduced {
+                withAnimation(.easeInOut(duration: 0.25)) { hosting.rootView = view }
+            } else {
+                hosting.rootView = view
+            }
         } else {
             let hosting = PassthroughHostingView(rootView: view)
             // Fill the row, whatever its height: without this the hosting view pins itself to
@@ -2058,6 +2095,8 @@ struct SidebarRowView: View {
     let collapsed: Set<SidebarSection>
     /// Folders unfolded to show their subfolders.
     var expanded: Set<String> = []
+    /// Whether any place in the list has an arrow: if none has, they don't leave room for one.
+    var hasArrows = false
     /// Notes' titles on as many lines as they take.
     var wrapsTitles = false
     /// How wide the row is, which a wrapped title's lines are broken to fit, exactly as its
@@ -2086,10 +2125,12 @@ struct SidebarRowView: View {
         return density == .compact ? (depth == 0 ? 27 : 23) : depth == 0 ? 32 : depth == 1 ? 27 : 25
     }
     /// Where a folder's or tag's unfold arrow is, indented by depth: under its parent's icon,
-    /// as in Finder. Every place's row leaves room for one, so icons line up.
+    /// as in Finder. Every place's row leaves room for one, so icons line up, unless none has one.
     static func arrowStart(depth: Int) -> CGFloat { 2 + CGFloat(depth) * (arrowWidth + arrowGap) }
     /// Where a folder's or tag's icon starts, after the room for its arrow.
     static func placeStart(depth: Int) -> CGFloat { arrowStart(depth: depth) + arrowWidth + arrowGap }
+    /// Where the icons start in a list with no arrows.
+    static let plainStart: CGFloat = 4
     static let iconWidth: CGFloat = 16
     static let arrowWidth: CGFloat = 12
     static let arrowGap: CGFloat = 0
@@ -2255,9 +2296,9 @@ struct SidebarRowView: View {
                 // The unfold arrow, before the icon (drawn only: the table takes the click).
                 // Its room is kept on rows with no arrow, so their icons line up.
                 Color.clear
-                    .frame(width: Self.arrowWidth)
+                    .frame(width: hasArrows ? Self.arrowWidth : 0)
                     .overlay {
-                        if Self.unfolds(place, inTree: inTree, model: model) {
+                        if hasArrows, Self.unfolds(place, inTree: inTree, model: model) {
                             Image(systemName: "chevron.right")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -2272,7 +2313,7 @@ struct SidebarRowView: View {
                     .frame(width: Self.iconWidth)
                 NameAndCount(name: name(of: place, depth: depth), count: place == .allNotes || !LightLook.now.showsPlaceCounts ? nil : "\(model.store.sidebarCount(of: place))")
             }
-            .padding(.leading, Self.arrowStart(depth: depth))
+            .padding(.leading, hasArrows ? Self.arrowStart(depth: depth) : Self.plainStart)
             .padding(.trailing, 8)
             .frame(maxHeight: .infinity)
         case .topic(let name, let above):

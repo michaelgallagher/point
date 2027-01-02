@@ -1,3 +1,4 @@
+import EditorKit
 import SwiftUI
 import VaultKit
 
@@ -94,7 +95,7 @@ struct EarlierVersionsSheet: View {
                             .padding(20)
                     }
                     .id(chosen)
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(Color(nsColor: .pointPage))
                 }
             }
             Divider()

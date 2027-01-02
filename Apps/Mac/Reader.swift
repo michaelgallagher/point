@@ -311,7 +311,7 @@ struct ReaderNotesSidePanel: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .pointPage))
         .overlay(alignment: .leading) { edge(width: width) }
     }
 
@@ -464,7 +464,7 @@ extension VaultStore {
     }
 }
 
-/// Settings › Notes: which formats of clip open in reader mode (Article, at first). The others
+/// Settings › Reader: which formats of clip open in reader mode (Article, at first). The others
 /// open for editing, with Read in the top bar.
 struct ReaderFormatsSettings: View {
     @EnvironmentObject private var store: VaultStore

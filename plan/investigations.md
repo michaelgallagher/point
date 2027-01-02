@@ -34,7 +34,7 @@ Not started. The first ideas are in [M5](milestones.md) and under AI in [decisio
 - **The on-device model's briefings aren't good enough:** they read well, but made decisions out of agenda items.
 - **Last time is a small fix:** asking for points that make sense to someone who hasn't read the note was enough on the one note where it was checked closely.
 
-**To decide:** whether something better than the on-device model may write overviews. [Decisions](decisions.md) says AI is on-device only.
+**Decided** (1 January 2027): Claude may write them, when asked to. Anything Point does by itself stays on the device ([Decisions](decisions.md)).
 
 Then, to investigate:
 - **Examples to test with:** from that description, and from real searches that missed because the note used other words. Failed searches alone won't show the whole need. (Real ones are kept privately.)

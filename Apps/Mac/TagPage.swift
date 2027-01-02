@@ -1,4 +1,5 @@
 import AppKit
+import EditorKit
 import IndexKit
 import SwiftUI
 import VaultKit
@@ -45,7 +46,7 @@ struct TagPage: View {
         }
         // It scrolls beneath the bar, blurred there as a note is (see `PageTopEdge`).
         .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: underBar) }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .pointPage))
         #if DEBUG
         .onAppear { Trace.mark("page of #\(tag): \(content.named.count) named, \(children.count) nested, \(content.about.count) about, \(content.mentioning.count) mentioning") }
         #endif

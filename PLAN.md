@@ -24,6 +24,13 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
   - **⇧⌘C** copies a wiki link to the note (tried by Mike), and "Link copied" shows for a moment (for Mike to try).
   - **Filters and bookmarks:** searching the notes list finds notes first, each filter is one chip, and a note's bookmark is a ribbon beside its title.
 - **File names, 1 January:** on both devices, a note's file is named exactly as its title, and a `title:` property always wins ([File names](plan/file-names.md)). Tried by Mike on the Mac, on a test vault; the iPhone is for him to try.
+- **The Mac, 1 and 2 January,** built, for Mike to try:
+  - **Search** takes about half the time or less for each key typed (5,000 made-up notes: 70 ms to 27 for "design meeting"), and finds the same.
+  - **Notices** for what can't be seen where it's done: a note moved, with Undo; the palette's actions on a note that isn't open; a bookmark removed from the palette, whichever note it's on; tags copied.
+  - **Moving several notes at once** updates the links in all of them: those that moved after the first couldn't be read, and were left.
+  - **Settings:** Reader and Clipper have pages, Templates is in rows as the others are, and Shortcuts has a search.
+  - **The sidebar** leaves room for arrows only when a place has one.
+  - **Dark mode** is darker and slightly blue (Ink, chosen by Mike from sketches on 2 January), in place of the system's grey. Settings' symbols stay as they are, in one colour.
 
 **In progress:** [Refining Point](plan/refining.md). Most of it is built and waiting for Mike to try. Left to build: nested tags in a filter, and VoiceOver below a note's text.
 
