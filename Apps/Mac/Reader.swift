@@ -311,7 +311,7 @@ struct ReaderNotesSidePanel: View {
         }
         .frame(width: width)
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .pointPage))
         .overlay(alignment: .leading) { edge(width: width) }
     }
 

@@ -337,7 +337,7 @@ public final class MarkdownTextView: NSTextView, @preconcurrency NSTextStorageDe
         usesFindBar = true
         isIncrementalSearchingEnabled = true
         drawsBackground = true
-        backgroundColor = .textBackgroundColor
+        backgroundColor = .pointPage
         typingAttributes = styler.baseAttributes
         styler.theme.rendersTables = true
         styler.theme.rendersImages = true
@@ -1345,7 +1345,7 @@ public final class BarEdgeScrollView: NSScrollView {
         }
     }
     /// The colour washed over the blur at the foot; nil for none (on the sidebar's material).
-    public var footWash: NSColor? = .textBackgroundColor {
+    public var footWash: NSColor? = .pointPage {
         didSet { updateEdge(animated: false) }
     }
     /// Room under the top inset for something held there as the document scrolls (a list's
@@ -1524,7 +1524,7 @@ public final class BarEdgeScrollView: NSScrollView {
         guard edgeBlur.superview != nil else { return }
         effectiveAppearance.performAsCurrentDrawingAppearance {
             // The page's colour over the blur, so the bar's controls stay readable.
-            edgeBlur.layer?.backgroundColor = softTop || (heldHeight > 0 && footWash == nil) ? nil : NSColor.textBackgroundColor.withAlphaComponent(Self.edgeWashOpacity).cgColor
+            edgeBlur.layer?.backgroundColor = softTop || (heldHeight > 0 && footWash == nil) ? nil : NSColor.pointPage.withAlphaComponent(Self.edgeWashOpacity).cgColor
             edgeLine.layer?.backgroundColor = softTop ? nil : NSColor.separatorColor.cgColor
             if heldHeight > 0, heldLineOpacity < 1, let line = edgeLine.layer?.backgroundColor {
                 edgeLine.layer?.backgroundColor = line.copy(alpha: line.alpha * heldLineOpacity)

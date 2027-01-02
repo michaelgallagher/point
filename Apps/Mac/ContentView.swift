@@ -1,3 +1,4 @@
+import EditorKit
 import IndexKit
 import SwiftUI
 import VaultKit
@@ -28,13 +29,14 @@ struct ContentView: View {
         SideBySide(key: "treeColumnFraction", fraction: 0.4, minimumWidths: (120, 180)) {
             // Scrolling up under its bar (the window buttons), softly blurred.
             PlaceTreeColumn()
+                .background(Color(nsColor: .pointSidebar))
                 .overlay(alignment: .top) { SidebarTopBar() }
         } side: { _ in
             NoteList(filterTools: model.filterTools)
                 .overlay(alignment: .top) { NoteListTopBar(filterTools: model.filterTools, listCount: model.listCount) }
                 // The notes in the page's colour, the tree alone in the sidebar's grey,
                 // and a line between the notes and the note (which share a colour).
-                .background(Color(nsColor: .textBackgroundColor))
+                .background(Color(nsColor: .pointPage))
                 .overlay(alignment: .trailing) { HStack(spacing: 0) { Divider() } }
         }
         .ignoresSafeArea(.container, edges: .top)
@@ -1241,13 +1243,13 @@ private struct VaultChangeNoticeView: View {
             if notice.undoesTrash, notice.canUndo, let undo = store.undoTrash {
                 Button("Undo") { undo() }
                     .buttonStyle(.link)
-            } else if notice.undoesTopics, notice.canUndo {
-                Button("Undo") { store.undoTopicChange() }
             } else if notice.undoesMove, notice.canUndo {
                 if let undo = store.undoMove {
                     Button("Undo") { undo() }
                         .buttonStyle(.link)
                 }
+            } else if notice.undoesTopics, notice.canUndo {
+                Button("Undo") { store.undoTopicChange() }
                     .buttonStyle(.link)
             } else if !notice.undoesTrash, notice.canUndo, store.lastVaultChange != nil {
                 Button("Undo") { store.undoLastVaultChange() }

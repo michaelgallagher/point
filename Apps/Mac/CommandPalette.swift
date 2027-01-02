@@ -812,7 +812,7 @@ private struct PaletteChrome: ViewModifier {
             // As wide as it may be, within a narrow window or side.
             content
                 .frame(maxWidth: maxWidth)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
+                .background(Color(nsColor: .pointPanel), in: RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
                 .clipShape(RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: Corners.panel(14, inset: 8), style: .continuous).strokeBorder(Color.primary.opacity(0.1)) }
                 // One shadow for the whole panel, not one per row.

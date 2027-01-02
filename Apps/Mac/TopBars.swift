@@ -1,4 +1,5 @@
 import AppKit
+import EditorKit
 import IndexKit
 import SwiftUI
 import VaultKit
@@ -50,7 +51,7 @@ enum TopBar {
     static var sidebarButtonInset: CGFloat { dividerGap - (iconSize - sidebarSymbolWidth) / 2 }
 
     /// The top bar's background, in every layout: the page's own colour.
-    static let barColor = Color(nsColor: .textBackgroundColor)
+    static let barColor = Color(nsColor: .pointPage)
     /// Shading under something hovered in a bar: a little darker than the bar.
     static let selectedTabColor = Color.primary.opacity(0.07)
     /// Shading under a hovered button on glass, a little stronger to show on the lighter glass.
@@ -1803,7 +1804,7 @@ private struct TabMouseArea: NSViewRepresentable {
             return NSImage(size: size, flipped: false) { rect in
                 appearance.performAsCurrentDrawingAppearance {
                     let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: PaneTab.cornerRadius, yRadius: PaneTab.cornerRadius)
-                    (appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor.windowBackgroundColor : .white).setFill()
+                    NSColor.pointPanel.setFill()
                     shape.fill()
                     NSColor.separatorColor.setStroke()
                     shape.lineWidth = 1

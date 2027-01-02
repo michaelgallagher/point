@@ -568,7 +568,7 @@ struct SidebarTable: NSViewRepresentable {
         // and the lists with a filter field down beneath that, softly blurred.
         let scrollView = BarEdgeScrollView()
         // On the sidebar's material, the blur alone; on the page's colour, washed with it.
-        scrollView.footWash = content == .notes ? .textBackgroundColor : nil
+        scrollView.footWash = content == .notes ? .pointPage : nil
         // The tree scrolls up under the window buttons too, softly blurred.
         scrollView.softTop = content == .places
         scrollView.automaticallyAdjustsContentInsets = false
@@ -744,7 +744,7 @@ struct SidebarTable: NSViewRepresentable {
                 }
             }
             .padding(12)
-            .background(isDark ? Color(white: 0.12) : .white)
+            .background(Color(nsColor: .pointPage))
             .environment(\.colorScheme, isDark ? .dark : .light)
             let renderer = ImageRenderer(content: view)
             renderer.scale = 2

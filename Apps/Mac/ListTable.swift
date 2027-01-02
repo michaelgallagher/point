@@ -800,7 +800,7 @@ final class PassThroughScrollView: NSScrollView {
 /// filter blurs only what's behind it in its own superview.
 final class ListBackdrop: NSView {
     /// The colour washed over the blur, as the note's bars have it.
-    static var wash: NSColor { NSColor.textBackgroundColor.withAlphaComponent(BarEdgeScrollView.edgeWashOpacity) }
+    static var wash: NSColor { NSColor.pointPage.withAlphaComponent(BarEdgeScrollView.edgeWashOpacity) }
 
     override init(frame: NSRect) {
         super.init(frame: frame)

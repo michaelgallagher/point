@@ -615,7 +615,7 @@ struct TagChip: View {
     static let fill = Color(nsColor: NSColor(name: nil) { appearance in
         var fill = NSColor.selectedTextBackgroundColor
         appearance.performAsCurrentDrawingAppearance {
-            fill = NSColor.selectedTextBackgroundColor.blended(withFraction: 0.25, of: .textBackgroundColor) ?? fill
+            fill = NSColor.selectedTextBackgroundColor.blended(withFraction: 0.25, of: .pointPage) ?? fill
         }
         return fill
     })

@@ -121,6 +121,7 @@ private struct WindowTabbing: NSViewRepresentable {
             guard let window else { return }
             onAttach?(window)
             window.tabbingMode = .disallowed
+            window.backgroundColor = .pointWindow
             if let observer { NotificationCenter.default.removeObserver(observer) }
             observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
