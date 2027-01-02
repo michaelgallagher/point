@@ -133,6 +133,19 @@ struct SearchTests {
         #expect(result.snippet?.contains("**") == false)
     }
 
+    /// Found by part of a word, by its title, or with others past the limit: each note given
+    /// back still has its piece of text.
+    @Test func everyNoteFoundHasItsSnippet() async throws {
+        let vault = try await Fixture(files)
+        defer { vault.cleanUp() }
+        let part = try await vault.index.search("omatoe").first
+        #expect(part?.snippet?.contains(SearchResult.matchStart) == true)
+        let meeting = try await vault.index.search("meeting", limit: 1)
+        #expect(meeting.map(\.title) == ["Weekly meeting"])
+        #expect(meeting.first?.snippet?.contains("\u{2}meeting\u{3}") == true)
+        #expect(try await vault.index.search("meeting").allSatisfy { $0.snippet?.contains("\u{2}meeting\u{3}") == true })
+    }
+
     @Test func listsTags() async throws {
         let vault = try await Fixture(files)
         defer { vault.cleanUp() }

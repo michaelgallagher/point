@@ -67,7 +67,8 @@ public actor SearchIndex {
     /// if new), and tried again by the next update.
     public private(set) var unreadableNotes: [Note.ID] = []
     /// Titles for fuzzy matching, kept in memory.
-    private var titles: [(row: Int, id: Note.ID, title: String)] = []
+    private var titles: [TitleEntry] = []
+    private struct TitleEntry { let row: Int; let id: Note.ID; let title: String; let matching: Fuzzy.Title }
 
     /// Opens the index at `url`, or an in-memory one when nil. An index from an older
     /// version of Point is rebuilt from scratch.
@@ -135,8 +136,11 @@ public actor SearchIndex {
         titles = try Self.loadTitles(db)
     }
 
-    private static func loadTitles(_ db: Database) throws -> [(row: Int, id: Note.ID, title: String)] {
-        try db.query("SELECT row, id, title FROM notes").map { ($0[0] as! Int, $0[1] as! String, $0[2] as! String) }
+    private static func loadTitles(_ db: Database) throws -> [TitleEntry] {
+        try db.query("SELECT row, id, title FROM notes").map { row in
+            let title = row[2] as! String
+            return TitleEntry(row: row[0] as! Int, id: row[1] as! String, title: title, matching: Fuzzy.Title(title))
+        }
     }
 
     // MARK: Keeping up to date
@@ -343,30 +347,39 @@ public actor SearchIndex {
         // Titles first, best match first.
         // (In steps, with types: as one expression, the iOS build couldn't type-check it.)
         let candidates = titles.filter { allowed?.contains($0.row) ?? true }
-        let scored: [(entry: (row: Int, id: Note.ID, title: String), score: Int)] = candidates.compactMap { entry in
-            Fuzzy.titleScore(words: words, title: entry.title).map { (entry, $0) }
+        let scored: [(entry: TitleEntry, score: Int)] = candidates.compactMap { entry in
+            Fuzzy.titleScore(words: words, title: entry.matching).map { (entry, $0) }
         }
         let titleMatches = scored.sorted { $0.score != $1.score ? $0.score < $1.score : $0.entry.title.count < $1.entry.title.count }
             .map { ($0.entry, $0.score) }
 
         // Then text, by relevance: whole words and word forms, then parts of words.
         // Tags filter inside the query, so the best 200 are the best 200 with those tags.
-        var bodyMatches = try matches(in: "words", query: try wordQuery(words), taggedWithAll: tags)
+        let whole = try wordQuery(words)
+        var bodyMatches = try matches(in: "words", query: whole, taggedWithAll: tags)
+        let wholeRows = Set(bodyMatches.map(\.row))
+        var partialRows = Set<Int>(), partial = ""
         if bodyMatches.count < limit, words.allSatisfy({ $0.count >= 3 }) {
-            let partial = words.map { "\"\($0)\"" }.joined(separator: " AND ")
-            bodyMatches += try matches(in: "grams", query: partial, taggedWithAll: tags).filter { match in !bodyMatches.contains { $0.row == match.row } }
+            partial = words.map { "\"\($0)\"" }.joined(separator: " AND ")
+            let more = try matches(in: "grams", query: partial, taggedWithAll: tags).filter { !wholeRows.contains($0.row) }
+            partialRows = Set(more.map(\.row))
+            bodyMatches += more
         }
-        let snippets = Dictionary(bodyMatches.map { ($0.row, $0.snippet) }, uniquingKeysWith: { a, _ in a })
 
         var seen = Set<Int>()
-        var results: [SearchResult] = []
-        for (entry, _) in titleMatches where seen.insert(entry.row).inserted {
-            results.append(SearchResult(id: entry.id, title: entry.title, snippet: snippets[entry.row], matchedTitle: true))
+        var found: [(row: Int, id: Note.ID, title: String, matchedTitle: Bool)] = []
+        for (entry, _) in titleMatches where found.count < limit && seen.insert(entry.row).inserted {
+            found.append((entry.row, entry.id, entry.title, true))
         }
-        for match in bodyMatches where (allowed?.contains(match.row) ?? true) && seen.insert(match.row).inserted {
-            results.append(SearchResult(id: match.id, title: match.title, snippet: match.snippet, matchedTitle: false))
+        for match in bodyMatches where found.count < limit && (allowed?.contains(match.row) ?? true) && seen.insert(match.row).inserted {
+            found.append((match.row, match.id, match.title, false))
         }
-        return Array(results.prefix(limit))
+        // A piece of the text, only for the notes given back: cutting one for each of the 200
+        // matches took longer than finding them.
+        let rows = found.map(\.row)
+        let snippets = try self.snippets(in: "words", query: whole, rows: rows.filter(wholeRows.contains))
+            .merging(self.snippets(in: "grams", query: partial, rows: rows.filter(partialRows.contains))) { a, _ in a }
+        return found.map { SearchResult(id: $0.id, title: $0.title, snippet: snippets[$0.row], matchedTitle: $0.matchedTitle) }
     }
 
     /// An FTS5 query for every word, each the start of a word; those in quotes together, in
@@ -421,20 +434,32 @@ public actor SearchIndex {
             .map(\.0)
     }
 
-    private struct BodyMatch { let row: Int; let id: Note.ID; let title: String; let snippet: String }
+    private struct BodyMatch { let row: Int; let id: Note.ID; let title: String }
 
     private func matches(in table: String, query: String, taggedWithAll tags: [String] = []) throws -> [BodyMatch] {
         let tagged = tags.map { _ in " AND \(table).rowid IN (SELECT note FROM tags WHERE lowered = ? OR lowered LIKE ? ESCAPE '\\')" }.joined()
         let sql = """
-            SELECT n.row, n.id, n.title, snippet(\(table), 1, char(2), char(3), '…', 12)
+            SELECT n.row, n.id, n.title
             FROM \(table) JOIN notes n ON n.row = \(table).rowid
             WHERE \(table) MATCH ?\(tagged) ORDER BY bm25(\(table), 8.0, 1.0, 0.5) LIMIT 200
             """
         var parameters = [query]
         for tag in tags { parameters += [tag, Self.likePattern(under: tag)] }
         return try db.query(sql, parameters).map {
-            BodyMatch(row: $0[0] as! Int, id: $0[1] as! String, title: $0[2] as! String, snippet: $0[3] as? String ?? "")
+            BodyMatch(row: $0[0] as! Int, id: $0[1] as! String, title: $0[2] as! String)
         }
+    }
+
+    /// The matching piece of each of these notes' text, by row. (`+rowid`, so the words are
+    /// looked up once: without it, SQLite looks them up again for each note, which for the
+    /// start of a word, as "d" or "design me", took as long as cutting every piece.)
+    private func snippets(in table: String, query: String, rows: [Int]) throws -> [Int: String] {
+        guard !rows.isEmpty else { return [:] }
+        let found = try db.query("""
+            SELECT rowid, snippet(\(table), 1, char(2), char(3), '…', 12) FROM \(table)
+            WHERE \(table) MATCH ? AND +rowid IN (\(rows.map(String.init).joined(separator: ",")))
+            """, [query])
+        return Dictionary(found.map { ($0[0] as! Int, $0[1] as? String ?? "") }, uniquingKeysWith: { a, _ in a })
     }
 
     private func notes(taggedWithAll tags: [String]) throws -> Set<Int> {

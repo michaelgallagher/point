@@ -68,13 +68,25 @@ public enum Fuzzy {
         return words.isEmpty ? 0 : titleScore(words: words, title: name)
     }
 
+    /// A title ready to be matched: lowercased, and split into words. Search keeps every note's,
+    /// as working them out again took most of each keystroke's time in a big vault.
+    struct Title: Sendable {
+        let lowered: String
+        let words: [String]
+
+        init(_ title: String) {
+            lowered = title.lowercased()
+            words = Fuzzy.words(title)
+        }
+    }
+
     /// How well a title matches every query word, or nil if any word fails to match.
-    static func titleScore(words: [String], title: String) -> Int? {
-        let lowered = title.lowercased()
-        let titleWords = Self.words(title)
+    static func titleScore(words: [String], title: String) -> Int? { titleScore(words: words, title: Title(title)) }
+
+    static func titleScore(words: [String], title: Title) -> Int? {
         var total = 0
         for word in words {
-            guard let score = titleScore(word: word, title: lowered, titleWords: titleWords) else { return nil }
+            guard let score = titleScore(word: word, title: title.lowered, titleWords: title.words) else { return nil }
             total += score
         }
         return total
