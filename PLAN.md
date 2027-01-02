@@ -4,7 +4,7 @@ A simple, fast, native Markdown notes app for Mac and iPhone that feels like App
 
 The plan is in several documents, in [`plan/`](plan/). This page says where things stand and what's in each.
 
-## Where things stand (1 January 2027)
+## Where things stand (2 January 2027)
 
 **Point is the daily notes app on both devices:** the Mac on the real vault since 29 October, the iPhone since 11 November. Everything in use is on `main`; what isn't merged is experiments ([below](#branches-not-merged)).
 
@@ -36,12 +36,13 @@ The plan is in several documents, in [`plan/`](plan/). This page says where thin
 
 ## Next, in the order suggested
 
-*Agreed 25 December, updated 30 December.*
+*Agreed 25 December, updated 2 January.*
 
-1. **Bringing the iPhone up to date,** ahead of the full screen bug ([the steps](plan/iphone-catch-up.md)). Recall is the first big piece.
-2. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
-3. **Nested tags in a filter:** picking a tag inside a picked one narrows to it, for both apps, as part of the iPhone's filters ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
-4. **Finish refining:** VoiceOver below a note's text.
+1. **Claude, when asked for:** running the weekly review from Point first, then working with agents more widely. Not started. First, how the released app, which is sandboxed, can start Claude Code ([Decisions](plan/decisions.md#ai-on-device-unless-asked-for)).
+2. **Bringing the iPhone up to date,** ahead of the full screen bug ([the steps](plan/iphone-catch-up.md)). Recall is the first big piece.
+3. **Full screen on the Mac:** the oldest open bug (7 November), and how blog posts get written. The title bar and tabs have been rebuilt since, so see first whether it still happens.
+4. **Nested tags in a filter:** picking a tag inside a picked one narrows to it, for both apps, as part of the iPhone's filters ([Refining Point](plan/refining.md#7-ticking-nested-tags-in-a-filter)).
+5. **Finish refining:** VoiceOver below a note's text.
 
 **Done:** people, worked out once for both apps (29 December, for Mike to try; [Refining Point](plan/refining.md), under People). Meetings by date, on the Mac (28 December): sorted by the day they're about, under months ([decisions](plan/decisions.md)). Two ideas that went with it are separate, for later: **"last met"** for a person, which can be built now people are worked out in one place, and **Sources by date,** unread first ([Designed views](plan/designed-views.md)).
 
