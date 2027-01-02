@@ -13,13 +13,15 @@ struct SettingsView: View {
     @AppStorage(RelatedNotes.Placement.key) private var relatedPlacement = RelatedNotes.Placement.shared
 
     enum Page: String, CaseIterable, Identifiable {
-        case sidebar, notes, properties, templates, shortcuts, appIcon
+        case sidebar, notes, reader, clipper, properties, templates, shortcuts, appIcon
         var id: Self { self }
 
         var title: String {
             switch self {
             case .sidebar: "Sidebar"
             case .notes: "Notes"
+            case .reader: "Reader"
+            case .clipper: "Clipper"
             case .properties: "Properties"
             case .templates: "Templates"
             case .shortcuts: "Shortcuts"
@@ -31,6 +33,8 @@ struct SettingsView: View {
             switch self {
             case .sidebar: "sidebar.left"
             case .notes: "doc.text"
+            case .reader: "book"
+            case .clipper: "scissors"
             case .properties: "list.bullet.rectangle"
             case .templates: "doc.on.doc"
             case .shortcuts: "keyboard"
@@ -56,7 +60,9 @@ struct SettingsView: View {
                 case .sidebar: sidebarPage
                 case .notes: notesPage
                 case .properties: PropertiesSettings()
-                case .templates: scrolling { TemplatesSettings() }
+                case .reader: Form { ReaderFormatsSettings() }
+                case .clipper: Form { ClipperKeySettings() }
+                case .templates: TemplatesSettings()
                 case .shortcuts: ShortcutSettings()
                 case .appIcon: scrolling { appIconPage }
                 }
@@ -356,8 +362,6 @@ struct SettingsView: View {
             Section("Images") {
                 Toggle("Show images from the web", isOn: $store.showsWebImages)
             }
-            ReaderFormatsSettings()
-            ClipperKeySettings()
         }
     }
 }
@@ -365,6 +369,8 @@ struct SettingsView: View {
 /// The key to give the Chrome clipper, so Point knows its requests from a link's.
 private struct ClipperKeySettings: View {
     @State private var key = ClipperKey.current
+    /// Just copied, said on the button for a moment: the notes' notices are in another window.
+    @State private var copied = false
 
     var body: some View {
         Section {
@@ -374,15 +380,25 @@ private struct ClipperKeySettings: View {
                         .font(.system(.body, design: .monospaced))
                         .textSelection(.enabled)
                         .foregroundStyle(.secondary)
-                    Button("Copy") {
+                    Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(key, forType: .string)
+                        copied = true
+                    } label: {
+                        // As wide for either, so the row doesn't move.
+                        ZStack {
+                            Text("Copied").opacity(copied ? 1 : 0)
+                            Text("Copy").opacity(copied ? 0 : 1)
+                        }
+                    }
+                    .accessibilityLabel(copied ? "Copied" : "Copy")
+                    .task(id: copied) {
+                        guard copied, (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+                        copied = false
                     }
                     Button("New key") { key = ClipperKey.renew() }
                 }
             }
-        } header: {
-            Text("Clipper")
         } footer: {
             Text("Paste this into the Point clipper’s options in Chrome. Clips that come without it are asked about first, and Point reads the page itself. A new key stops the old one working.")
                 .font(.callout)
@@ -442,7 +458,7 @@ private struct TypographySettings: View {
                 .foregroundStyle(.secondary)
         }
 
-        Section("Title and headings") {
+        Section {
             LabeledContent {
                 HStack(spacing: 4) {
                     Text("\(Int(titleSize)) pt")
@@ -480,11 +496,13 @@ private struct TypographySettings: View {
                         .lineLimit(1)
                 }
             }
-        }
-
-        Section {
-            LabeledContent("Body text, title and headings") {
-                Button("Restore defaults") {
+        } header: {
+            Text("Title and headings")
+        } footer: {
+            // Body text's too, so it says what it's for.
+            HStack {
+                Spacer()
+                Button("Restore default text styles") {
                     ownPoints = nil
                     typography = .usual
                     titleSize = VaultStore.usualTitleSize
@@ -551,42 +569,16 @@ private struct TemplatesSettings: View {
     var body: some View {
         let settings = store.settings
         let templates = store.templates
-        // The settings are the headings, as on the Sidebar page.
-        VStack(alignment: .leading, spacing: 20) {
-            Setting("Location", isHeading: true) {
-                Picker("Location", selection: Binding(get: { settings.templatesFolder },
-                                                    set: { store.setObsidianSetting(.templatesFolder, to: $0) })) {
+        Form {
+            Section {
+                Picker("Templates folder", selection: Binding(get: { settings.templatesFolder },
+                                                              set: { store.setObsidianSetting(.templatesFolder, to: $0) })) {
                     Text("None").tag("")
                     ForEach(store.folderPaths, id: \.self) { Text($0).tag($0) }
                 }
-                .labelsHidden()
-                .fixedSize()
-            }
-            if !settings.templatesFolder.isEmpty {
-                Setting("Current templates", isHeading: true) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if templates.isEmpty {
-                            Text("No templates yet.")
-                                .foregroundStyle(.secondary)
-                        }
-                        ForEach(templates, id: \.url) { template in
-                            HStack {
-                                Text(template.name)
-                                Spacer()
-                                Button("Open") { open(template.url) }
-                                    .buttonStyle(.link)
-                            }
-                            .frame(maxWidth: 320)
-                        }
-                        Button("New template") { store.createTemplate() }
-                            .padding(.top, 4)
-                    }
-                }
-            }
-            Setting("Daily notes start from", isHeading: true) {
                 Picker("Daily notes start from", selection: Binding(get: { settings.dailyNotesTemplate },
                                                                     set: { store.setObsidianSetting(.dailyNotesTemplate, to: $0) })) {
-                    Text("Nothing (an empty note)").tag("")
+                    Text("An empty note").tag("")
                     ForEach(templates, id: \.url) { template in
                         Text(template.name).tag(Self.path(of: template.url, in: store.root))
                     }
@@ -596,57 +588,66 @@ private struct TemplatesSettings: View {
                         Text(settings.dailyNotesTemplate).tag(settings.dailyNotesTemplate)
                     }
                 }
-                .labelsHidden()
-                .fixedSize()
             }
             if !settings.templatesFolder.isEmpty {
-                Setting("New notes in a folder start from", isHeading: true) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                            ForEach(templateFolders, id: \.self) { path in
-                                let offered = store.sidebar.templateChoices(of: path, among: templates.map(\.name))
-                                GridRow {
-                                    Label {
-                                        Text(path)
-                                    } icon: {
-                                        Image(systemName: store.sidebar.folders[path]?.icon ?? SidebarPlace.folder(path).symbol)
-                                            .frame(width: 18)
-                                    }
-                                    Picker(path, selection: Binding(get: { offered.current }, set: { store.setTemplate($0, ofFolder: path) })) {
-                                        ForEach(offered.choices, id: \.title) { Text($0.title).tag($0.value) }
-                                    }
-                                    .labelsHidden()
-                                    .fixedSize()
-                                }
-                            }
-                        }
-                        Text("For plain new notes. A note of a type, or one made from a template, starts from its own. For a folder inside one of these, right-click it in the sidebar.")
-                            .font(.subheadline)
+                Section {
+                    if templates.isEmpty {
+                        Text("No templates yet.")
                             .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    ForEach(templates, id: \.url) { template in
+                        LabeledContent(template.name) {
+                            Button("Open") { open(template.url) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                } header: {
+                    Text("Templates")
+                } footer: {
+                    HStack {
+                        Spacer()
+                        Button("New template") { store.createTemplate() }
+                    }
+                }
+                Section {
+                    ForEach(templateFolders, id: \.self) { path in
+                        let offered = store.sidebar.templateChoices(of: path, among: templates.map(\.name))
+                        Picker(selection: Binding(get: { offered.current }, set: { store.setTemplate($0, ofFolder: path) })) {
+                            ForEach(offered.choices, id: \.title) { Text($0.title).tag($0.value) }
+                        } label: {
+                            Label(path, systemImage: store.sidebar.folders[path]?.icon ?? SidebarPlace.folder(path).symbol)
+                        }
+                    }
+                } header: {
+                    Text("New notes in a folder start from")
+                } footer: {
+                    Text("For plain new notes. A note of a type, or one made from a template, starts from its own. For a folder inside one of these, right-click it in the sidebar.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 }
             }
-            Setting("Template variables", isHeading: true) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                        variable("{{title}}", "The note's name")
-                        variable("{{date}}", MomentFormat(settings.templatesDateFormat).string(from: Date()))
-                        variable("{{time}}", MomentFormat(settings.templatesTimeFormat).string(from: Date()))
-                        variable("{{date:dddd D MMMM}}", MomentFormat("dddd D MMMM").string(from: Date()))
-                        variable("{{time:h:mm A}}", MomentFormat("h:mm A").string(from: Date()))
-                    }
-                    Setting("Date format, for {{date}}") {
-                        FormatField(value: settings.templatesDateFormat, placeholder: "YYYY-MM-DD") {
-                            store.setObsidianSetting(.templatesDateFormat, to: $0)
-                        }
-                    }
-                    Setting("Time format, for {{time}}") {
-                        FormatField(value: settings.templatesTimeFormat, placeholder: "HH:mm") {
-                            store.setObsidianSetting(.templatesTimeFormat, to: $0)
-                        }
+            Section {
+                LabeledContent("Date format") {
+                    FormatField(value: settings.templatesDateFormat, placeholder: "YYYY-MM-DD") {
+                        store.setObsidianSetting(.templatesDateFormat, to: $0)
                     }
                 }
+                LabeledContent("Time format") {
+                    FormatField(value: settings.templatesTimeFormat, placeholder: "HH:mm") {
+                        store.setObsidianSetting(.templatesTimeFormat, to: $0)
+                    }
+                }
+                variable("{{title}}", "The note's name")
+                variable("{{date}}", MomentFormat(settings.templatesDateFormat).string(from: Date()))
+                variable("{{time}}", MomentFormat(settings.templatesTimeFormat).string(from: Date()))
+                variable("{{date:dddd D MMMM}}", MomentFormat("dddd D MMMM").string(from: Date()))
+                variable("{{time:h:mm A}}", MomentFormat("h:mm A").string(from: Date()))
+            } header: {
+                Text("Variables")
+            } footer: {
+                Text("Written in a template, each is filled in when a note is made from it.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -660,12 +661,13 @@ private struct TemplatesSettings: View {
     }
 
     private func variable(_ name: String, _ example: String) -> some View {
-        GridRow {
+        LabeledContent {
+            Text(example)
+                .foregroundStyle(.secondary)
+        } label: {
             Text(name)
                 .font(.system(.body, design: .monospaced))
                 .textSelection(.enabled)
-            Text(example)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -693,7 +695,9 @@ private struct FormatField: View {
 
     var body: some View {
         TextField(placeholder, text: $draft)
-            .frame(maxWidth: 200)
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
+            .frame(width: 180)
             .font(.system(.body, design: .monospaced))
             .onAppear { draft = value }
             .onChange(of: value) { _, value in draft = value }

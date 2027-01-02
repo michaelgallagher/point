@@ -9,10 +9,38 @@ struct ShortcutSettings: View {
     @State private var recording: ShortcutAction?
     /// What the last change did besides (a shortcut moved from another command).
     @State private var notice: String?
+    /// What's looked for: words of a command's name, its menu, or its keys.
+    @State private var search = ""
+
+    private var found: [ShortcutAction] {
+        let typed = search.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty else { return ShortcutAction.allCases }
+        return ShortcutAction.allCases.filter { action in
+            // (The one being changed stays in view, whatever its keys become.)
+            action == recording || Self.matches(typed, title: action.title, menu: action.menu, keys: shortcuts.label(for: action))
+        }
+    }
+
+    /// Every word typed starts a word of the command's name or menu, or what's typed is in its
+    /// keys: as symbols (⇧⌘C) or in words (shift command c), in any order.
+    static func matches(_ typed: String, title: String, menu: String, keys: String?) -> Bool {
+        let words = typed.lowercased().split { $0 == " " || $0 == "+" }.map(String.init)
+        let names = (title + " " + menu).lowercased().split { !$0.isLetter && !$0.isNumber }
+        if words.allSatisfy({ word in names.contains { $0.hasPrefix(word) } }) { return true }
+        guard let keys = keys?.lowercased() else { return false }
+        let symbols = ["command": "⌘", "cmd": "⌘", "shift": "⇧", "option": "⌥", "alt": "⌥", "opt": "⌥", "control": "⌃", "ctrl": "⌃"]
+        let parts = words.map { symbols[$0] ?? $0 }
+        guard parts.contains(where: { part in part.contains { "⌘⇧⌥⌃".contains($0) } }) else { return keys == typed.lowercased() }
+        return parts.joined().allSatisfy(keys.contains)
+    }
 
     var body: some View {
+        let found = found
         Form {
             Section {
+                TextField("Search", text: $search, prompt: Text("Search by name or keys"))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
                 HStack {
                     Text("Click a shortcut and press the keys for it. Escape leaves it as it was; Delete removes it.")
                         .foregroundStyle(.secondary)
@@ -28,9 +56,13 @@ struct ShortcutSettings: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            ForEach(ShortcutAction.menus, id: \.self) { menu in
+            if found.isEmpty {
+                Text("No commands found.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(ShortcutAction.menus.filter { menu in found.contains { $0.menu == menu } }, id: \.self) { menu in
                 Section(menu == "Highlight List Item" ? "Format › Highlight List Item" : menu) {
-                    ForEach(ShortcutAction.allCases.filter { $0.menu == menu }) { action in
+                    ForEach(found.filter { $0.menu == menu }) { action in
                         LabeledContent(action.title) {
                             HStack(spacing: 8) {
                                 Button {

@@ -464,7 +464,7 @@ extension VaultStore {
     }
 }
 
-/// Settings › Notes: which formats of clip open in reader mode (Article, at first). The others
+/// Settings › Reader: which formats of clip open in reader mode (Article, at first). The others
 /// open for editing, with Read in the top bar.
 struct ReaderFormatsSettings: View {
     @EnvironmentObject private var store: VaultStore
