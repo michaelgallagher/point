@@ -236,6 +236,7 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .toggleNoteList: Shortcut("s")
         case .biggerText: Shortcut("=") // The ⌘+ key, without Shift.
         case .smallerText: Shortcut("-")
+        case .actualSize: Shortcut("0")
         case .split: Shortcut("s", shift: true)
         case .nextTab: Shortcut("]", shift: true)
         case .previousTab: Shortcut("[", shift: true)
@@ -259,7 +260,8 @@ enum ShortcutAction: String, CaseIterable, Identifiable {
         case .highlight: Shortcut("u")
         case .strikethrough: Shortcut("x", shift: true)
         case .inlineCode: Shortcut("c", option: true)
-        case .bodyText: Shortcut("0")
+        // ⌘0 is Actual Size, as in most apps; this as in Word and Google Docs (2 January 2027).
+        case .bodyText: Shortcut("0", option: true)
         case .heading1: Shortcut("1")
         case .heading2: Shortcut("2")
         case .heading3: Shortcut("3")

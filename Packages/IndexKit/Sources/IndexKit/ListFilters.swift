@@ -359,17 +359,21 @@ public struct ListVocabulary {
     /// The list as one line: where its notes come from, its conditions joined by "and" or
     /// "or", and its order. "In Reading · format is Book · by published".
     public func summary(of list: ListDefinition) -> String {
-        var parts = list.folders.map { "In " + ($0.isEmpty ? "the vault" : $0) }
-        parts += list.tags.map { "Tagged #" + $0 }
-        let conditions = list.conditions.map(reading)
-        if !conditions.isEmpty { parts.append(conditions.joined(separator: list.matchesAny ? " or " : " and ")) }
-        if parts.isEmpty { parts.append("Every note") }
         let sort = list.sort.first ?? NoteQuery.Sort(.modified, descending: true)
         let key: String = switch sort.key {
         case .field(let field): ListDefinition.name(of: field)
         case .property(let name): name
         }
-        parts.append("by " + key)
+        return filtersSummary(of: list) + " · by " + key
+    }
+
+    /// What the list takes in, in a line, without its order: "In Reading · format is Book".
+    public func filtersSummary(of list: ListDefinition) -> String {
+        var parts = list.folders.map { "In " + ($0.isEmpty ? "the vault" : $0) }
+        parts += list.tags.map { "Tagged #" + $0 }
+        let conditions = list.conditions.map(reading)
+        if !conditions.isEmpty { parts.append(conditions.joined(separator: list.matchesAny ? " or " : " and ")) }
+        if parts.isEmpty { parts.append("Every note") }
         return parts.joined(separator: " · ")
     }
 }

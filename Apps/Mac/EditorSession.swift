@@ -75,17 +75,33 @@ final class EditorSession: NSObject, ObservableObject {
     func lastCount(ofListBlock index: Int) -> Int? { listBlockCounts[index] }
     func setLastCount(_ count: Int, ofListBlock index: Int) { listBlockCounts[index] = count }
 
-    /// How tall each `list` block's filters are, as drawn: more than a line, when they wrap.
-    private var listBlockFilters: [Int: CGFloat] = [:]
-    func filtersHeight(ofListBlock index: Int) -> CGFloat { listBlockFilters[index] ?? ListBlockEmbed.filtersLine }
+    /// How much taller each list in the note is than a row a line, as its text wraps, by what its
+    /// widths are kept by; at the width, and by the one of the same list, that said so.
+    private var wrapped: [String: (extra: CGFloat, width: CGFloat, drawing: UUID?)] = [:]
+    /// What each list last was in any note's session, so a note opened again makes the right
+    /// room at once.
+    private static var lastWrapped: [String: CGFloat] = [:]
+    private var willFitLists = false
 
-    /// A `list` block's filters as drawn, its room in the text changing to fit if they've
-    /// wrapped onto more lines (or fewer).
-    func setFiltersHeight(_ height: CGFloat, ofListBlock index: Int) {
-        guard height > 0, abs(height - filtersHeight(ofListBlock: index)) > 0.5 else { return }
-        listBlockFilters[index] = height
-        // After this layout pass, not during it.
-        DispatchQueue.main.async { [weak self] in self?.textView?.restyleAll() }
+    func wrappedExtra(ofList id: String) -> CGFloat { wrapped[id]?.extra ?? Self.lastWrapped[id] ?? 0 }
+
+    /// A list drawn in the note says how much taller its rows are than a line each: its room in
+    /// the text changes to fit. The same list embedded twice has one room, the narrowest's
+    /// (`drawing` tells them apart), or the two would change it in turn for ever.
+    func setWrappedExtra(_ extra: CGFloat, width: CGFloat, ofList id: String, drawing: UUID? = nil) {
+        if let known = wrapped[id], known.drawing != drawing, width > known.width + 0.5 { return }
+        let before = wrappedExtra(ofList: id)
+        wrapped[id] = (extra, width, drawing)
+        Self.lastWrapped[id] = extra
+        guard !isReleased, abs(extra - before) > 0.5 else { return }
+        objectWillChange.send()
+        // Once for all the lists that change together.
+        guard !willFitLists else { return }
+        willFitLists = true
+        DispatchQueue.main.async { [weak self] in
+            self?.willFitLists = false
+            self?.textView?.restyleAll()
+        }
     }
 
     /// Shows `rows` of a `list` block, its room in the text changing to fit.
@@ -108,6 +124,26 @@ final class EditorSession: NSObject, ObservableObject {
     func replaceListBlock(at index: Int, with text: String) {
         guard !isReleased, let textView else { return }
         textView.replaceListBlock(at: index, with: text, actionName: "Convert to Table")
+    }
+
+    /// Takes the note's `index`th `list` block out of it, as one undoable edit. The blocks after
+    /// it stay unfolded as they were.
+    func removeListBlock(at index: Int) {
+        guard !isReleased, let textView else { return }
+        let rows = listBlockRows, counts = listBlockCounts
+        func movedUp(_ kept: [Int: Int]) -> [Int: Int] {
+            Dictionary(uniqueKeysWithValues: kept.compactMap { $0.key == index ? nil : ($0.key > index ? $0.key - 1 : $0.key, $0.value) })
+        }
+        // (Before the edit: it styles the note, which asks for each block's room.)
+        (listBlockRows, listBlockCounts) = (movedUp(rows), movedUp(counts))
+        if !textView.removeListBlock(at: index) { (listBlockRows, listBlockCounts) = (rows, counts) }
+    }
+
+    /// Takes the embedded list `view` draws out of the note, as one undoable edit: its embed, not
+    /// the list's own note.
+    func removeEmbeddedList(drawnBy view: NSView) {
+        guard !isReleased else { return }
+        textView?.removeBlockEmbed(drawnBy: view)
     }
 
     #if DEBUG

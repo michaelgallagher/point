@@ -438,7 +438,9 @@ struct MarkdownStyler {
     }
 
     /// An embed the app draws as a block (see `blockEmbedHeight`), alone on its line: room
-    /// for the block above the line, and the embed's name under it, small, as a caption.
+    /// for the block above the line, and the line itself, all hidden, over the block's foot (the
+    /// block says its own name), as an image's with no caption is: there for the cursor to stop
+    /// on, but leaving no empty line.
     private func layOutBlockEmbed(_ token: MarkdownToken, target: String, storage: NSTextStorage, text: NSString) {
         var start = 0, end = 0, contentsEnd = 0
         text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: token.range)
@@ -453,7 +455,12 @@ struct MarkdownStyler {
         let existing = storage.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle ?? baseParagraphStyle
         let style = existing.mutableCopy() as! NSMutableParagraphStyle
         let above = existing.paragraphSpacingBefore
-        style.paragraphSpacingBefore = above + height + theme.imageGap
+        // (A point over the block's height: a line no taller than it is taken for one folded away.)
+        let line = (theme.bodySize * 0.75 * 1.4).rounded()
+        style.minimumLineHeight = line
+        style.maximumLineHeight = line
+        style.lineHeightMultiple = 1
+        style.paragraphSpacingBefore = above + max(height + 1 - line, 0)
         storage.addAttribute(.paragraphStyle, value: style, range: NSRange(location: start, length: end - start))
         let range = token.range
         storage.addAttributes([
@@ -461,19 +468,14 @@ struct MarkdownStyler {
             .font: PlatformFont.systemFont(ofSize: (theme.bodySize * 0.75).rounded()),
             .foregroundColor: PlatformColor.secondaryLabelColor,
         ], range: range)
-        // The caption is the note's name: `![[`, `]]` and anything after a `|` are hidden.
-        guard range.length > 5 else { return }
-        let inside = NSRange(location: range.location + 3, length: range.length - 5)
-        let bar = (text.substring(with: inside) as NSString).range(of: "|")
         storage.addAttribute(.pointHidden, value: true, range: range)
-        storage.removeAttribute(.pointHidden, range: NSRange(location: inside.location, length: bar.location == NSNotFound ? inside.length : bar.location))
     }
 
     /// The name of a fenced block that's a list: ```` ```list ````.
     static let listLanguage = "list"
 
     /// A `list` block the app draws (see `blockEmbedHeight`): its lines hidden and squeezed to
-    /// slivers of a point, and room made above them for the list. Left as code if it isn't
+    /// slivers, and room made above them for the list. Left as code if it isn't
     /// closed (it's being written) or the app doesn't draw it (it doesn't read as a list).
     private func layOutListBlock(_ token: MarkdownToken, index: Int, storage: NSTextStorage, text: NSString) {
         guard token.syntax.count == 2 else { return }
@@ -483,18 +485,21 @@ struct MarkdownStyler {
         guard let height = blockEmbedHeight?(embed), height > 0 else { return }
         let whole = NSRange(location: opening.location, length: NSMaxRange(closing) - opening.location)
         storage.setAttributes(baseAttributes, range: whole)
+        // Its lines are a point high together, however many: as much room is left after a list
+        // with a dozen conditions as after one with none, or one embedded from its own note.
+        let lines = max(text.substring(with: whole).split(separator: "\n", omittingEmptySubsequences: false).count - 1, 1)
         var location = whole.location
         while location < NSMaxRange(whole) {
             var start = 0, end = 0, contentsEnd = 0
             text.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
-            collapseLine(NSRange(location: start, length: contentsEnd - start), storage: storage, text: text, height: 1)
+            collapseLine(NSRange(location: start, length: contentsEnd - start), storage: storage, text: text, height: 1 / CGFloat(lines))
             location = max(end, location + 1)
         }
         // The room is above the opening fence, and the usual space between paragraphs after
         // the closing one.
         let above = baseParagraphStyle.paragraphSpacingBefore
         if let style = (storage.attribute(.paragraphStyle, at: opening.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
-            style.paragraphSpacingBefore = above + height + theme.imageGap
+            style.paragraphSpacingBefore = above + height + 1
             storage.addAttribute(.paragraphStyle, value: style, range: opening)
         }
         if let style = (storage.attribute(.paragraphStyle, at: closing.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {

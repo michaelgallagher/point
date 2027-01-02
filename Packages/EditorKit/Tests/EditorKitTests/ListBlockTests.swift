@@ -48,6 +48,44 @@ struct ListBlockTests {
         #expect(storage.attribute(.pointHidden, at: ns.range(of: "More notes.").location, effectiveRange: nil) == nil)
     }
 
+    /// A list embedded from its own note says its name itself: the embed's line is hidden, over
+    /// the list's foot, so no empty line shows, but the cursor can still be on it.
+    @Test func anEmbeddedListsLineIsHiddenAtItsFoot() throws {
+        let text = "Before.\n\n![[Books|Mine]]\n\nAfter.\n"
+        let textView = EditorTestSupport.makeEditor(text)
+        textView.makeBlockEmbedView = { _ in NSView() }
+        textView.blockEmbedHeight = { if case .note("Books") = $0 { 200 } else { nil } }
+        let layoutManager = try #require(textView.layoutManager), storage = try #require(textView.textStorage)
+        layoutManager.ensureLayout(for: textView.textContainer!)
+        let embed = (text as NSString).range(of: "![[Books|Mine]]")
+        for at in embed.location..<NSMaxRange(embed) { #expect(storage.attribute(.pointHidden, at: at, effectiveRange: nil) != nil) }
+        #expect(storage.attribute(.pointCollapsed, at: embed.location, effectiveRange: nil) == nil)
+        let decoration = try #require(storage.attribute(.pointBlockEmbed, at: embed.location, effectiveRange: nil) as? BlockEmbedDecoration)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: embed.location), effectiveRange: nil)
+        #expect(line.height > decoration.height)
+        #expect(line.height < decoration.spaceAbove + 200 + 12)
+        // Typing at the end of the line goes after the embed, not into it.
+        textView.setSelectedRange(NSRange(location: NSMaxRange(embed), length: 0))
+        textView.insertText("x", replacementRange: textView.selectedRange())
+        #expect(textView.string == "Before.\n\n![[Books|Mine]]x\n\nAfter.\n")
+    }
+
+    @Test func leavesTheSameRoomAfterItHoweverManyLinesItHas() throws {
+        /// Where the text after a list starts.
+        func after(_ list: String) throws -> CGFloat {
+            let text = "Before.\n\n\(list)\n\nAfter.\n"
+            let textView = EditorTestSupport.makeEditor(text)
+            textView.makeBlockEmbedView = { _ in NSView() }
+            textView.blockEmbedHeight = { _ in 200 }
+            let layoutManager = try #require(textView.layoutManager)
+            layoutManager.ensureLayout(for: textView.textContainer!)
+            return layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: (text as NSString).range(of: "After").location), effectiveRange: nil).minY
+        }
+        let short = try after("```list\n```")
+        #expect(abs(try after("```list\nfrom: Reading\nwhere:\n  - format is Book\n  - read is not set\nsort: title\nshow:\n  - author\n```") - short) < 1.5)
+        #expect(abs(try after("![[Books]]") - short) < 1.5)
+    }
+
     @Test func aBlockTheAppDoesntDrawStaysCode() throws {
         let (textView, _) = editor(note, height: nil)
         let storage = try #require(textView.textStorage)
@@ -123,6 +161,55 @@ struct ListBlockTests {
         textView.undoManager?.undo()
         textView.undoManager?.undo()
         #expect(textView.string == note)
+        _ = window
+    }
+
+    // MARK: Removing lists
+
+    /// The text with its `index`th block removed, once undoing it is seen to put it back.
+    private func removing(_ text: String, at index: Int = 0) -> String {
+        let (textView, _) = editor(text)
+        let window = textView.window
+        #expect(textView.removeListBlock(at: index))
+        let after = textView.string
+        textView.undoManager?.undo()
+        #expect(textView.string == text)
+        _ = window
+        return after
+    }
+
+    @Test func removesABlockAndABlankLineItLeaves() {
+        #expect(removing(note) == "Some notes.\n\nMore notes.\n\n```list\n```\n")
+        #expect(removing(note, at: 1) == "Some notes.\n\n```list\nfrom: Reading\nsort: title\n```\n\nMore notes.\n")
+        #expect(removing("```list\n```\n\nAfter") == "After")
+        #expect(removing("Before\r\n\r\n```list\r\n```\r\n\r\nAfter\r\n") == "Before\r\n\r\nAfter\r\n")
+        #expect(removing("```list\n```") == "")
+    }
+
+    @Test func removingABlockNeverJoinsTheTextAroundIt() {
+        #expect(removing("Before\n```list\n```\nAfter") == "Before\n\nAfter")
+        #expect(removing("Before\n\n```list\n```\nAfter") == "Before\n\nAfter")
+        #expect(removing("Before\n```list\n```\n\nAfter") == "Before\n\nAfter")
+        let (textView, _) = editor("No lists.")
+        #expect(!textView.removeListBlock(at: 0))
+    }
+
+    /// The same list embedded twice: the one whose view it is goes, not the first.
+    @Test func removesTheEmbedItsViewDraws() throws {
+        let text = "One.\n\n![[Books]]\n\nTwo.\n\n![[Books|Mine]]\n\nThree.\n"
+        let textView = EditorTestSupport.makeEditor(text)
+        let window = textView.window
+        textView.makeBlockEmbedView = { _ in NSView() }
+        textView.blockEmbedHeight = { if case .note("Books") = $0 { 200 } else { nil } }
+        textView.layoutManager?.ensureLayout(for: textView.textContainer!)
+        textView.syncImageViews()
+        try #require(textView.blockEmbedViews.count == 2)
+        let second = textView.blockEmbedViews[1].view
+        #expect(textView.removeBlockEmbed(drawnBy: second))
+        #expect(textView.string == "One.\n\n![[Books]]\n\nTwo.\n\nThree.\n")
+        textView.undoManager?.undo()
+        #expect(textView.string == text)
+        #expect(!textView.removeBlockEmbed(drawnBy: NSView()))
         _ = window
     }
 

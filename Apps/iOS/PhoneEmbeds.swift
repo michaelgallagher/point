@@ -171,7 +171,7 @@ final class PhoneEmbeds: ObservableObject {
         guard let list = ListDefinition(block: body) else { return nil }
         embeddedQueries[list.query] = max(embeddedQueries[list.query] ?? 0, rows)
         let height = height(of: list, limit: rows, isBlock: true, width: width)
-        return (height ?? PhoneListView.summaryHeight + PhoneListView.countHeight) + PhoneListBlockView.insetY * 2
+        return (height ?? PhoneListView.summaryHeight + PhoneListView.countHeight + PhoneListView.rowHeight) + PhoneListBlockView.insetY * 2
     }
 
     /// What a list's height depends on.
@@ -198,7 +198,8 @@ final class PhoneEmbeds: ObservableObject {
                             layout: ListRowLayout(columns: list.columns, in: store.listVocabulary))
         if let height = heights[key] { return height }
         var view = PhoneListView(embeds: self, list: list, limit: limit, open: { _ in })
-        if isBlock { (view.edit, view.unfold) = ({}, { _ in }) }
+        // (A line each, whatever they say.)
+        if isBlock { (view.edit, view.unfold, view.newNote) = ({}, { _ in }, (" ", {})) } else { view.name = " " }
         let sized = view.environment(\.dynamicTypeSize, DynamicTypeSize(key.textSize) ?? .large)
         let height = ceil(UIHostingController(rootView: sized).sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         if heights.count > 200 { heights = [:] }
@@ -251,6 +252,8 @@ struct PhoneListView: View {
     /// A list note's own list: the line says all of it, however long, with no button of its own
     /// (that's in the bar at the top).
     var saysAll = false
+    /// A list embedded from a note of its own: its name, at its top, which opens it.
+    var name: String?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     static let embedLimit = 10
@@ -284,10 +287,23 @@ struct PhoneListView: View {
         let dates = Set((layout?.details ?? []).filter { embeds.store?.listVocabulary.kind(ofProperty: $0) == .date })
         VStack(alignment: .leading, spacing: 0) {
             if let edit { summaryLine(edit) }
-            Text(ids.map { $0.count == 1 ? "1 note" : "\($0.count) notes" } ?? " ")
+            let count = Text(ids.map { $0.count == 1 ? "1 note" : "\($0.count) notes" } ?? " ")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-                .frame(height: Self.countHeight, alignment: .topLeading)
+            if let name {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Button { open(nil) } label: {
+                        Label(name, systemImage: "list.bullet").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
+                    .accessibilityHint("Opens the list")
+                    count.fixedSize()
+                }
+                .frame(height: Self.summaryHeight, alignment: .leading)
+            } else {
+                count.frame(height: Self.countHeight, alignment: .topLeading)
+            }
             // As the app's own lists: on a card, pale grey as the note's white.
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, note in
@@ -487,12 +503,14 @@ struct PhoneListBlockView: View {
     let open: (Note.ID) -> Void
     let unfold: (Int) -> Void
     let edit: () -> Void
+    /// Makes a note to be in it ("New book").
+    let newNote: (title: String, make: () -> Void)
     let onWidth: (CGFloat) -> Void
 
     static let insetY: CGFloat = 6
 
     var body: some View {
-        PhoneListView(embeds: embeds, list: list, limit: rows.rows(of: index), open: { if let id = $0 { open(id) } }, onWidth: onWidth, edit: edit, unfold: unfold)
+        PhoneListView(embeds: embeds, list: list, limit: rows.rows(of: index), open: { if let id = $0 { open(id) } }, onWidth: onWidth, newNote: newNote, edit: edit, unfold: unfold)
             .padding(.vertical, Self.insetY)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

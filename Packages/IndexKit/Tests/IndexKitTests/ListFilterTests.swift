@@ -106,6 +106,8 @@ struct ListFilterTests {
         any.tags = ["later"]
         #expect(vocabulary.summary(of: any) == "Tagged #later · format is Book or read has no value · by published")
         #expect(vocabulary.summary(of: ListDefinition()) == "Every note · by date edited")
+        #expect(vocabulary.filtersSummary(of: books) == "In Reading · format is Book and read has no value")
+        #expect(vocabulary.filtersSummary(of: ListDefinition()) == "Every note")
     }
 }
 
